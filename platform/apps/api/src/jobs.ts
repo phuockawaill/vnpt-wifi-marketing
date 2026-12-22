@@ -1,4 +1,6 @@
+import { completeCampaigns } from './campaigns.js';
 import { asSystem } from './db.js';
+import { eraseInactive } from './guests.js';
 import { sendMail } from './mail.js';
 import { GRACE_DAYS } from './tenants.js';
 
@@ -36,11 +38,13 @@ export async function remindLicenses() {
 const cleanUp = () => asSystem(async (tx) => {
   await tx.count(`DELETE FROM user_sessions WHERE expires_at < now() - interval '1 day' OR revoked_at < now() - interval '30 days'`);
   await tx.count(`DELETE FROM password_resets WHERE expires_at < now() - interval '1 day'`);
+  await tx.count(`DELETE FROM otp_requests WHERE created_at < now() - interval '2 days'`);
 });
 
 export function startJobs() {
-  const run = () => Promise.all([remindLicenses(), cleanUp()]).catch((e) => console.error('Việc định kỳ lỗi:', e.message));
+  const run = () => Promise.all([remindLicenses(), cleanUp(), eraseInactive()]).catch((e) => console.error('Việc định kỳ lỗi:', e.message));
   void run();
   const timer = setInterval(run, 3600_000);
-  return () => clearInterval(timer);
+  const minute = setInterval(() => completeCampaigns().catch((e) => console.error('Chưa cập nhật được chiến dịch đạt KPI:', e.message)), 60_000);
+  return () => { clearInterval(timer); clearInterval(minute); };
 }

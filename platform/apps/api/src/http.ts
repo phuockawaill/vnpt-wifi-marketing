@@ -14,6 +14,8 @@ export class Problem extends Error {
   constructor(
     readonly status: number, readonly code: string, message: string,
     readonly errors?: { field: string; message: string }[],
+    /** Trường bổ sung mà RFC 9457 cho phép. */
+    readonly extra: Row = {},
   ) {
     super(message);
   }
@@ -37,7 +39,7 @@ export class ProblemFilter implements ExceptionFilter {
     }
     if (res.headersSent) return void res.end();
     res.status(p.status).type('application/problem+json').send(
-      JSON.stringify({ type: 'about:blank', title: p.message, status: p.status, code: p.code, errors: p.errors }),
+      JSON.stringify({ type: 'about:blank', title: p.message, status: p.status, code: p.code, errors: p.errors, ...p.extra }),
     );
   }
 }
@@ -63,13 +65,15 @@ export const uuidParam = valid(z.uuid('Mã không hợp lệ'));
 
 // ---- Phân quyền (mục 2.2 của SRS)
 export type Role = 'super_admin' | 'tenant_admin' | 'location_owner' | 'brand';
+const MARKETING = ['creative:read', 'creative:write', 'creative:approve', 'campaign:read', 'campaign:write', 'voucher:read', 'voucher:write',
+  'guest:read', 'guest:write', 'guest:export', 'settings:read', 'settings:write'] as const;
 const PERMISSIONS: Record<Role, readonly string[]> = {
   super_admin: ['tenant:read', 'tenant:write', 'license:read', 'license:write', 'user:read', 'user:write',
-    'network:read', 'network:write', 'location:read', 'location:write', 'report:read', 'audit:read'],
+    'network:read', 'network:write', 'location:read', 'location:write', 'report:read', 'audit:read', ...MARKETING],
   tenant_admin: ['license:read', 'user:read', 'user:write', 'network:read', 'network:write',
-    'location:read', 'location:write', 'report:read', 'audit:read'],
-  location_owner: ['location:read', 'report:read'],
-  brand: [],
+    'location:read', 'location:write', 'report:read', 'audit:read', ...MARKETING],
+  location_owner: ['location:read', 'report:read', 'creative:read', 'creative:write', 'campaign:read', 'voucher:read', 'voucher:write', 'guest:read'],
+  brand: ['report:read', 'creative:read', 'creative:write', 'campaign:read'],
 };
 export type Permission = (typeof PERMISSIONS)['super_admin'][number];
 
@@ -141,7 +145,7 @@ export function inTenant<T>(me: Actor, fn: (tx: Tx, tenantId: string) => Promise
   return asTenant(id, (tx) => fn(tx, id));
 }
 
-const HIDDEN = new Set(['password_hash', 'secrets_enc', 'updated_at', 'updated_by', 'created_at', 'created_by']);
+const HIDDEN = new Set(['password_hash', 'secrets_enc', 'phone_enc', 'phone_hash', 'email_enc', 'document', 'updated_at', 'updated_by', 'created_at', 'created_by']);
 const clean = (r?: Row | null) => r ? JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => !HIDDEN.has(k)))) : null;
 
 /** Ghi nhật ký trong cùng giao dịch với thao tác, để không có thao tác nào thiếu nhật ký. */

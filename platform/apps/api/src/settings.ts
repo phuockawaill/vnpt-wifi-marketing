@@ -1,0 +1,46 @@
+import { Body, Controller, Get, Put } from '@nestjs/common';
+import { z } from 'zod';
+import { Row } from './db.js';
+import { Actor, audit, inTenant, Me, Need, valid } from './http.js';
+import { CHANNELS } from './messaging.js';
+import { thenRefreshPortal } from './portal-cache.js';
+
+const provider = z.enum(['off', ...CHANNELS.map((c) => c.id)]).default('off');
+/** Cấu hình riêng của từng tenant, nằm trong tenants.settings. */
+export const tenantSettings = z.object({
+  otp_sms: provider,
+  otp_zalo: provider,
+  /** Số tháng giữ hồ sơ khách không quay lại (FR-CRM-07). */
+  retention_months: z.number().int().min(1).max(120).default(24),
+  privacy_contact: z.string().trim().max(200).default(''),
+});
+export type TenantSettings = z.infer<typeof tenantSettings>;
+const body = tenantSettings.extend({ policy: z.string().trim().max(20_000).default('') });
+
+@Controller('api/v1/settings')
+export class SettingsController {
+  @Need('settings:read') @Get()
+  get(@Me() me: Actor) {
+    return inTenant(me, async (tx, id) => {
+      const t = (await tx.one('SELECT settings FROM tenants WHERE id = $1', [id]))!;
+      const p = await tx.one('SELECT version, body, created_at FROM privacy_policies WHERE tenant_id = $1 ORDER BY version DESC LIMIT 1', [id]);
+      return { ...tenantSettings.parse(t.settings), policy: p?.body ?? '', policy_version: p?.version ?? null, policy_at: p?.created_at ?? null, channels: CHANNELS.map(({ id, name }) => ({ id, name })) };
+    });
+  }
+
+  @Need('settings:write') @Put()
+  put(@Me() me: Actor, @Body(valid(body)) { policy, ...settings }: z.infer<typeof body>) {
+    return thenRefreshPortal(inTenant(me, async (tx, id) => {
+      const before = (await tx.one('SELECT settings FROM tenants WHERE id = $1 FOR UPDATE', [id]))!;
+      await tx.count('UPDATE tenants SET settings = $2, updated_at = now(), updated_by = $3 WHERE id = $1', [id, settings, me.userId]);
+      // Bản cũ giữ nguyên để biết khách đã đồng ý với nội dung nào.
+      const last = await tx.one('SELECT version, body FROM privacy_policies WHERE tenant_id = $1 ORDER BY version DESC LIMIT 1', [id]);
+      const changed = !!policy && policy !== last?.body;
+      const version = (last?.version ?? 0) + (changed ? 1 : 0);
+      if (changed) await tx.count('INSERT INTO privacy_policies (tenant_id, version, body, created_by) VALUES ($1,$2,$3,$4)', [id, version, policy, me.userId]);
+      await audit(tx, me, 'update', 'settings', id, { ...before.settings, policy_version: last?.version }, { ...settings, policy_version: version || undefined });
+      return { ok: true };
+    }));
+  }
+}
+export const settingsOf = (raw: Row): TenantSettings => tenantSettings.parse(raw ?? {});

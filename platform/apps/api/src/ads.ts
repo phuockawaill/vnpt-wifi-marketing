@@ -1,0 +1,168 @@
+import { GuestProfile, Group, matches } from './audience.js';
+import type { CreativeDocument } from './creative-doc.js';
+import { asSystem } from './db.js';
+import { events } from './events.js';
+import { portalCache } from './portal-cache.js';
+
+export interface Campaign {
+  id: string;
+  starts_on: string;
+  ends_on: string;
+  weekdays: number[];
+  day_parts: { from: string; to: string }[];
+  priority: number;
+  kpi_total: number;
+  kpi_daily: number;
+  freq_cap_daily: number;
+  audience: Group | null;
+  landing_url: string;
+  creatives: { id: string; version_id: string; weight: number; document: CreativeDocument }[];
+  targets: { type: 'location' | 'network' | 'category' | 'ward'; target: string; kpi_daily: number }[];
+}
+export interface Place { network_id: string; location_id: string | null; category: string; ward: string }
+export interface Clock { day: string; weekday: number; minute: number }
+export interface Counts { total: number; day: number; here: number }
+
+const formats = new Map<string, Intl.DateTimeFormat>();
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** Ngày, thứ (1 = thứ Hai) và phút trong ngày theo múi giờ của tenant. */
+export function clockAt(timezone: string, at = new Date()): Clock {
+  let f = formats.get(timezone);
+  if (!f) formats.set(timezone, (f = new Intl.DateTimeFormat('en-US', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short' })));
+  const p = Object.fromEntries(f.formatToParts(at).map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, weekday: WEEKDAYS.indexOf(p.weekday!) + 1, minute: Number(p.hour) * 60 + Number(p.minute) };
+}
+
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+const parts = (c: Campaign) => (c.day_parts.length ? c.day_parts.map((d) => [minutes(d.from), minutes(d.to)] as const) : [[0, 1440] as const]);
+export const isOnAir = (c: Campaign, now: Clock) => now.day >= c.starts_on && now.day <= c.ends_on && c.weekdays.includes(now.weekday)
+  && parts(c).some(([from, to]) => now.minute >= from && now.minute < to);
+
+export function appliesTo(c: Pick<Campaign, 'targets'>, p: Place) {
+  return !c.targets.length || c.targets.some((t) => t.target === (
+    t.type === 'location' ? p.location_id : t.type === 'network' ? p.network_id : t.type === 'category' ? p.category : p.ward));
+}
+const dailyHere = (c: Campaign, p: Place) => c.targets.find((t) => t.type === 'location' && t.target === p.location_id)?.kpi_daily ?? 0;
+
+/** Phần KPI ngày còn lại so với phần thời gian còn lại: chạy chậm thì được ưu tiên hơn, chạy nhanh thì nhường. */
+export function pacing(c: Campaign, day: number, now: Clock) {
+  if (!c.kpi_daily) return 1;
+  const all = parts(c).reduce((n, [a, b]) => n + b - a, 0);
+  const left = parts(c).reduce((n, [a, b]) => n + Math.max(0, b - Math.max(a, now.minute)), 0);
+  return Math.min(3, Math.max(0.1, (1 - day / c.kpi_daily) / Math.max(left / all, 1 / all)));
+}
+
+export function weighted<T>(items: T[], weight: (x: T) => number, random: () => number): T {
+  let at = random() * items.reduce((n, x) => n + weight(x), 0);
+  for (const x of items) if ((at -= weight(x)) < 0) return x;
+  return items.at(-1)!;
+}
+
+/** Thuật toán 5.2 của SRS. Trả về null khi không chiến dịch nào phù hợp. */
+export function choose(list: Campaign[], place: Place, guest: GuestProfile, now: Clock,
+  counts: (c: Campaign) => Counts, seenToday: (c: Campaign) => number, random = Math.random) {
+  const fit = list.filter((c) => {
+    if (!c.creatives.length || !appliesTo(c, place) || !isOnAir(c, now)) return false;
+    const n = counts(c);
+    const here = dailyHere(c, place);
+    return (!c.kpi_total || n.total < c.kpi_total) && (!c.kpi_daily || n.day < c.kpi_daily) && (!here || n.here < here)
+      && (!c.freq_cap_daily || seenToday(c) < c.freq_cap_daily) && matches(c.audience, guest);
+  });
+  if (!fit.length) return null;
+  const top = Math.max(...fit.map((c) => c.priority));
+  const campaign = weighted(fit.filter((c) => c.priority === top), (c) => pacing(c, counts(c).day, now), random);
+  return { campaign, creative: weighted(campaign.creatives, (x) => x.weight, random) };
+}
+
+const HOLD_MS = 60_000;
+interface Click { tenant: string; campaign: string; location: string | null; day: string; at: number }
+interface Base { day: string; total: Map<string, number>; today: Map<string, number>; here: Map<string, number> }
+
+/**
+ * Bộ đếm lượt bấm: số trong bảng sự kiện cộng phần phát sinh từ lần đọc gần nhất. Khách đang xem mà chưa bấm
+ * được giữ chỗ 60 giây, nên nhiều khách cùng mở một lúc không làm vượt KPI.
+ */
+class Counters {
+  private readonly base = new Map<string, Base>();
+  private clicks: Click[] = [];
+  private readonly holds = new Map<string, Map<string, { until: number; location: string | null }>>();
+  private readonly shown = new Map<string, { day: string; n: number }>();
+
+  async refresh(tenantId: string, day: string, timezone: string) {
+    await events.flush();
+    if (events.pending) throw new Error('còn sự kiện chưa ghi được');
+    const start = Date.now();
+    const rows = await asSystem((tx) => tx.rows(
+      `SELECT e.campaign_id, e.location_id, count(*) AS total,
+              count(*) FILTER (WHERE e.ts >= ($2::date)::timestamp AT TIME ZONE $3) AS today
+         FROM events e JOIN campaigns c ON c.id = e.campaign_id
+        WHERE c.tenant_id = $1 AND c.status = 'active' AND c.deleted_at IS NULL AND e.type = 'click' AND e.ts < $4 GROUP BY 1, 2`,
+      [tenantId, day, timezone, new Date(start)]));
+    const b: Base = { day, total: new Map(), today: new Map(), here: new Map() };
+    const add = (m: Map<string, number>, k: string, n: number) => m.set(k, (m.get(k) ?? 0) + n);
+    for (const r of rows) {
+      add(b.total, r.campaign_id, r.total);
+      add(b.today, r.campaign_id, r.today);
+      add(b.here, `${r.campaign_id}:${r.location_id}`, r.today);
+    }
+    this.base.set(tenantId, b);
+    // Bỏ phần đã nằm trong số vừa đọc.
+    this.clicks = this.clicks.filter((c) => c.at >= start || c.tenant !== tenantId);
+  }
+
+  of(tenantId: string, id: string, location: string | null, day: string): Counts {
+    const b = this.base.get(tenantId);
+    const sameDay = b?.day === day;
+    const out = { total: b?.total.get(id) ?? 0, day: sameDay ? b.today.get(id) ?? 0 : 0, here: sameDay ? b.here.get(`${id}:${location}`) ?? 0 : 0 };
+    for (const c of this.clicks) if (c.campaign === id) {
+      out.total++;
+      if (c.day === day) { out.day++; if (c.location === location) out.here++; }
+    }
+    const now = Date.now();
+    const holds = this.holds.get(id);
+    if (holds) for (const [sid, h] of holds) {
+      if (h.until < now) { holds.delete(sid); continue; }
+      out.total++; out.day++;
+      if (h.location === location) out.here++;
+    }
+    return out;
+  }
+  hold(id: string, sid: string, location: string | null) {
+    let m = this.holds.get(id);
+    if (!m) this.holds.set(id, (m = new Map()));
+    m.set(sid, { until: Date.now() + HOLD_MS, location });
+  }
+  click(tenant: string, id: string, sid: string, location: string | null, day: string) {
+    this.holds.get(id)?.delete(sid);
+    this.clicks.push({ tenant, campaign: id, location, day, at: Date.now() });
+  }
+  seen(id: string, device: string, day: string, saved: number) {
+    const s = this.shown.get(`${id}:${device}`);
+    return Math.max(saved, s?.day === day ? s.n : 0);
+  }
+  show(id: string, device: string, day: string, saved: number) {
+    const key = `${id}:${device}`;
+    const n = this.seen(id, device, day, saved) + 1;
+    this.shown.delete(key);
+    this.shown.set(key, { day, n });
+    if (this.shown.size > 200_000) this.shown.delete(this.shown.keys().next().value!);
+  }
+}
+export const counters = new Counters();
+
+/** Chiến dịch đang bật của một tenant, đọc lại mỗi 60 giây hoặc ngay khi có người sửa. */
+export async function activeCampaigns(tenantId: string, timezone: string): Promise<Campaign[]> {
+  const hit = await portalCache.get(`c:${tenantId}`, async () => {
+    const list = await asSystem((tx) => tx.rows<any>(
+      `SELECT c.id, c.starts_on, c.ends_on, c.weekdays, c.day_parts, c.priority, c.kpi_total, c.kpi_daily, c.freq_cap_daily, c.audience, c.landing_url,
+              (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'version_id', v.id, 'weight', cc.weight, 'document', v.document)), '[]')
+                 FROM campaign_creatives cc JOIN creatives r ON r.id = cc.creative_id JOIN creative_versions v ON v.id = r.approved_version_id
+                WHERE cc.campaign_id = c.id) AS creatives,
+              (SELECT coalesce(jsonb_agg(jsonb_build_object('type', type, 'target', target, 'kpi_daily', kpi_daily)), '[]') FROM campaign_targets t WHERE t.campaign_id = c.id) AS targets
+         FROM campaigns c WHERE c.tenant_id = $1 AND c.status = 'active' AND c.deleted_at IS NULL
+          AND c.ends_on >= (now() AT TIME ZONE $2)::date`, [tenantId, timezone]));
+    await counters.refresh(tenantId, clockAt(timezone).day, timezone);
+    return { list };
+  });
+  return hit?.list ?? [];
+}

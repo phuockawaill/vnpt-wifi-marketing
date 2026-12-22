@@ -7,20 +7,28 @@ import type { NextFunction, Request, Response } from 'express';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { AccessPointController } from './access-points.js';
+import { AssetController } from './assets.js';
 import { AuthController } from './auth.js';
 import { ensureFirstAdmin } from './bootstrap-admin.js';
+import { CampaignController } from './campaigns.js';
 import { config, isHttps } from './config.js';
+import { CreativeController } from './creatives.js';
 import { asSystem, migrate, pool } from './db.js';
 import { seedDemo } from './demo.js';
+import { seedMarketingDemo } from './demo-marketing.js';
 import { events } from './events.js';
+import { GuestController } from './guests.js';
 import { AuthGuard, ProblemFilter, Public } from './http.js';
 import { startJobs } from './jobs.js';
 import { LocationController } from './locations.js';
 import { NetworkController } from './networks.js';
 import { PortalController } from './portal.js';
+import { PrivacyController } from './privacy.js';
 import { ReportController } from './reports.js';
+import { SettingsController } from './settings.js';
 import { TenantController } from './tenants.js';
 import { UserController } from './users.js';
+import { VoucherController } from './vouchers.js';
 
 @Public()
 @Controller()
@@ -34,7 +42,8 @@ class RootController {
 
 @Module({
   controllers: [RootController, AuthController, TenantController, UserController, NetworkController, LocationController,
-    AccessPointController, ReportController, PortalController],
+    AccessPointController, ReportController, PortalController, PrivacyController, AssetController, CreativeController, CampaignController,
+    GuestController, VoucherController, SettingsController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
 })
 class AppModule {}
@@ -42,6 +51,7 @@ class AppModule {}
 await migrate();
 await ensureFirstAdmin();
 if (config.DEMO_PASSWORD && await seedDemo(config.DEMO_PASSWORD)) console.log('Đã nạp dữ liệu giả, tài khoản: demo và demo-chu');
+if (config.DEMO_PASSWORD && await seedMarketingDemo(config.DEMO_PASSWORD)) console.log('Đã nạp chiến dịch, voucher và khách giả, tài khoản: demo-nhanhang');
 
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['error', 'warn'] });
 app.set('trust proxy', config.TRUST_PROXY);
@@ -53,7 +63,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   // Không đặt form-action: một số hãng cần trình duyệt gửi form thẳng tới router.
   res.setHeader('Content-Security-Policy',
-    `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`);
+    `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors ${req.path === '/static/preview.html' ? "'self'" : "'none'"}; base-uri 'none'; object-src 'none'`);
   if (isHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   if (req.path.startsWith('/api/') || req.path.startsWith('/portal/')) res.setHeader('Cache-Control', 'no-store');
   next();

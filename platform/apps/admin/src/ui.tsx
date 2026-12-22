@@ -27,7 +27,9 @@ export interface Field {
   /** Tên trường, có thể lồng nhau: "session_defaults.duration_min" */
   name: string;
   label: string;
-  type?: 'text' | 'number' | 'select' | 'textarea' | 'password' | 'date' | 'email' | 'picker';
+  type?: 'text' | 'number' | 'select' | 'textarea' | 'password' | 'date' | 'email' | 'picker' | 'custom';
+  /** Cho type custom: tự vẽ ô nhập. */
+  render?: (value: any, set: (v: unknown) => void) => ReactNode;
   options?: { value: string; label: string }[];
   /** Cho type picker: nơi tìm, và trường chứa tên của mục đang chọn khi sửa. */
   source?: string;
@@ -107,6 +109,8 @@ export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, 
         };
         return [
           f.section && <h3 key={`${f.name}-s`}>{f.section}</h3>,
+          f.type === 'custom' ? <fieldset key={f.name} className="field"><legend>{f.label}</legend>{f.render!(read(v, f.name), (x) => setV((old) => write(old, f.name, x)))}
+            {(bad || f.help) && <p className={bad ? 'bad' : 'help'}>{bad ?? f.help}</p>}</fieldset> :
           <div key={f.name} className={`field${f.half ? ' half' : ''}`}>
             <label htmlFor={id}>{f.label}{!f.required && !['select', 'password'].includes(f.type ?? '') && <span className="opt"> (không bắt buộc)</span>}</label>
             {f.type === 'select' ? <select {...common}>{!f.required && <option value="">Không chọn</option>}{f.required && value === '' && <option value="" disabled>Chọn…</option>}{f.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>

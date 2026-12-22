@@ -7,7 +7,9 @@ export interface PortalEvent {
   network_id: string;
   location_id: string | null;
   ap_id: string | null;
-  type: 'portal_open' | 'impression' | 'auth_success' | 'auth_error';
+  campaign_id: string | null;
+  creative_id: string | null;
+  type: 'portal_open' | 'impression' | 'click' | 'auth_success' | 'auth_error' | 'otp_sent' | 'survey_submit' | 'video_complete' | 'link_click';
   auth_method: string;
   device_hash: string;
   os: string;
@@ -17,15 +19,15 @@ export interface PortalEvent {
   props: Row;
 }
 
-const COLUMNS = `id uuid, ts timestamptz, tenant_id uuid, network_id uuid, location_id uuid, ap_id uuid, type text, auth_method text,
+const COLUMNS = `id uuid, ts timestamptz, tenant_id uuid, network_id uuid, location_id uuid, ap_id uuid, campaign_id uuid, creative_id uuid, type text, auth_method text,
   device_hash text, os text, device_type text, browser text, latency_ms integer, props jsonb`;
-const NAMES = 'id, ts, tenant_id, network_id, location_id, ap_id, type, auth_method, device_hash, os, device_type, browser, latency_ms, props';
+const NAMES = 'id, ts, tenant_id, network_id, location_id, ap_id, campaign_id, creative_id, type, auth_method, device_hash, os, device_type, browser, latency_ms, props';
 
 async function write(tx: Tx, batch: PortalEvent[]) {
   // Sự kiện gửi lại trùng id bị bỏ qua, nên số lượt không bao giờ bị đếm hai lần.
   const fresh = await tx.rows(
     `INSERT INTO events (${NAMES}) SELECT ${NAMES} FROM jsonb_to_recordset($1::jsonb) AS e(${COLUMNS})
-     ON CONFLICT (id) DO NOTHING RETURNING tenant_id, ap_id, type, device_hash, ts`, [JSON.stringify(batch)]);
+     ON CONFLICT (id) DO NOTHING RETURNING tenant_id, ap_id, location_id, type, device_hash, ts`, [JSON.stringify(batch)]);
   const ok = JSON.stringify(fresh.filter((e) => e.type === 'auth_success'));
   // Sắp thứ tự trước khi ghi để hai tiến trình không khóa chéo nhau.
   await tx.count(
@@ -34,6 +36,12 @@ async function write(tx: Tx, batch: PortalEvent[]) {
       GROUP BY 1, 2 ORDER BY 1, 2
      ON CONFLICT (tenant_id, device_hash) DO UPDATE SET visits = d.visits + excluded.visits,
        first_seen_at = least(d.first_seen_at, excluded.first_seen_at), last_seen_at = greatest(d.last_seen_at, excluded.last_seen_at)`, [ok]);
+  await tx.count(
+    `UPDATE guests g SET last_seen_at = s.ts, last_location_id = coalesce(s.location_id, g.last_location_id)
+       FROM (SELECT DISTINCT ON (gd.guest_id) gd.guest_id, e.ts, e.location_id
+               FROM jsonb_to_recordset($1::jsonb) AS e(tenant_id uuid, device_hash text, location_id uuid, ts timestamptz)
+               JOIN guest_devices gd ON gd.tenant_id = e.tenant_id AND gd.device_hash = e.device_hash ORDER BY gd.guest_id, e.ts DESC) s
+      WHERE g.id = s.guest_id AND g.last_seen_at < s.ts`, [ok]);
   await tx.count(
     `UPDATE access_points a SET last_seen_at = s.ts
        FROM (SELECT ap_id, max(ts) AS ts FROM jsonb_to_recordset($1::jsonb) AS e(ap_id uuid, ts timestamptz) WHERE ap_id IS NOT NULL GROUP BY 1) s
@@ -54,6 +62,8 @@ class EventQueue {
       console.error('Hàng đợi sự kiện đầy, đã bỏ 1.000 sự kiện cũ nhất');
     }
   }
+  /** Còn sự kiện chưa ghi được vào CSDL. */
+  get pending() { return this.queue.length > 0; }
   flush(): Promise<void> {
     return (this.busy ??= this.drain().finally(() => (this.busy = null)));
   }

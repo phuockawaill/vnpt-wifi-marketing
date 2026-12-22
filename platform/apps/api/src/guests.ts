@@ -1,0 +1,215 @@
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { z } from 'zod';
+import type { GuestProfile } from './audience.js';
+import type { Block } from './creative-doc.js';
+import { hashPii, newToken, open, seal, uuid7 } from './crypto.js';
+import { asSystem, Row, Tx } from './db.js';
+import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
+import { ownerOf } from './locations.js';
+import { normalizePhone } from './otp.js';
+import { xlsx, XLSX_TYPE } from './xlsx.js';
+
+export const GENDERS: Record<string, string> = { male: 'Nam', female: 'Nữ', other: 'Khác' };
+const maskPhone = (p: string) => `0${p.slice(3, 6)}***${p.slice(-3)}`;
+const maskEmail = (e: string) => e.replace(/^(.).*(@.*)$/, '$1***$2');
+type Survey = Extract<Block, { type: 'survey' }>;
+
+// ---- Nhận diện khách lúc mở cổng
+export interface Known extends Omit<GuestProfile, 'os' | 'device_type' | 'browser' | 'hour' | 'weekday'> {
+  verified_at: Date | null;
+  /** Các trang có khảo sát mà khách đã trả lời trong 30 ngày qua. */
+  answered: string[];
+  shown_today: Record<string, number>;
+}
+export const NOBODY: Known = {
+  visits_total: 0, visits_30d: 0, seen: [], clicked: [], locations: [], gender: '', age: null, has_phone: false, used_voucher: false,
+  verified_at: null, answered: [], shown_today: {},
+};
+export const recognise = (tenantId: string, device: string, timezone: string): Promise<Known> => asSystem(async (tx) => (await tx.one<any>(
+  `WITH e AS MATERIALIZED (SELECT type, ts, campaign_id, location_id FROM events WHERE tenant_id = $1 AND device_hash = $2 AND ts > now() - interval '180 days'),
+        g AS (SELECT g.*, d.verified_at FROM guest_devices d JOIN guests g ON g.id = d.guest_id WHERE d.tenant_id = $1 AND d.device_hash = $2)
+   SELECT coalesce((SELECT visits FROM devices WHERE tenant_id = $1 AND device_hash = $2), 0) AS visits_total,
+          (SELECT count(*) FROM e WHERE type = 'auth_success' AND ts > now() - interval '30 days') AS visits_30d,
+          coalesce((SELECT array_agg(DISTINCT campaign_id::text) FROM e WHERE type = 'impression' AND campaign_id IS NOT NULL), '{}') AS seen,
+          coalesce((SELECT array_agg(DISTINCT campaign_id::text) FROM e WHERE type = 'click'), '{}') AS clicked,
+          coalesce((SELECT array_agg(DISTINCT location_id::text) FROM e WHERE type = 'auth_success' AND location_id IS NOT NULL), '{}') AS locations,
+          coalesce((SELECT gender FROM g), '') AS gender,
+          (SELECT extract(year FROM now())::int - birth_year FROM g) AS age,
+          coalesce((SELECT phone_hash IS NOT NULL FROM g), false) AS has_phone,
+          EXISTS (SELECT 1 FROM voucher_devices WHERE tenant_id = $1 AND device_hash = $2) AS used_voucher,
+          (SELECT verified_at FROM g) AS verified_at,
+          coalesce((SELECT array_agg(DISTINCT creative_id::text) FROM survey_answers WHERE guest_id = (SELECT id FROM g) AND answered_at > now() - interval '30 days'), '{}') AS answered,
+          coalesce((SELECT jsonb_object_agg(campaign_id, n) FROM (SELECT campaign_id, count(*) AS n FROM e WHERE type = 'impression' AND campaign_id IS NOT NULL
+            AND ts >= date_trunc('day', now() AT TIME ZONE $3) AT TIME ZONE $3 GROUP BY 1) x), '{}') AS shown_today`, [tenantId, device, timezone]))!);
+
+// ---- Ghi hồ sơ khi khách xác thực
+export interface Visit { tenantId: string; device: string; locationId: string | null; channel: string }
+export interface Consent { policy_version: number; purposes: string[] }
+
+/** Gắn thiết bị vào hồ sơ khách. Có SĐT đã xác thực thì gộp mọi thiết bị của số đó vào một hồ sơ. */
+export async function saveGuest(tx: Tx, v: Visit, consent: Consent, phone: string | null): Promise<string> {
+  const current = await tx.one('SELECT g.id, g.phone_hash FROM guest_devices d JOIN guests g ON g.id = d.guest_id WHERE d.tenant_id = $1 AND d.device_hash = $2 FOR UPDATE OF g', [v.tenantId, v.device]);
+  const hash = phone && hashPii(v.tenantId, phone);
+  let id: string | undefined = current?.id;
+  if (hash) {
+    await tx.one('SELECT pg_advisory_xact_lock(hashtextextended($1, 2))', [hash]);
+    const same = await tx.one('SELECT id FROM guests WHERE tenant_id = $1 AND phone_hash = $2', [v.tenantId, hash]);
+    if (same) {
+      // Hồ sơ chưa có SĐT của thiết bị này nhập vào hồ sơ của số vừa xác thực.
+      if (current && !current.phone_hash) {
+        await tx.count('UPDATE consents SET guest_id = $2 WHERE guest_id = $1', [current.id, same.id]);
+        await tx.count(`UPDATE survey_answers a SET guest_id = $2 WHERE guest_id = $1 AND NOT EXISTS (SELECT 1 FROM survey_answers b WHERE b.guest_id = $2 AND b.creative_id = a.creative_id AND b.question_key = a.question_key)`, [current.id, same.id]);
+        await tx.count('UPDATE guest_devices SET guest_id = $2 WHERE guest_id = $1', [current.id, same.id]);
+        await tx.count('DELETE FROM guests WHERE id = $1', [current.id]);
+      }
+      id = same.id;
+    } else if (!current || current.phone_hash) id = undefined; // máy đổi chủ hoặc dùng số khác: hồ sơ mới
+  }
+  if (!id) {
+    id = uuid7();
+    await tx.count('INSERT INTO guests (id, tenant_id, source, last_location_id) VALUES ($1,$2,$3,$4)', [id, v.tenantId, v.channel, v.locationId]);
+  }
+  if (phone) await tx.count('UPDATE guests SET phone_enc = $2, phone_hash = $3, phone_mask = $4 WHERE id = $1', [id, seal('pii', phone, id), hash, maskPhone(phone)]);
+  await tx.count(`INSERT INTO guest_devices (tenant_id, device_hash, guest_id) VALUES ($1,$2,$3)
+    ON CONFLICT (tenant_id, device_hash) DO UPDATE SET guest_id = $3, verified_at = now()`, [v.tenantId, v.device, id]);
+  await tx.count('UPDATE guests SET last_seen_at = now() WHERE id = $1', [id]);
+  await tx.count('INSERT INTO consents (id, tenant_id, guest_id, policy_version, purposes, channel, location_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+    [uuid7(), v.tenantId, id, consent.policy_version, consent.purposes, v.channel, v.locationId]);
+  return id;
+}
+
+export const answersBody = z.record(z.string().max(40), z.union([z.string().trim().max(500), z.number(), z.array(z.string().max(100)).max(20)]))
+  .refine((a) => Object.keys(a).length <= 20);
+/** Kiểm tra câu trả lời theo đúng câu hỏi của trang mà khách đang xem. */
+export function checkAnswers(s: Survey, given: z.infer<typeof answersBody>) {
+  const out: { key: string; label: string; field: string; value: string | number | string[] }[] = [];
+  const bad = (label: string, why: string) => new Problem(422, 'SURVEY_INVALID', `${label}: ${why}`);
+  for (const q of s.questions) {
+    const v = given[q.key];
+    if (v === undefined || v === '' || (Array.isArray(v) && !v.length)) {
+      if (q.required) throw bad(q.label, 'hãy trả lời câu này');
+      continue;
+    }
+    if (q.type === 'single' && !(typeof v === 'string' && q.options.includes(v))) throw bad(q.label, 'lựa chọn không hợp lệ');
+    if (q.type === 'multi' && !(Array.isArray(v) && v.every((x) => q.options.includes(x)))) throw bad(q.label, 'lựa chọn không hợp lệ');
+    if (q.type === 'text' && typeof v !== 'string') throw bad(q.label, 'hãy nhập chữ');
+    const value = q.type === 'number' || q.field === 'birth_year' ? Number(v) : v;
+    if (typeof value === 'number' && !Number.isFinite(value)) throw bad(q.label, 'hãy nhập số');
+    if (q.field === 'birth_year' && !(Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= new Date().getFullYear())) throw bad(q.label, 'năm sinh chưa đúng');
+    if (q.field === 'email' && !z.email().safeParse(value).success) throw bad(q.label, 'email chưa đúng');
+    out.push({ key: q.key, label: q.label, field: q.field, value });
+  }
+  if (s.ask_gender && typeof given.gender === 'string' && given.gender in GENDERS) out.push({ key: 'gender', label: 'Giới tính', field: 'gender', value: given.gender });
+  return out;
+}
+export async function saveAnswers(tx: Tx, tenantId: string, guestId: string, creativeId: string, answers: ReturnType<typeof checkAnswers>) {
+  for (const a of answers) {
+    if (a.field === 'email') {
+      const e = String(a.value).toLowerCase();
+      await tx.count('UPDATE guests SET email_enc = $2, email_mask = $3 WHERE id = $1', [guestId, seal('pii', e, guestId), maskEmail(e)]);
+      continue; // email chỉ nằm trong hồ sơ, dạng mã hóa
+    }
+    if (a.field) await tx.count(`UPDATE guests SET ${{ display_name: 'display_name', birth_year: 'birth_year', gender: 'gender' }[a.field]!} = $2 WHERE id = $1`, [guestId, a.value]);
+    if (a.field === 'display_name') continue;
+    await tx.count(
+      `INSERT INTO survey_answers (tenant_id, guest_id, creative_id, question_key, question, value) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (guest_id, creative_id, question_key) DO UPDATE SET question = $5, value = $6, answered_at = now()`,
+      [tenantId, guestId, creativeId, a.key, a.label, JSON.stringify(a.value)]);
+  }
+}
+
+/** Xóa dữ liệu cá nhân. Lượt kết nối cũ đổi sang mã ngẫu nhiên, nên số liệu tổng còn đúng mà không truy ra được khách. */
+export async function eraseGuest(tx: Tx, tenantId: string, guestId: string) {
+  for (const { device_hash } of await tx.rows('SELECT device_hash FROM guest_devices WHERE guest_id = $1', [guestId])) {
+    const blank = `xoa-${newToken()}`;
+    for (const table of ['events', 'devices', 'voucher_devices']) await tx.count(`UPDATE ${table} SET device_hash = $3 WHERE tenant_id = $1 AND device_hash = $2`, [tenantId, device_hash, blank]);
+  }
+  await tx.count('DELETE FROM otp_requests WHERE tenant_id = $1 AND phone_hash = (SELECT phone_hash FROM guests WHERE id = $2)', [tenantId, guestId]);
+  await tx.count('DELETE FROM guests WHERE id = $1', [guestId]);
+}
+export async function eraseInactive() {
+  const old = await asSystem((tx) => tx.rows(
+    `SELECT g.id, g.tenant_id FROM guests g JOIN tenants t ON t.id = g.tenant_id
+      WHERE g.last_seen_at < now() - make_interval(months => coalesce((t.settings->>'retention_months')::int, 24)) LIMIT 1000`));
+  for (const g of old) await asSystem((tx) => eraseGuest(tx, g.tenant_id, g.id));
+  if (old.length) console.log(`Đã xóa ${old.length} hồ sơ khách quá hạn lưu`);
+}
+/** Đủ dữ liệu của một khách, dùng cho trang chi tiết và cho chính khách tra cứu. */
+export async function fullGuest(tx: Tx, id: string) {
+  const g = (await tx.one('SELECT * FROM guests WHERE id = $1', [id]))!;
+  return {
+    id, display_name: g.display_name, gender: g.gender, birth_year: g.birth_year, source: g.source, first_seen_at: g.first_seen_at, last_seen_at: g.last_seen_at,
+    phone: g.phone_enc ? open('pii', g.phone_enc, id).replace('+84', '0') : '', email: g.email_enc ? open('pii', g.email_enc, id) : '',
+    answers: await tx.rows('SELECT question, value, answered_at FROM survey_answers WHERE guest_id = $1 ORDER BY answered_at DESC', [id]),
+    consents: await tx.rows('SELECT policy_version, purposes, channel, granted_at, withdrawn_at FROM consents WHERE guest_id = $1 ORDER BY granted_at DESC LIMIT 50', [id]),
+  };
+}
+
+const query = listQuery.extend({
+  source: z.enum(['survey', 'otp', 'voucher']).optional(), gender: z.enum(['male', 'female', 'other']).optional(), location_id: z.uuid().optional(),
+});
+const exportBody = z.object({ reason: z.string().trim().min(5, 'Hãy ghi rõ lý do xuất').max(500) });
+const EXPORT_MAX = 50_000;
+
+@Controller('api/v1/guests')
+export class GuestController {
+  @Need('guest:read') @Get()
+  list(@Me() me: Actor, @Query(valid(query)) q: z.infer<typeof query>) {
+    return inTenant(me, async (tx, tenantId) => {
+      const phone = normalizePhone(q.q);
+      return page(await tx.rows(
+        `SELECT g.id, g.display_name, g.phone_mask, g.email_mask, g.gender, g.birth_year, g.source, g.first_seen_at, g.last_seen_at, l.name AS last_location,
+                (SELECT coalesce(sum(d.visits), 0)::int FROM guest_devices x JOIN devices d ON d.tenant_id = x.tenant_id AND d.device_hash = x.device_hash WHERE x.guest_id = g.id) AS visits,
+                EXISTS (SELECT 1 FROM consents c WHERE c.guest_id = g.id AND c.withdrawn_at IS NULL) AS consented
+           FROM guests g LEFT JOIN locations l ON l.id = g.last_location_id
+          WHERE ($1::uuid IS NULL OR g.id < $1) AND (g.display_name ILIKE $2 OR g.phone_mask ILIKE $2 OR g.phone_hash = $3)
+            AND ($4::text IS NULL OR g.source = $4) AND ($5::text IS NULL OR g.gender = $5)
+            AND (($6::uuid IS NULL AND $7::uuid IS NULL) OR EXISTS (
+              SELECT 1 FROM guest_devices x JOIN events e ON e.tenant_id = x.tenant_id AND e.device_hash = x.device_hash JOIN locations el ON el.id = e.location_id
+               WHERE x.guest_id = g.id AND ($6::uuid IS NULL OR el.id = $6) AND ($7::uuid IS NULL OR el.owner_user_id = $7)))
+          ORDER BY g.id DESC LIMIT $8`,
+        [q.cursor ?? null, like(q.q), phone && hashPii(tenantId, phone), q.source ?? null, q.gender ?? null, q.location_id ?? null, ownerOf(me), q.limit + 1]), q.limit);
+    });
+  }
+
+  /** Xem đủ SĐT, email của một khách được ghi nhật ký. */
+  @Need('guest:write') @Get(':id')
+  get(@Me() me: Actor, @Param('id', uuidParam) id: string) {
+    return inTenant(me, async (tx) => {
+      if (!await tx.one('SELECT 1 FROM guests WHERE id = $1', [id])) throw notFound('khách');
+      await audit(tx, me, 'view_personal', 'guest', id);
+      return {
+        ...await fullGuest(tx, id),
+        timeline: await tx.rows(
+          `SELECT e.ts, e.type, e.auth_method, l.name AS location_name, c.name AS campaign_name FROM guest_devices x
+             JOIN events e ON e.tenant_id = x.tenant_id AND e.device_hash = x.device_hash LEFT JOIN locations l ON l.id = e.location_id LEFT JOIN campaigns c ON c.id = e.campaign_id
+            WHERE x.guest_id = $1 AND e.type IN ('impression', 'click', 'auth_success', 'auth_error', 'survey_submit') ORDER BY e.ts DESC LIMIT 100`, [id]),
+      };
+    });
+  }
+
+  @Need('guest:write') @Delete(':id') @HttpCode(204)
+  async remove(@Me() me: Actor, @Param('id', uuidParam) id: string) {
+    await inTenant(me, async (tx, tenantId) => {
+      if (!await tx.one('SELECT 1 FROM guests WHERE id = $1 FOR UPDATE', [id])) throw notFound('khách');
+      await eraseGuest(tx, tenantId, id);
+      await audit(tx, me, 'delete', 'guest', id);
+    });
+  }
+
+  @Need('guest:export') @Post('export') @HttpCode(200)
+  async export(@Me() me: Actor, @Body(valid(exportBody)) b: z.infer<typeof exportBody>, @Res() res: Response) {
+    const rows = await inTenant(me, async (tx) => {
+      // Chỉ xuất khách còn đồng ý nhận thông tin quảng cáo.
+      const list = await tx.rows(
+        `SELECT g.* FROM guests g WHERE EXISTS (SELECT 1 FROM consents c WHERE c.guest_id = g.id AND c.withdrawn_at IS NULL AND 'marketing' = ANY(c.purposes)) ORDER BY g.id DESC LIMIT $1`, [EXPORT_MAX]);
+      await audit(tx, me, 'export', 'guest', null, null, { reason: b.reason, count: list.length });
+      return list;
+    });
+    res.type(XLSX_TYPE).setHeader('Content-Disposition', 'attachment; filename="khach.xlsx"');
+    res.send(xlsx('Khách', [28, 16, 30, 12, 12, 20], [['Tên', 'Điện thoại', 'Email', 'Giới tính', 'Năm sinh', 'Lần cuối'],
+      ...rows.map((g) => [g.display_name, g.phone_enc ? open('pii', g.phone_enc, g.id).replace('+84', '0') : '', g.email_enc ? open('pii', g.email_enc, g.id) : '',
+        GENDERS[g.gender] ?? '', String(g.birth_year ?? ''), g.last_seen_at.toISOString().slice(0, 10)])]));
+  }
+}

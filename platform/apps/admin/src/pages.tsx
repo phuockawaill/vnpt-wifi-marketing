@@ -4,10 +4,10 @@ import { Column, Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf
 
 export interface User { id: string; full_name: string; role: string; permissions: string[]; tenant_id: string | null; tenant_name: string | null; email: string }
 type Props = { me: User };
-const can = (me: User, p: string) => me.permissions.includes(p);
+export const can = (me: User, p: string) => me.permissions.includes(p);
 export const ROLES: Record<string, string> = { super_admin: 'Super Admin', tenant_admin: 'Quản trị đơn vị', location_owner: 'Chủ địa điểm', brand: 'Nhà quảng cáo' };
 
-function useLoad<T>(path: string) {
+export function useLoad<T>(path: string) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
   useEffect(() => { api<T>('GET', path).then(setData, (e) => setError(messageOf(e))); }, [path]);
@@ -163,7 +163,7 @@ export function Networks({ me }: Props) {
     </Page>
   );
 }
-const alertError = (e: unknown) => window.dispatchEvent(new CustomEvent('app-error', { detail: messageOf(e) }));
+export const alertError = (e: unknown) => window.dispatchEvent(new CustomEvent('app-error', { detail: messageOf(e) }));
 function Copy({ text }: { text: string }) {
   const [ok, setOk] = useState(false);
   return <div className="copy"><pre>{text}</pre><button type="button" className="quiet" onClick={() => navigator.clipboard.writeText(text).then(() => setOk(true), () => alertError(new Error('Trình duyệt không cho sao chép. Hãy bôi đen rồi sao chép bằng tay.')))}>{ok ? 'Đã chép' : 'Sao chép'}</button></div>;
@@ -267,8 +267,11 @@ function Import({ onClose }: { onClose: () => void }) {
 }
 
 // ---- Nhật ký
-const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email' };
-const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', access_point: 'AP' };
+const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
+  submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
+  revoke: 'Thu hồi', export: 'Xuất dữ liệu', view_personal: 'Xem thông tin cá nhân', withdraw: 'Khách rút đồng ý', self_delete: 'Khách tự xóa dữ liệu' };
+const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', access_point: 'AP',
+  creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };
 export function Audit() {
   const [resource, setResource] = useState('');
   const list = useList('/audit-logs', resource && `&resource=${resource}`);
@@ -278,7 +281,7 @@ export function Audit() {
       <label className="inline">Đối tượng <select value={resource} onChange={(e) => setResource(e.target.value)}><option value="">Tất cả</option>{Object.entries(RESOURCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       <List list={list} empty="Chưa có thao tác nào." columns={[
         { label: 'Thời gian', cell: (a) => fmtTime(a.at) }, { label: 'Người thực hiện', cell: (a) => a.actor_name }, { label: 'Thao tác', cell: (a) => ACTIONS[a.action] ?? a.action },
-        { label: 'Đối tượng', cell: (a) => <>{RESOURCES[a.resource]}<small>{a.after?.name ?? a.before?.name ?? a.after?.full_name ?? ''}</small></> }, { label: 'IP', cell: (a) => a.ip },
+        { label: 'Đối tượng', cell: (a) => <>{RESOURCES[a.resource]}<small>{a.after?.name ?? a.before?.name ?? a.after?.full_name ?? a.after?.code ?? a.after?.reason ?? ''}</small></> }, { label: 'IP', cell: (a) => a.ip },
       ]} actions={(a) => (a.before || a.after) && <button className="link" onClick={() => setDetail(a)}>Chi tiết</button>} />
       {detail && <Dialog title="Chi tiết thay đổi" onClose={() => setDetail(null)} wide><Diff before={detail.before ?? {}} after={detail.after ?? {}} /></Dialog>}
     </Page>

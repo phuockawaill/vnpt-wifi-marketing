@@ -1,0 +1,302 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import sharp from 'sharp';
+import { start } from './helpers.mjs';
+
+const ANDROID = 'Mozilla/5.0 (Linux; Android 15; SM-A556E) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const day = (n = 0) => new Date(Date.now() + 7 * 3600_000 + n * 86_400_000).toISOString().slice(0, 10);
+const P = '/api/v1';
+let s, t, other, loc, loc2, brand, owner;
+before(async () => {
+  s = await start({ port: 5603 });
+  t = await s.tenant('qc');
+  other = await s.tenant('khac');
+  const u = await s.user(t.id, 'nhan-hang', 'brand');
+  const o = await s.user(t.id, 'chu-quan', 'location_owner');
+  brand = Object.assign(s.as((await s.login('nhan-hang')).token), { id: u.id });
+  owner = Object.assign(s.as((await s.login('chu-quan')).token), { id: o.id });
+  loc = (await t.api('POST', `${P}/locations`, { name: 'Chợ', network_id: t.network.id, category: 'market', owner_user_id: o.id })).body;
+  loc2 = (await t.api('POST', `${P}/locations`, { name: 'Bệnh viện', network_id: t.network.id, category: 'hospital' })).body;
+  await t.api('POST', `${P}/access-points`, { location_id: loc.id, name: 'A', mac_lan: '02:AA:00:00:00:01' });
+  await t.api('POST', `${P}/access-points`, { location_id: loc2.id, name: 'B', mac_lan: '02:AA:00:00:00:02' });
+  await t.api('PUT', `${P}/settings`, { otp_sms: 'simulator', policy: 'Chính sách bản đầu.' });
+});
+after(() => s?.stop());
+
+let serial = 0;
+const mac = () => `02:10:00:00:${(++serial >> 8).toString(16).padStart(2, '0')}:${(serial & 255).toString(16).padStart(2, '0')}`;
+const open = async (m = mac(), ap = 1) => {
+  const r = await s.call('POST', '/portal/v1/sessions', { body: { network_key: t.network.network_key, query: { client_mac: m, ap_mac: `02:aa:00:00:00:0${ap}` } }, headers: { 'User-Agent': ANDROID } });
+  return { ...r.body, mac: m };
+};
+const auth = (o, body = { method: 'click' }) => s.call('POST', `/portal/v1/sessions/${o.session_token}/auth`, { body });
+const otp = (o, phone) => s.call('POST', `/portal/v1/sessions/${o.session_token}/otp`, { body: { phone } });
+const view = (o) => s.call('POST', `/portal/v1/sessions/${o.session_token}/events`, { body: { type: 'impression', load_ms: 500 } });
+const click = { type: 'connect' };
+const creative = async (blocks, name = 'Trang') => {
+  const c = await t.api('POST', `${P}/creatives`, { name, document: { blocks } });
+  assert.equal(c.status, 201, JSON.stringify(c.body));
+  const a = await t.api('POST', `${P}/creatives/${c.body.id}/approve`);
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  return a.body;
+};
+const campaign = async (creativeId, o = {}) => {
+  const c = await t.api('POST', `${P}/campaigns`, { name: 'Chiến dịch', starts_on: day(-1), ends_on: day(5), creatives: [{ creative_id: creativeId }], ...o });
+  assert.equal(c.status, 201, JSON.stringify(c.body));
+  const r = await t.api('POST', `${P}/campaigns/${c.body.id}/start`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return c.body;
+};
+const stop = (c) => t.api('POST', `${P}/campaigns/${c.id}/pause`);
+const CONSENT = { policy_version: 1, marketing: true };
+
+test('ảnh tải lên được chuyển WebP 3 kích thước; file giả bị từ chối; video đọc theo đoạn', async () => {
+  const send = (buf, name, api = t.api) => { const raw = new FormData(); raw.append('file', new Blob([buf]), name); return api('POST', `${P}/assets`, undefined, { raw }); };
+  const png = await sharp({ create: { width: 2000, height: 1000, channels: 3, background: '#1757ac' } }).png().toBuffer();
+  const a = await send(png, 'ảnh bìa.png');
+  assert.equal(a.status, 201);
+  assert.equal(a.body.name, 'ảnh bìa.png');
+  for (const w of [480, 960, 1600]) {
+    const f = await s.call('GET', `/media/${a.body.id}/${w}`);
+    assert.equal(f.headers.get('content-type'), 'image/webp');
+    assert.equal((await sharp(f.body).metadata()).width, w);
+  }
+  assert.equal((await send(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'), 'a.png')).status, 422);
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypmp42'), Buffer.alloc(3_000_000, 5)]);
+  const v = (await send(mp4, 'v.mp4')).body;
+  const part = await s.call('GET', `/media/${v.id}/video`, { headers: { Range: 'bytes=4-11' } });
+  assert.deepEqual([part.status, part.body.toString(), part.headers.get('content-range')], [206, 'ftypmp42', `bytes 4-11/${mp4.length}`]);
+  assert.ok((await s.call('GET', `/media/${v.id}/video`)).body.equals(mp4));
+  // Người khác tenant và nhà quảng cáo không dùng được file không phải của mình.
+  const doc = { name: 'x', document: { blocks: [{ type: 'image', asset_id: a.body.id }, click] } };
+  assert.equal((await other.api('POST', `${P}/creatives`, doc)).status, 422);
+  assert.equal((await brand('POST', `${P}/creatives`, doc)).status, 422);
+  const c = (await t.api('POST', `${P}/creatives`, doc)).body;
+  assert.equal((await t.api('DELETE', `${P}/assets/${a.body.id}`)).body.code, 'ASSET_IN_USE');
+  assert.ok(c.id);
+});
+
+test('duyệt trang: nhà quảng cáo gửi, quản trị duyệt; sửa bản đã duyệt không ảnh hưởng bản đang chạy', async () => {
+  const c = (await brand('POST', `${P}/creatives`, { name: 'Của nhãn hàng', document: { blocks: [{ type: 'text', text: 'Bản một' }, click] } })).body;
+  assert.equal((await brand('POST', `${P}/creatives/${c.id}/approve`)).status, 403);
+  assert.equal((await t.api('POST', `${P}/creatives/${c.id}/approve`)).body.code, 'BAD_STATE', 'chưa gửi thì chưa duyệt được');
+  await brand('POST', `${P}/creatives/${c.id}/submit`);
+  assert.equal((await t.api('POST', `${P}/creatives/${c.id}/reject`, { reason: 'Sai logo' })).body.reject_reason, 'Sai logo');
+  await brand('POST', `${P}/creatives/${c.id}/submit`);
+  await t.api('POST', `${P}/creatives/${c.id}/approve`);
+  const k = await campaign(c.id, { brand_user_id: brand.id });
+  assert.equal((await open()).creative.blocks[0].text, 'Bản một');
+  await brand('PUT', `${P}/creatives/${c.id}`, { name: 'Của nhãn hàng', document: { blocks: [{ type: 'text', text: 'Bản hai' }, click] } });
+  assert.equal((await open()).creative.blocks[0].text, 'Bản một');
+  await brand('POST', `${P}/creatives/${c.id}/submit`);
+  await t.api('POST', `${P}/creatives/${c.id}/approve`);
+  assert.equal((await open()).creative.blocks[0].text, 'Bản hai', 'duyệt xong có hiệu lực ngay');
+  const full = (await t.api('GET', `${P}/creatives/${c.id}`)).body;
+  assert.equal(full.versions.length, 2);
+  const back = (await t.api('POST', `${P}/creatives/${c.id}/versions/${full.versions[1].id}/restore`)).body;
+  assert.equal(back.status, 'draft');
+  assert.equal((await t.api('GET', `${P}/creatives/${c.id}`)).body.document.blocks[0].text, 'Bản một');
+  assert.equal((await brand('GET', `${P}/campaigns`)).body.data.length, 1);
+  assert.equal((await owner('GET', `${P}/creatives/${c.id}`)).status, 404);
+  assert.equal((await other.api('GET', `${P}/creatives/${c.id}`)).status, 404);
+  await stop(k);
+});
+
+test('trang không có cách kết nối hoặc địa chỉ nguy hiểm bị từ chối', async () => {
+  const send = (blocks) => t.api('POST', `${P}/creatives`, { name: 'x', document: { blocks } });
+  assert.equal((await send([{ type: 'text', text: 'a' }])).status, 422);
+  assert.equal((await send([{ type: 'link', label: 'a', url: 'javascript:alert(1)' }, click])).status, 422);
+  assert.equal((await send([click, click])).status, 422);
+  const draft = (await send([click])).body;
+  const c = (await t.api('POST', `${P}/campaigns`, { name: 'x', starts_on: day(), ends_on: day(), creatives: [{ creative_id: draft.id }] })).body;
+  assert.equal((await t.api('POST', `${P}/campaigns/${c.id}/start`)).body.code, 'CREATIVE_NOT_APPROVED');
+});
+
+test('chiến dịch: nơi áp dụng, tần suất, tạm dừng có hiệu lực ngay, trang mặc định khi không có quảng cáo', async () => {
+  const c = await creative([click]);
+  const k = await campaign(c.id, { targets: [{ type: 'category', target: 'market' }], freq_cap_daily: 2, landing_url: 'https://vnpt.vn/' });
+  const a = await open();
+  assert.ok(a.creative);
+  assert.equal((await auth(a)).body.redirect_url, 'https://vnpt.vn/');
+  assert.equal((await open(mac(), 2)).creative, null, 'bệnh viện không thuộc nơi áp dụng');
+  assert.ok((await open(a.mac)).creative);
+  assert.equal((await open(a.mac)).creative, null, 'đã xem 2 lần trong ngày');
+  await stop(k);
+  const none = await open();
+  assert.equal(none.creative, null);
+  assert.equal((await auth(none)).status, 200);
+});
+
+test('KPI ngày 100: nhiều khách cùng lúc không vượt, khách đang xem vẫn vào được', async () => {
+  const k = await campaign((await creative([click])).id, { kpi_daily: 100, name: 'KPI 100' });
+  const all = await Promise.all(Array.from({ length: 300 }, () => open()));
+  const shown = all.filter((o) => o.creative);
+  assert.equal(shown.length, 100);
+  const done = await Promise.all(shown.map((o) => auth(o)));
+  assert.ok(done.every((r) => r.status === 200));
+  await auth(shown[0]);
+  assert.equal((await open()).creative, null);
+  await wait(1300);
+  const row = (await t.api('GET', `${P}/campaigns?q=KPI`)).body.data[0];
+  assert.equal(row.clicks_today, 100, 'bấm lại không tính thêm');
+  await t.api('PATCH', `${P}/campaigns/${k.id}`, { name: 'KPI 100', starts_on: day(), ends_on: day(1), kpi_daily: 101, creatives: row.creatives.map(({ creative_id, weight }) => ({ creative_id, weight })) });
+  assert.ok((await open()).creative, 'nâng KPI thì chạy tiếp ngay');
+  await stop(k);
+});
+
+test('khảo sát: bắt buộc đồng ý, kiểm tra câu trả lời, khách đã trả lời không bị hỏi lại', async () => {
+  const c = await creative([{ type: 'survey', purpose: 'Cải thiện dịch vụ', ask_gender: true, questions: [
+    { key: 'ten', label: 'Tên', type: 'text', field: 'display_name', required: true }, { key: 'nam', label: 'Năm sinh', type: 'number', field: 'birth_year' },
+    { key: 'mail', label: 'Email', type: 'text', field: 'email' }, { key: 'hl', label: 'Hài lòng?', type: 'single', options: ['Có', 'Không'], required: true }] }]);
+  const k = await campaign(c.id);
+  const o = await open();
+  assert.deepEqual(o.auth_methods, ['survey']);
+  assert.equal((await auth(o)).body.code, 'METHOD_NOT_ALLOWED', 'không né được khảo sát');
+  const answers = { ten: 'Lan', nam: 1995, mail: 'lan@vidu.vn', hl: 'Có', gender: 'female' };
+  assert.equal((await auth(o, { method: 'survey', answers })).body.code, 'CONSENT_REQUIRED');
+  assert.equal((await auth(o, { method: 'survey', answers: { ten: 'Lan', hl: 'Có lẽ' }, consent: CONSENT })).body.code, 'SURVEY_INVALID');
+  assert.equal((await auth(o, { method: 'survey', answers, consent: CONSENT })).status, 200);
+  const again = await open(o.mac);
+  assert.equal(again.returning, true);
+  assert.equal((await auth(again)).status, 200);
+  const g = (await t.api('GET', `${P}/guests?q=Lan`)).body.data[0];
+  assert.deepEqual([g.display_name, g.email_mask, g.birth_year, g.gender], ['Lan', 'l***@vidu.vn', 1995, 'female']);
+  const full = (await t.api('GET', `${P}/guests/${g.id}`)).body;
+  assert.equal(full.email, 'lan@vidu.vn');
+  assert.deepEqual(full.consents[0].purposes, ['wifi', 'stats', 'marketing']);
+  assert.ok(!JSON.stringify((await s.db.query('SELECT * FROM survey_answers')).rows).includes('lan@vidu.vn'), 'email không lưu dạng rõ');
+  await stop(k);
+});
+
+test('OTP: giới hạn gửi, sai 5 lần thì khóa mã, gộp thiết bị theo SĐT, SĐT được mã hóa', async () => {
+  const k = await campaign((await creative([{ type: 'otp', purpose: 'Xác thực' }])).id);
+  const o = await open();
+  assert.equal((await otp(o, '123')).body.code, 'PHONE_INVALID');
+  const sent = await otp(o, '0912 345 678');
+  assert.equal(sent.status, 202);
+  assert.equal((await otp(o, '+84912345678')).body.code, 'OTP_TOO_SOON');
+  const bad = sent.body.preview === '000000' ? '111111' : '000000';
+  const code = (x, c, phone = '0912345678') => auth(x, { method: 'otp', phone, code: c, consent: CONSENT });
+  for (let i = 0; i < 5; i++) assert.equal((await code(o, bad)).body.code, 'OTP_INVALID');
+  assert.equal((await code(o, sent.body.preview)).body.code, 'OTP_EXPIRED', 'mã đúng cũng không dùng được sau 5 lần sai');
+  const later = () => s.db.query(`UPDATE otp_requests SET created_at = created_at - interval '61 seconds'`);
+  const connect = async (x) => { await later(); return code(x, (await otp(x, '0912345678')).body.preview); };
+  assert.equal((await connect(o)).status, 200);
+  const o2 = await open();
+  assert.equal((await connect(o2)).status, 200);
+  const list = (await t.api('GET', `${P}/guests?q=0912345678`)).body.data;
+  assert.equal(list.length, 1, 'hai máy cùng số là một khách');
+  assert.equal(list[0].phone_mask, '0912***678');
+  assert.equal((await s.db.query('SELECT 1 FROM guest_devices WHERE guest_id = $1', [list[0].id])).rowCount, 2);
+  assert.ok(!(await s.db.query('SELECT g::text AS x FROM guests g')).rows.some((r) => r.x.includes('912345678')));
+  await later(); await otp(o, '0912345678'); await later(); await otp(o, '0912345678'); await later();
+  const sixth = await otp(o, '0912345678');
+  assert.deepEqual([sixth.status, sixth.body.code], [429, 'OTP_RATE_LIMITED']);
+  await stop(k);
+});
+
+test('OTP đúng nhưng thiết bị lỗi: thử lại không phải nhập mã mới', async () => {
+  const k = await campaign((await creative([{ type: 'otp', purpose: 'Xác thực' }])).id);
+  const o = await open();
+  const { preview } = (await otp(o, '0987654321')).body;
+  const set = (behavior) => t.api('PATCH', `${P}/networks/${t.network.id}`, { name: 'Mạng thử', config: { behavior }, session_defaults: {} });
+  await set('fail');
+  const r = await auth(o, { method: 'otp', phone: '0987654321', code: preview, consent: CONSENT });
+  assert.equal(r.status, 503);
+  await set('ok');
+  assert.equal((await auth({ session_token: r.body.session_token })).status, 200);
+  await stop(k);
+});
+
+test('voucher: giới hạn thiết bị, đúng địa điểm, hết hạn, thu hồi', async () => {
+  const k = await campaign((await creative([{ type: 'voucher' }])).id);
+  const batch = (o) => t.api('POST', `${P}/voucher-batches`, { name: 'Lô', quantity: 3, devices_per_code: 1, duration_min: 480, ...o });
+  const b = (await batch({ location_id: loc.id, prefix: 'KS' })).body;
+  const list = (await t.api('GET', `${P}/vouchers?batch_id=${b.id}`)).body.data;
+  assert.equal(list.length, 3);
+  assert.ok(list.every((v) => /^KS[A-HJKMNP-Z2-9]{6}$/.test(v.code)));
+  const use = async (code, o) => auth(o ?? await open(), { method: 'voucher', code });
+  const first = await open();
+  assert.equal((await use(list[0].code.toLowerCase(), first)).status, 200);
+  assert.equal((await use(list[0].code, await open(first.mac))).status, 200, 'cùng thiết bị dùng lại được');
+  assert.equal((await use(list[0].code)).body.code, 'VOUCHER_DEVICE_LIMIT');
+  assert.equal((await use(list[1].code, await open(mac(), 2))).body.code, 'VOUCHER_INVALID', 'sai địa điểm');
+  await t.api('POST', `${P}/vouchers/${list[1].id}/revoke`);
+  assert.equal((await use(list[1].code)).body.code, 'VOUCHER_INVALID');
+  await s.db.query(`UPDATE vouchers SET expires_at = now() - interval '1 minute' WHERE id = $1`, [list[0].id]);
+  assert.equal((await use(list[0].code, first)).body.code, 'VOUCHER_EXPIRED');
+  const row = (await t.api('GET', `${P}/voucher-batches`)).body.data[0];
+  assert.deepEqual([row.unused, row.expired, row.revoked], [1, 1, 1]);
+  assert.equal((await batch({ quantity: 10_000, length: 6, alphabet: 'number' })).status, 422, 'mã quá dễ đoán');
+  assert.equal((await batch({ quantity: 10_000 })).status, 201);
+  assert.equal((await owner('POST', `${P}/voucher-batches`, { name: 'x', quantity: 1, duration_min: 60, location_id: loc2.id })).status, 422);
+  assert.equal((await owner('GET', `${P}/voucher-batches`)).body.data.length, 1);
+  await stop(k);
+});
+
+test('quyền xem khách: chủ địa điểm chỉ thấy khách của mình, dạng che; xuất phải có lý do và được ghi nhật ký', async () => {
+  const mine = (await owner('GET', `${P}/guests`)).body.data;
+  assert.ok(mine.length >= 2);
+  assert.ok(!('phone_enc' in mine[0]));
+  assert.equal((await owner('GET', `${P}/guests/${mine[0].id}`)).status, 403);
+  assert.equal((await brand('GET', `${P}/guests`)).status, 403);
+  assert.equal((await other.api('GET', `${P}/guests`)).body.data.length, 0);
+  assert.equal((await owner('GET', `${P}/guests?location_id=${loc2.id}`)).body.data.length, 0);
+  assert.equal((await t.api('POST', `${P}/guests/export`, { reason: '' })).status, 422);
+  const x = await t.api('POST', `${P}/guests/export`, { reason: 'Gửi ưu đãi Tết' });
+  assert.equal(x.body.subarray(0, 2).toString(), 'PK');
+  const log = (await t.api('GET', `${P}/audit-logs?resource=guest`)).body.data;
+  assert.deepEqual([log[0].action, log[0].after.reason], ['export', 'Gửi ưu đãi Tết']);
+  assert.ok(log.some((l) => l.action === 'view_personal'));
+});
+
+test('khách tự xem, rút đồng ý và xóa dữ liệu; số liệu tổng không đổi', async () => {
+  await wait(1300);
+  const key = t.network.network_key;
+  const total = async () => (await t.api('GET', `${P}/reports/overview?from=${day()}&to=${day()}`)).body.current.connections;
+  const before = await total();
+  await s.db.query('DELETE FROM otp_requests');
+  const code = (await s.call('POST', `/portal/v1/privacy/${key}/otp`, { body: { phone: '0912345678', channel: 'sms' } })).body.preview;
+  const r = (await s.call('POST', `/portal/v1/privacy/${key}/verify`, { body: { phone: '0912345678', code } })).body;
+  assert.equal(r.guest.phone, '0912345678');
+  const act = (action, token = r.token) => s.call('POST', '/portal/v1/privacy/act', { body: { token, action } });
+  assert.equal((await act('delete', 'bịa')).status, 410);
+  await act('withdraw');
+  assert.equal((await s.db.query('SELECT 1 FROM consents WHERE guest_id = $1 AND withdrawn_at IS NULL', [r.guest.id])).rowCount, 0);
+  const hashes = (await s.db.query('SELECT device_hash FROM guest_devices WHERE guest_id = $1', [r.guest.id])).rows.map((x) => x.device_hash);
+  await act('delete');
+  assert.equal((await s.db.query('SELECT 1 FROM guests WHERE id = $1', [r.guest.id])).rowCount, 0);
+  assert.equal((await s.db.query('SELECT 1 FROM events WHERE device_hash = ANY($1)', [hashes])).rowCount, 0, 'lượt cũ không còn nối được với thiết bị');
+  assert.equal(await total(), before);
+  assert.equal((await s.call('GET', `/p/${key}/privacy`)).body.toString().includes('Chính sách bản đầu.'), true);
+});
+
+test('hồ sơ quá hạn lưu bị xóa khi máy chủ chạy việc định kỳ; chính sách cũ được giữ', async () => {
+  await t.api('PUT', `${P}/settings`, { otp_sms: 'simulator', retention_months: 1, policy: 'Chính sách bản hai.' });
+  assert.equal((await t.api('GET', `${P}/settings`)).body.policy_version, 2);
+  assert.equal((await s.db.query('SELECT count(*)::int AS n FROM privacy_policies WHERE tenant_id = $1', [t.id])).rows[0].n, 2);
+  await s.db.query(`UPDATE guests SET last_seen_at = now() - interval '40 days' WHERE display_name = 'Lan'`);
+  const s2 = await start({ port: 5604, reset: false });
+  await wait(800);
+  await s2.stop();
+  assert.equal((await s.db.query(`SELECT 1 FROM guests WHERE display_name = 'Lan'`)).rowCount, 0);
+});
+
+test('báo cáo quảng cáo khớp bảng sự kiện; nhà quảng cáo chỉ thấy chiến dịch của mình', async () => {
+  const k = await campaign((await creative([click])).id, { brand_user_id: brand.id, name: 'Đo số' });
+  for (let i = 0; i < 4; i++) { const o = await open(); await view(o); if (i < 3) await auth(o); }
+  await wait(1300);
+  const q = `${P}/reports/overview?from=${day()}&to=${day()}`;
+  const r = (await t.api('GET', `${q}&campaign_id=${k.id}`)).body;
+  assert.deepEqual([r.current.ad_views, r.current.clicks, r.current.opens], [4, 3, 4]);
+  assert.deepEqual([r.campaigns.length, r.campaigns[0].views, r.campaigns[0].clicks], [1, 4, 3]);
+  const all = (await t.api('GET', q)).body.current;
+  const raw = (await s.db.query(`SELECT count(*) FILTER (WHERE type = 'click')::int AS c, count(*) FILTER (WHERE type = 'impression' AND campaign_id IS NOT NULL)::int AS i FROM events WHERE tenant_id = $1`, [t.id])).rows[0];
+  assert.deepEqual([all.clicks, all.ad_views], [raw.c, raw.i]);
+  const b = (await brand('GET', q)).body;
+  assert.ok(b.campaigns.length >= 1 && b.campaigns.every((c) => ['Đo số', 'Chiến dịch'].includes(c.name)));
+  assert.ok(b.current.clicks < all.clicks);
+  assert.equal((await t.api('GET', `${P}/reports/export?from=${day()}&to=${day()}`)).body.subarray(0, 2).toString(), 'PK');
+  await stop(k);
+});

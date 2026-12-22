@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, Row } from './api';
-import { LicenseBanner, User } from './pages';
+import { api, download, Row } from './api';
+import { alertError, LicenseBanner, useLoad, User } from './pages';
 import { fmtDate, messageOf, Notice, num, Page } from './ui';
 
 const DAY = 86_400_000;
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const ago = (n: number) => iso(new Date(Date.now() - n * DAY));
 const PRESETS: [string, () => [string, string]][] = [
-  ['Hôm nay', () => [ago(0), ago(0)]], ['Hôm qua', () => [ago(1), ago(1)]], ['7 ngày', () => [ago(6), ago(0)]], ['30 ngày', () => [ago(29), ago(0)]],
+  ['Hôm nay', () => [ago(0), ago(0)]], ['Hôm qua', () => [ago(1), ago(1)]], ['7 ngày', () => [ago(6), ago(0)]], ['14 ngày', () => [ago(13), ago(0)]], ['30 ngày', () => [ago(29), ago(0)]],
   ['Tháng này', () => [iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), ago(0)]],
 ];
 const rate = (r: Row) => (r.connections + r.errors ? r.connections / (r.connections + r.errors) : null);
@@ -24,22 +24,26 @@ export function Dashboard({ me }: { me: User }) {
   const [range, setRange] = useState<[string, string]>(PRESETS[2]![1]());
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState('');
+  const [campaign, setCampaign] = useState('');
+  const { data: campaigns } = useLoad<{ data: Row[] }>('/campaigns?limit=200');
+  const query = `from=${range[0]}&to=${range[1]}${campaign && `&campaign_id=${campaign}`}`;
   useEffect(() => {
     let live = true;
-    const load = () => api('GET', `/reports/overview?from=${range[0]}&to=${range[1]}`).then((d) => { if (live) { setData(d); setError(''); } }, (e) => live && setError(messageOf(e)));
+    const load = () => api('GET', `/reports/overview?${query}`).then((d) => { if (live) { setData(d); setError(''); } }, (e) => live && setError(messageOf(e)));
     load();
     const t = setInterval(load, 60_000);
     return () => { live = false; clearInterval(t); };
-  }, [range]);
+  }, [query]);
   const c = data?.current;
   const p = data?.previous;
   return (
-    <Page title="Tổng quan">
+    <Page title="Tổng quan" actions={<button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button>}>
       {me.permissions.includes('license:read') && <LicenseBanner />}
       <div className="filters">
         <div className="segments" role="group" aria-label="Khoảng ngày">{PRESETS.map(([label, get]) => { const r = get(); return <button key={label} type="button" aria-pressed={r[0] === range[0] && r[1] === range[1]} onClick={() => setRange(r)}>{label}</button>; })}</div>
         <label>Từ <input type="date" value={range[0]} max={range[1]} onChange={(e) => e.target.value && setRange([e.target.value, range[1]])} /></label>
         <label>đến <input type="date" value={range[1]} min={range[0]} onChange={(e) => e.target.value && setRange([range[0], e.target.value])} /></label>
+        {!!campaigns?.data.length && <label>Chiến dịch <select value={campaign} onChange={(e) => setCampaign(e.target.value)}><option value="">Tất cả</option>{campaigns.data.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
       </div>
       {error && <Notice kind="error">{error}</Notice>}
       {c && p && <>
@@ -51,11 +55,22 @@ export function Dashboard({ me }: { me: User }) {
           <div><dt>Thời gian tải trang</dt><dd>{c.load_ms === null ? 'Chưa có' : `${(c.load_ms / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giây`}</dd><small>Trung vị</small></div>
         </dl>
         {c.opens === 0 ? <div className="empty">Chưa có khách nào trong khoảng ngày này.</div> : <>
+          {c.ad_views > 0 && <dl className="stats four">
+            <div><dt>Lượt xem quảng cáo</dt><dd>{num(c.ad_views)}</dd><Change now={c.ad_views} before={p.ad_views} /></div>
+            <div><dt>Lượt bấm</dt><dd>{num(c.clicks)}</dd><Change now={c.clicks} before={p.clicks} /></div>
+            <div><dt>Tỉ lệ bấm (CTR)</dt><dd>{pct(c.clicks / c.ad_views)}</dd><small>Kỳ trước: {p.ad_views ? pct(p.clicks / p.ad_views) : 'chưa có'}</small></div>
+            <div><dt>Khách quay lại</dt><dd>{num(c.devices - c.new_devices)}</dd><small>trên {num(c.devices)} thiết bị</small></div></dl>}
           <Chart series={data.series} hourly={data.granularity === 'hour'} />
           <div className="columns">
             <Bars title="Theo địa điểm" rows={data.locations} />
             <Bars title="Theo hệ điều hành" rows={data.os} />
+            <Bars title="Theo cách kết nối" rows={data.methods} />
+            <Heat rows={data.heat} />
+            {data.genders.length > 0 && <Bars title="Giới tính khách có hồ sơ" rows={data.genders} />}
+            {data.ages.length > 0 && <Bars title="Độ tuổi khách có hồ sơ" rows={data.ages} />}
           </div>
+          {data.campaigns.length > 0 && <section className="chart"><h2>Theo chiến dịch</h2><div className="table bare"><table><thead><tr><th>Chiến dịch</th><th>Trang quảng cáo</th><th className="right">Xem</th><th className="right">Bấm</th><th className="right">CTR</th><th className="right">Thiết bị</th></tr></thead>
+            <tbody>{data.campaigns.map((k: Row) => <tr key={k.id + k.creative_name}><td>{k.name}</td><td>{k.creative_name}</td><td className="right">{num(k.views)}</td><td className="right">{num(k.clicks)}</td><td className="right">{k.views ? pct(k.clicks / k.views) : ''}</td><td className="right">{num(k.devices)}</td></tr>)}</tbody></table></div></section>}
         </>}
       </>}
     </Page>
@@ -110,4 +125,19 @@ function Chart({ series, hourly }: { series: { t: string; connections: number; o
 function Bars({ title, rows }: { title: string; rows: { name: string; connections: number; errors?: number }[] }) {
   const max = Math.max(1, ...rows.map((r) => r.connections));
   return <section><h2>{title}</h2>{rows.length === 0 ? <p className="muted">Chưa có lượt kết nối.</p> : <ul className="bars">{rows.map((r) => <li key={r.name}><span>{r.name}{!!r.errors && <small> {num(r.errors)} lượt lỗi</small>}</span><span className="value">{num(r.connections)}</span><i style={{ width: `${(r.connections / max) * 100}%` }} /></li>)}</ul>}</section>;
+}
+
+const WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+/** Bản đồ nhiệt giờ × thứ: một màu, đậm hơn là đông hơn. */
+function Heat({ rows }: { rows: { weekday: number; hour: number; n: number }[] }) {
+  const [at, setAt] = useState<{ weekday: number; hour: number } | null>(null);
+  const n = new Map(rows.map((r) => [`${r.weekday}-${r.hour}`, r.n]));
+  const max = Math.max(1, ...rows.map((r) => r.n));
+  const best = rows.reduce<(typeof rows)[number] | null>((a, r) => (a && a.n >= r.n ? a : r), null);
+  const show = at ? { ...at, n: n.get(`${at.weekday}-${at.hour}`) ?? 0 } : best;
+  return <section><h2>Giờ đông khách</h2><p className="muted">{show && `${at ? '' : 'Đông nhất: '}${WEEK[show.weekday - 1]}, ${show.hour}h đến ${show.hour + 1}h: ${num(show.n)} lượt`}</p>
+    <div className="heat" role="img" aria-label={best ? `Đông nhất ${WEEK[best.weekday - 1]} lúc ${best.hour} giờ, ${num(best.n)} lượt` : 'Chưa có số liệu'} onMouseLeave={() => setAt(null)}>
+      {WEEK.map((d, i) => [<span key={d}>{d}</span>, ...Array.from({ length: 24 }, (_, h) => { const v = n.get(`${i + 1}-${h}`) ?? 0; return <i key={`${d}${h}`} style={v ? { background: `color-mix(in oklab, var(--series) ${Math.round(12 + (v / max) * 88)}%, #fff)` } : undefined} onMouseEnter={() => setAt({ weekday: i + 1, hour: h })} />; })])}
+      <span />{Array.from({ length: 24 }, (_, h) => <small key={h}>{h % 6 === 0 ? `${h}h` : ''}</small>)}
+    </div></section>;
 }

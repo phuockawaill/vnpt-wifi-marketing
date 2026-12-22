@@ -6,7 +6,8 @@ const derive = (purpose: string) => Buffer.from(hkdfSync('sha256', master, '', `
 
 export const jwtKey = derive('jwt');
 const macKey = derive('device-hash');
-const boxKeys = { secrets: derive('secrets'), portal: derive('portal-session') };
+const piiKey = derive('pii-hash');
+const boxKeys = { secrets: derive('secrets'), portal: derive('portal-session'), pii: derive('pii') };
 
 /** AES-256-GCM. `aad` gắn bản mã với bản ghi, để không chép được sang bản ghi khác. */
 export function seal(box: keyof typeof boxKeys, plain: string, aad: string): Buffer {
@@ -26,6 +27,9 @@ export const newToken = () => randomBytes(32).toString('base64url');
 export const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 /** Băm có khóa cho MAC của khách: tra cứu được nhưng không suy ngược ra MAC. */
 export const hashDevice = (value: string) => createHmac('sha256', macKey).update(value).digest('base64url');
+
+/** Băm có khóa cho SĐT và mã OTP. Tách theo tenant để không đối chiếu được khách giữa các đơn vị. */
+export const hashPii = (tenantId: string, value: string) => createHmac('sha256', piiKey).update(`${tenantId}:${value}`).digest('base64url');
 
 let lastMs = 0;
 let seq = 0;

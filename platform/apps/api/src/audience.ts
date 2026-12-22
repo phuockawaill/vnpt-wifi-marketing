@@ -1,0 +1,70 @@
+import { z } from 'zod';
+
+/** Những gì biết về khách lúc mở cổng, dùng để nhắm quảng cáo. */
+export interface GuestProfile {
+  os: string;
+  device_type: string;
+  browser: string;
+  visits_total: number;
+  visits_30d: number;
+  seen: string[];
+  clicked: string[];
+  locations: string[];
+  gender: string;
+  age: number | null;
+  has_phone: boolean;
+  used_voucher: boolean;
+  hour: number;
+  weekday: number;
+}
+
+const COMPARE = ['=', '!=', '>', '<', 'between'] as const;
+const FIELDS = {
+  os: 'text', device_type: 'text', browser: 'text', gender: 'text',
+  visits_total: 'number', visits_30d: 'number', age: 'number', hour: 'number', weekday: 'number',
+  seen: 'set', clicked: 'set', locations: 'set',
+  returning: 'flag', has_phone: 'flag', used_voucher: 'flag',
+} as const;
+type FieldName = keyof typeof FIELDS;
+
+const leaf = z.object({
+  field: z.enum(Object.keys(FIELDS) as [FieldName]),
+  cmp: z.enum(COMPARE).default('='),
+  value: z.union([z.string().max(100), z.number(), z.boolean()]),
+  to: z.number().optional(),
+}).superRefine((r, ctx) => {
+  const kind = FIELDS[r.field];
+  const bad = (message: string) => ctx.addIssue({ code: 'custom', message });
+  if (kind === 'number' ? typeof r.value !== 'number' : kind === 'flag' ? typeof r.value !== 'boolean' : typeof r.value !== 'string' || !r.value) bad('Điều kiện đối tượng chưa nhập giá trị');
+  if (kind !== 'number' && !['=', '!='].includes(r.cmp)) bad('Phép so sánh không dùng được cho tiêu chí này');
+  if (r.cmp === 'between' && r.to === undefined) bad('Hãy nhập đủ hai đầu của khoảng');
+});
+type Leaf = z.infer<typeof leaf>;
+export interface Group { op: 'and' | 'or'; rules: (Group | Leaf)[] }
+/** Lồng tối đa 3 tầng để người dùng còn đọc được và không ai gửi cây quá sâu. */
+const group = (depth: number): z.ZodType<Group> => z.object({
+  op: z.enum(['and', 'or']),
+  rules: z.array(depth > 1 ? z.union([leaf, group(depth - 1)]) : leaf).min(1, 'Nhóm điều kiện đang trống').max(20),
+}) as unknown as z.ZodType<Group>;
+export const audienceRules = group(3);
+
+function test(r: Leaf, g: GuestProfile): boolean {
+  if (r.field === 'returning') return (g.visits_total > 0) === (r.cmp === '=' ? r.value : !r.value);
+  const v = g[r.field];
+  if (Array.isArray(v)) return v.includes(String(r.value)) === (r.cmp === '=');
+  // Chưa biết tuổi hay giới tính: không khớp điều kiện nào về trường đó, kể cả "không là".
+  if (v === null || v === '') return false;
+  const x = r.value as typeof v;
+  switch (r.cmp) {
+    case '=': return v === x;
+    case '!=': return v !== x;
+    case '>': return v > x;
+    case '<': return v < x;
+    case 'between': return Number(v) >= Number(x) && Number(v) <= r.to!;
+  }
+}
+export function matches(rule: Group | Leaf | null, g: GuestProfile): boolean {
+  if (!rule) return true;
+  if (!('op' in rule)) return test(rule, g);
+  return rule.op === 'and' ? rule.rules.every((r) => matches(r, g)) : rule.rules.some((r) => matches(r, g));
+}

@@ -2,30 +2,40 @@
   'use strict';
   var vi = !/^en/i.test(navigator.language || 'vi');
   var T = vi ? {
-    loading: 'Đang mở cổng kết nối…', ready: 'Truy cập Internet miễn phí.', connect: 'Kết nối Internet', connecting: 'Đang kết nối…',
-    done: 'Đã kết nối. Bạn có thể dùng Internet.', go: 'Tiếp tục', retry: 'Thử lại', reload: 'Tải lại trang',
+    loading: 'Đang mở cổng kết nối…', ready: 'Truy cập Internet miễn phí.', connect: 'Kết nối Internet', connecting: 'Đang kết nối…', sending: 'Đang gửi mã…',
+    done: 'Đã kết nối. Bạn có thể dùng Internet.', go: 'Tiếp tục', retry: 'Thử lại', reload: 'Tải lại trang', privacy: 'Chính sách và dữ liệu của bạn',
     minutes: function (n) { return 'Mỗi lượt dùng được ' + n + ' phút.'; },
     failed: 'Chưa kết nối được. Hãy kiểm tra sóng WiFi rồi thử lại.', device: 'Thiết bị WiFi chưa phản hồi. Hãy thử lại.',
     expired: 'Phiên kết nối đã hết hạn.', unknown: 'Mạng WiFi này chưa được thiết lập. Hãy báo nhân viên tại địa điểm.',
-    busy: 'Bạn thao tác quá nhanh. Hãy chờ một phút rồi thử lại.'
+    busy: 'Bạn thao tác quá nhanh. Hãy chờ một phút rồi thử lại.', codes: {}
   } : {
-    loading: 'Opening the WiFi portal…', ready: 'Free Internet access.', connect: 'Connect to the Internet', connecting: 'Connecting…',
-    done: 'Connected. You can use the Internet now.', go: 'Continue', retry: 'Try again', reload: 'Reload page',
+    loading: 'Opening the WiFi portal…', ready: 'Free Internet access.', connect: 'Connect to the Internet', connecting: 'Connecting…', sending: 'Sending the code…',
+    done: 'Connected. You can use the Internet now.', go: 'Continue', retry: 'Try again', reload: 'Reload page', privacy: 'Privacy policy and your data',
     minutes: function (n) { return 'Each session lasts ' + n + ' minutes.'; },
     failed: 'Could not connect. Check your WiFi signal and try again.', device: 'The WiFi device did not respond. Please try again.',
     expired: 'Your session has expired.', unknown: 'This WiFi network is not set up yet. Please tell the staff.',
-    busy: 'Too many attempts. Please wait a minute and try again.'
+    busy: 'Too many attempts. Please wait a minute and try again.',
+    codes: {
+      PHONE_INVALID: 'This phone number is not valid.', OTP_INVALID: 'The code is not correct.', OTP_EXPIRED: 'The code has expired. Please request a new one.',
+      OTP_RATE_LIMITED: 'Too many codes requested. Please try later or connect another way.', OTP_TOO_SOON: 'A code was just sent. Please wait 60 seconds.',
+      OTP_NOT_SENT: 'The code could not be sent. Please try again.', VOUCHER_INVALID: 'This voucher is not valid here.', VOUCHER_EXPIRED: 'This voucher has expired.',
+      VOUCHER_DEVICE_LIMIT: 'This voucher has reached its device limit.', CONSENT_REQUIRED: 'Please accept the privacy policy first.', TOO_EARLY: 'Please wait a moment.',
+      SURVEY_INVALID: 'Please check your answers.', CHANNEL_OFF: 'This option is not available now.'
+    }
   };
   document.documentElement.lang = vi ? 'vi' : 'en';
   var $ = function (id) { return document.getElementById(id); };
-  var token;
+  var token, ad;
 
-  function say(text, error) { $('message').textContent = text; $('message').className = error ? 'error' : ''; }
+  function say(text, error) {
+    if (ad) return ad.say(text, error);
+    $('message').textContent = text; $('message').className = error ? 'error' : '';
+  }
   function button(label, action) {
     var b = $('connect');
     b.hidden = !action; b.disabled = false; b.textContent = label || ''; b.onclick = action;
   }
-  function busy(on) { document.body.className = on ? 'busy' : ''; }
+  function busy(on) { document.body.className = on ? 'busy' : ''; if (ad) ad.busy(on); }
   function post(path, body) {
     return fetch('/portal/v1/sessions' + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
@@ -34,18 +44,46 @@
       return r.json().then(function (d) { if (!r.ok) throw d; return d; });
     });
   }
+  function track(type, more) {
+    var body = more || {};
+    body.type = type;
+    post('/' + token + '/events', body).catch(function () {});
+  }
+  function explain(e) {
+    if (e.code === 'CONTROLLER_UNAVAILABLE') return T.device;
+    if (e.code === 'RATE_LIMITED') return T.busy;
+    if (T.codes[e.code]) return T.codes[e.code];
+    // Lỗi nghiệp vụ đã có câu tiếng Việt từ máy chủ.
+    return vi && e.status >= 400 && e.status < 500 && e.title ? e.title : T.failed;
+  }
 
   function start() {
     var query = {};
     new URLSearchParams(location.search).forEach(function (v, k) { query[k] = v; });
+    if (ad) { ad.stop(); ad = null; }
+    $('creative').hidden = true; $('plain').hidden = false;
     say(T.loading); button(); busy(true);
     post('', { network_key: document.body.dataset.network, query: query }).then(function (s) {
       token = s.session_token;
       busy(false);
-      $('title').textContent = document.title = s.location_name;
-      $('note').textContent = T.minutes(s.duration_min);
-      say(T.ready); button(T.connect, connect);
-      post('/' + token + '/events', { type: 'impression', load_ms: performance.now() }).catch(function () {});
+      document.title = s.location_name;
+      var privacy = location.pathname.replace(/\/$/, '') + '/privacy';
+      if (s.creative) {
+        $('plain').hidden = true; $('creative').hidden = false;
+        ad = window.WifiRender($('creative'), s.creative, {
+          lang: vi ? 'vi' : 'en', returning: s.returning, policyUrl: privacy, policyVersion: s.policy_version, onAuth: connect, onTrack: track, onOtp: otp
+        });
+      } else {
+        $('title').textContent = s.location_name;
+        say(T.ready); button(T.connect, function () { connect({ method: 'click' }); });
+      }
+      var foot = document.querySelector('footer');
+      foot.hidden = false; foot.textContent = T.minutes(s.duration_min) + ' ';
+      if (s.policy_version) {
+        var a = document.createElement('a');
+        a.href = privacy; a.textContent = T.privacy; foot.appendChild(a);
+      }
+      track('impression', { load_ms: performance.now() });
     }).catch(function (e) {
       busy(false);
       if (e.code === 'NETWORK_NOT_FOUND') return say(T.unknown, true);
@@ -53,21 +91,32 @@
     });
   }
 
-  function connect() {
-    say(T.connecting); $('connect').disabled = true; busy(true);
-    post('/' + token + '/auth', { method: 'click' }).then(function (r) {
+  function otp(phone) {
+    say(T.sending); busy(true);
+    return post('/' + token + '/otp', { phone: phone }).then(function (r) { busy(false); say(''); return r; }, function (e) { busy(false); fail(e); return null; });
+  }
+  function fail(e, again) {
+    if (e.code === 'SESSION_EXPIRED') {
+      say(T.expired, true);
+      return ad ? ad.finish(T.reload, start) : button(T.reload, start);
+    }
+    say(explain(e), true);
+    if (e.session_token) {
+      token = e.session_token; // đã xác thực xong, chỉ cần thử mở mạng lại
+      return ad.finish(T.retry, function () { connect({ method: 'click' }); });
+    }
+    if (!ad) button(T.retry, again);
+  }
+  function connect(body) {
+    say(T.connecting); if (!ad) $('connect').disabled = true; busy(true);
+    post('/' + token + '/auth', body).then(function (r) {
       busy(false);
       if (r.mode === 'browser_post') return submit(r);
       say(T.done);
-      if (!r.redirect_url) return button();
-      button(T.go, function () { location.href = r.redirect_url; });
-      setTimeout(function () { location.href = r.redirect_url; }, 1500);
-    }).catch(function (e) {
-      busy(false);
-      if (e.code === 'SESSION_EXPIRED') { say(T.expired, true); return button(T.reload, start); }
-      say(e.code === 'CONTROLLER_UNAVAILABLE' ? T.device : e.code === 'RATE_LIMITED' ? T.busy : T.failed, true);
-      button(T.retry, connect);
-    });
+      var go = r.redirect_url && function () { location.href = r.redirect_url; };
+      if (ad) ad.finish(T.go, go); else button(go && T.go, go);
+      if (go) setTimeout(go, 1500);
+    }).catch(function (e) { busy(false); fail(e, function () { connect(body); }); });
   }
 
   // Hãng đăng nhập bằng form: trình duyệt gửi tài khoản dùng một lần thẳng tới router.

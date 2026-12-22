@@ -58,8 +58,8 @@ export async function api<T = Row>(method: string, path: string, body?: unknown)
   const r = await request(method, path, body);
   return (r.status === 204 ? undefined : r.json()) as T;
 }
-export async function download(path: string, name: string) {
-  const url = URL.createObjectURL(await (await request('GET', path)).blob());
+export async function download(path: string, name: string, body?: unknown) {
+  const url = URL.createObjectURL(await (await request(body ? 'POST' : 'GET', path, body)).blob());
   Object.assign(document.createElement('a'), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }

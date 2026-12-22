@@ -3,26 +3,43 @@ import type { Request, Response } from 'express';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { adapters, AuthResult, Grant, RedirectContext } from './adapters/index.js';
+import { activeCampaigns, choose, clockAt, counters } from './ads.js';
 import { isHttps } from './config.js';
+import { CreativeDocument, find, Method, methodsOf, waitOf } from './creative-doc.js';
 import { hashDevice, newToken, open, seal, uuid7 } from './crypto.js';
-import { Row } from './db.js';
+import { asSystem, asTenant, Row } from './db.js';
 import { events, PortalEvent } from './events.js';
+import { answersBody, checkAnswers, NOBODY, recognise, saveAnswers, saveGuest } from './guests.js';
 import { Problem, Public, RateLimit, valid } from './http.js';
 import { fullConfig } from './networks.js';
-import { findAp, findNetwork } from './portal-cache.js';
+import { sendOtp, verifyOtp } from './otp.js';
+import { findAp, findNetwork, portalCache } from './portal-cache.js';
 import { SessionParams } from './session-params.js';
+import { settingsOf } from './settings.js';
 import { escapeHtml, httpUrl, parseUserAgent } from './util.js';
+import { redeem } from './vouchers.js';
 
 const SESSION_MS = 15 * 60_000;
 const AUTHORIZE_MS = 3000;
+/** Quá thời gian này mà chưa chọn được quảng cáo thì khách thấy trang kết nối mặc định. */
+const ADS_MS = 1500;
 const GID = 'gid';
 
 const sessionBody = z.object({
   network_key: z.string().max(50),
   query: z.record(z.string().max(100), z.string().max(4000)).refine((q) => Object.keys(q).length <= 50).default({}),
 });
-const eventBody = z.object({ type: z.literal('impression'), load_ms: z.number().min(0).max(600_000).optional() });
-const authBody = z.object({ method: z.literal('click') });
+const eventBody = z.object({ type: z.enum(['impression', 'video_complete', 'link_click']), load_ms: z.number().min(0).max(600_000).optional() });
+const consent = z.object({ policy_version: z.number().int(), marketing: z.boolean().default(false) }).optional();
+const authBody = z.discriminatedUnion('method', [
+  z.object({ method: z.literal('click') }),
+  z.object({ method: z.literal('survey'), answers: answersBody, consent }),
+  z.object({ method: z.literal('otp'), phone: z.string().max(20), code: z.string().regex(/^\d{6}$/, 'Mã gồm 6 chữ số'), consent }),
+  z.object({ method: z.literal('voucher'), code: z.string().trim().min(1).max(30) }),
+]);
+type AuthBody = z.infer<typeof authBody>;
+const otpBody = z.object({ phone: z.string().max(20) });
+const CONSENT_NEEDED = ['survey', 'otp'];
 
 /** Phiên cổng nằm trọn trong mã đã mã hóa gửi cho trình duyệt, nên máy chủ không cần lưu và chạy được nhiều bản. */
 interface Session {
@@ -33,8 +50,15 @@ interface Session {
   base: Omit<PortalEvent, 'id' | 'ts' | 'type' | 'latency_ms' | 'auth_method' | 'props'>;
   grant: Grant;
   landing: string;
+  day: string;
+  /** Cách kết nối được phép; khách quen luôn được bấm nút. */
+  methods: Method[];
+  version: string | null;
+  /** Không cho kết nối trước thời điểm này (chờ xem video). */
+  after: number;
 }
 
+const pack = (s: Session) => seal('portal', JSON.stringify(s), 'session').toString('base64url');
 function readSession(token: string): Session {
   try {
     const s: Session = JSON.parse(open('portal', Buffer.from(token, 'base64url'), 'session'));
@@ -73,12 +97,47 @@ async function authorize(n: Row, s: Session): Promise<AuthResult> {
   return last;
 }
 
+/** Nội dung một phiên bản không đổi sau khi duyệt, nên đọc từ bộ nhớ đệm. */
+async function documentOf(versionId: string): Promise<CreativeDocument> {
+  const v = await portalCache.get(`v:${versionId}`, () => asSystem((tx) => tx.one('SELECT document FROM creative_versions WHERE id = $1', [versionId])));
+  if (!v) throw new Problem(410, 'SESSION_EXPIRED', 'Nội dung đã thay đổi, hãy tải lại trang');
+  return v.document;
+}
+
+/** Mọi lỗi ở phần quảng cáo đều không được chặn khách ra Internet: lỗi hay chậm thì trả về null. */
+async function pickAd(n: Row, place: { location_id: string | null; category: string; ward: string }, device: string, ua: ReturnType<typeof parseUserAgent>) {
+  if (!n.licensed) return null;
+  const work = async () => {
+    const list = await activeCampaigns(n.tenant_id, n.timezone);
+    if (!list.length) return null;
+    const known = await recognise(n.tenant_id, device, n.timezone).catch((e) => {
+      console.error('Không đọc được hồ sơ khách:', e.message);
+      return NOBODY;
+    });
+    const now = clockAt(n.timezone);
+    const saved = (id: string) => known.shown_today[id] ?? 0;
+    const pick = choose(list, { ...place, network_id: n.id }, { ...known, os: ua.os, device_type: ua.device, browser: ua.browser, hour: Math.floor(now.minute / 60), weekday: now.weekday }, now,
+      (c) => counters.of(n.tenant_id, c.id, place.location_id, now.day), (c) => counters.seen(c.id, device, now.day, saved(c.id)));
+    return pick && { ...pick, known, day: now.day, saved: saved(pick.campaign.id) };
+  };
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([work(), new Promise<null>((r) => { timer = setTimeout(() => { console.error('Chọn quảng cáo quá lâu, dùng trang mặc định'); r(null); }, ADS_MS); })]);
+  } catch (e) {
+    console.error('Không chọn được quảng cáo, dùng trang mặc định:', (e as Error).message);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 @Public()
 @Controller()
 export class PortalController {
   // Khách cùng một địa điểm thường ra Internet chung một IP, nên giới hạn chặt theo thiết bị và nới theo IP.
   private readonly perDevice = new RateLimit(30, 60_000);
   private readonly perIp = new RateLimit(1200, 60_000);
+  private readonly wrongVouchers = new RateLimit(30, 10 * 60_000);
 
   @Get('p/:key')
   page(@Param('key') key: string, @Res() res: Response) {
@@ -94,14 +153,16 @@ export class PortalController {
 <link rel="stylesheet" href="/static/portal.css">
 </head>
 <body data-network="${escapeHtml(key)}">
-<main>
+<main id="creative" hidden></main>
+<main id="plain">
   <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 19a26 26 0 0 1 36 0M12.5 26a17 17 0 0 1 23 0M19 33a8 8 0 0 1 10 0"/><circle cx="24" cy="39" r="2.6"/></svg>
   <h1 id="title">WiFi</h1>
   <p id="message" role="status" aria-live="polite"></p>
   <button id="connect" type="button" hidden></button>
-  <p id="note"></p>
 </main>
+<footer hidden></footer>
 <noscript><p>Hãy bật JavaScript để kết nối WiFi. Please enable JavaScript to connect.</p></noscript>
+<script src="/static/render.js"></script>
 <script src="/static/portal.js"></script>
 </body>
 </html>`);
@@ -125,19 +186,39 @@ export class PortalController {
     if (!ap) console.warn(`Network ${n.id}: AP ${ctx.apMac ?? '(không gửi MAC)'} chưa khai báo, dùng cấu hình mặc định`);
     const p: SessionParams = { ...n.session_defaults, ...ap?.session_overrides };
     const ua = parseUserAgent(String(req.headers['user-agent'] ?? ''));
+    const ad = await pickAd(n, { location_id: ap?.location_id ?? null, category: ap?.category ?? '', ward: ap?.ward ?? '' }, device, ua);
+    const settings = settingsOf(n.tenant_settings);
+    let doc = ad?.creative.document ?? null;
+    if (doc) {
+      // Kênh gửi mã hoặc chính sách vừa bị tắt: bỏ khối đó, khách vẫn còn cách khác để vào mạng.
+      const off = (b: CreativeDocument['blocks'][number]) => (b.type === 'otp' && settings[`otp_${b.channel}`] === 'off') || (CONSENT_NEEDED.includes(b.type) && !n.policy_version);
+      doc = { ...doc, blocks: doc.blocks.filter((b) => !off(b)) };
+    }
+    const known = ad?.known;
+    const returning = !!known && ((!!known.verified_at && p.returning_days > 0 && Date.now() - known.verified_at.getTime() < p.returning_days * 86_400_000) || known.answered.includes(ad.creative.id));
+    const methods = doc ? methodsOf(doc) : [];
+    if (!methods.length || (returning && !methods.includes('click') && methods.some((m) => CONSENT_NEEDED.includes(m)))) methods.push('click');
+    const wait = doc ? waitOf(doc) : 0;
     const s: Session = {
       sid: uuid7(), exp: Date.now() + SESSION_MS, key: b.network_key, ctx,
       base: {
         tenant_id: n.tenant_id, network_id: n.id, location_id: ap?.location_id ?? null, ap_id: ap?.ap_id ?? null,
+        campaign_id: ad?.campaign.id ?? null, creative_id: ad?.creative.id ?? null,
         device_hash: device, os: ua.os, device_type: ua.device, browser: ua.browser,
       },
       grant: { durationMin: p.duration_min, downKbps: p.down_kbps, upKbps: p.up_kbps, quotaMb: p.quota_mb },
-      landing: ap?.landing_url || n.landing_url || '',
+      landing: ad?.campaign.landing_url || ap?.landing_url || n.landing_url || '',
+      day: ad?.day ?? '', methods, version: ad?.creative.version_id ?? null, after: Date.now() + wait * 1000,
     };
+    if (ad) {
+      counters.hold(ad.campaign.id, s.sid, s.base.location_id);
+      counters.show(ad.campaign.id, device, ad.day, ad.saved);
+    }
     record(s, 'portal_open', { props: ap ? {} : { unknown_ap: true } });
     return {
-      session_token: seal('portal', JSON.stringify(s), 'session').toString('base64url'),
-      location_name: ap?.name ?? n.tenant_name, auth_methods: ['click'], min_wait_s: 0, duration_min: p.duration_min,
+      session_token: pack(s),
+      location_name: ap?.name ?? n.tenant_name, auth_methods: methods, min_wait_s: wait, duration_min: p.duration_min,
+      creative: doc, returning, policy_version: n.policy_version ?? null,
     };
   }
 
@@ -147,22 +228,79 @@ export class PortalController {
     record(readSession(token), b.type, { latency_ms: b.load_ms === undefined ? null : Math.round(b.load_ms) });
   }
 
+  /** Phiên đã tính lượt bấm, để bấm lại không cộng KPI hai lần. */
+  private readonly counted = new Set<string>();
+
+  /** Kiểm tra thông tin khách gửi và lưu hồ sơ. Với voucher thì đổi quyền truy cập theo voucher. */
+  private async identify(b: AuthBody, s: Session, n: Row, req: Request) {
+    const tenantId = s.base.tenant_id;
+    if (b.method === 'click') return;
+    if (b.method === 'voucher') {
+      try {
+        s.grant = await redeem(tenantId, b.code, s.base.device_hash, s.base.location_id, s.grant);
+      } catch (e) {
+        if (e instanceof Problem) this.wrongVouchers.take(req.ip ?? '');
+        throw e;
+      }
+      return;
+    }
+    if (!b.consent || b.consent.policy_version !== n.policy_version) throw new Problem(400, 'CONSENT_REQUIRED', 'Bạn cần đồng ý với chính sách dữ liệu để dùng cách này');
+    const visit = { tenantId, device: s.base.device_hash, locationId: s.base.location_id, channel: b.method };
+    const agreed = { policy_version: b.consent.policy_version, purposes: ['wifi', 'stats', ...(b.consent.marketing ? ['marketing'] : [])] };
+    if (b.method === 'otp') {
+      const phone = await verifyOtp(tenantId, 'connect', b.phone, b.code);
+      await asTenant(tenantId, (tx) => saveGuest(tx, visit, agreed, phone));
+      return;
+    }
+    const answers = checkAnswers(find(await documentOf(s.version!), 'survey')!, b.answers);
+    // Khách đã trả lời xong: không lưu được thì vẫn cho vào mạng.
+    await asTenant(tenantId, async (tx) => saveAnswers(tx, tenantId, await saveGuest(tx, visit, agreed, null), s.base.creative_id!, answers))
+      .catch((e) => console.error('Không lưu được khảo sát:', e.message));
+    record(s, 'survey_submit');
+  }
+
+  @Post('portal/v1/sessions/:token/otp') @HttpCode(202)
+  async otp(@Param('token') token: string, @Body(valid(otpBody)) b: z.infer<typeof otpBody>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    this.perIp.take(req.ip ?? '', res);
+    const s = readSession(token);
+    this.perDevice.take(s.base.device_hash, res);
+    const n = await findNetwork(s.key);
+    const block = s.version && n ? find(await documentOf(s.version), 'otp') : undefined;
+    if (!n || !block || !s.methods.includes('otp')) throw new Problem(409, 'METHOD_NOT_ALLOWED', 'Cách kết nối này không dùng được ở đây');
+    const out = await sendOtp(n.tenant_id, n.timezone, settingsOf(n.tenant_settings), 'connect', block.channel, b.phone, s.base.ap_id ?? n.id);
+    record(s, 'otp_sent', { id: uuid7() });
+    return out;
+  }
+
   @Post('portal/v1/sessions/:token/auth') @HttpCode(200)
-  async auth(@Param('token') token: string, @Body(valid(authBody)) b: z.infer<typeof authBody>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+  async auth(@Param('token') token: string, @Body(valid(authBody)) b: AuthBody, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     this.perIp.take(req.ip ?? '', res);
     const s = readSession(token);
     this.perDevice.take(s.base.device_hash, res);
     const n = await findNetwork(s.key);
     if (!n) throw new Problem(404, 'NETWORK_NOT_FOUND', 'Không tìm thấy mạng WiFi này');
 
+    // Trừ hao 1 giây vì đồng hồ của trình duyệt chạy từ lúc nhận được trang.
+    if (Date.now() < s.after - 1000) throw new Problem(425, 'TOO_EARLY', 'Hãy chờ xem hết phần giới thiệu');
+    if (!s.methods.includes(b.method)) throw new Problem(409, 'METHOD_NOT_ALLOWED', 'Cách kết nối này không dùng được ở đây');
+    await this.identify(b, s, n, req);
+
     const started = Date.now();
     const r = await authorize(n, s);
     const latency_ms = Date.now() - started;
     if (!r.ok) {
       record(s, 'auth_error', { auth_method: b.method, latency_ms, props: { code: r.errorCode } });
-      throw new Problem(503, 'CONTROLLER_UNAVAILABLE', 'Thiết bị WiFi chưa phản hồi, hãy thử lại');
+      // Khách đã xác thực xong, chỉ thiết bị lỗi: cho thử lại bằng nút, không bắt nhập lại mã OTP đã dùng.
+      if (b.method !== 'voucher') s.methods = ['click'];
+      throw new Problem(503, 'CONTROLLER_UNAVAILABLE', 'Thiết bị WiFi chưa phản hồi, hãy thử lại', undefined, b.method === 'voucher' ? {} : { session_token: pack(s) });
     }
     record(s, 'auth_success', { auth_method: b.method, latency_ms });
+    if (s.base.campaign_id) {
+      if (!this.counted.has(s.sid)) counters.click(s.base.tenant_id, s.base.campaign_id, s.sid, s.base.location_id, s.day);
+      this.counted.add(s.sid);
+      if (this.counted.size > 50_000) this.counted.delete(this.counted.values().next().value!);
+      record(s, 'click', { auth_method: b.method });
+    }
     const redirect_url = httpUrl(s.landing) ?? s.ctx.originalUrl;
     return r.mode === 'done' ? { mode: 'done', redirect_url } : { mode: r.mode, post_url: r.postUrl, fields: r.fields, redirect_url };
   }

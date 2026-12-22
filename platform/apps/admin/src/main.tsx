@@ -2,7 +2,9 @@ import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router';
 import { api, getTenant, login, logout, refresh, Row, setSignedOut, setTenant } from './api';
+import { CreativeEditor, Creatives } from './creatives';
 import { Dashboard } from './dashboard';
+import { Campaigns, Guests, PrintVouchers, Settings, Vouchers } from './marketing';
 import { AccessPoints, Audit, Locations, Networks, ROLES, Tenants, User, Users } from './pages';
 import { Dialog, Form, messageOf, Notice } from './ui';
 import './style.css';
@@ -45,13 +47,18 @@ function Shell({ me, onSignOut }: { me: User; onSignOut: () => void }) {
   const inTenant = !!tenant;
   const links: [string, string, boolean][] = [
     ['/tenants', 'Đơn vị thuê', isSuper],
-    ['/', 'Tổng quan', inTenant && has('report:read')], ['/locations', 'Địa điểm', inTenant && has('location:read')],
+    ['/', 'Tổng quan', inTenant && has('report:read')],
+    ['/campaigns', 'Chiến dịch', inTenant && has('campaign:read')], ['/creatives', 'Trang quảng cáo', inTenant && has('creative:read')],
+    ['/vouchers', 'Voucher', inTenant && has('voucher:read')], ['/guests', 'Khách', inTenant && has('guest:read')],
+    ['/locations', 'Địa điểm', inTenant && has('location:read')],
     ['/access-points', 'Thiết bị phát (AP)', inTenant && has('location:read')], ['/networks', 'Wifi Network', inTenant && has('network:read')],
     ['/users', inTenant ? 'Người dùng' : 'Tài khoản Super Admin', has('user:read')], ['/audit', 'Nhật ký', inTenant && has('audit:read')],
+    ['/settings', 'Cấu hình', inTenant && has('settings:read')],
   ];
   const shown = links.filter((l) => l[2]);
   const pages: Record<string, ReactNode> = {
-    '/': <Dashboard me={me} />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />, '/networks': <Networks me={me} />,
+    '/': <Dashboard me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />, '/guests': <Guests me={me} />, '/settings': <Settings />,
+    '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />, '/networks': <Networks me={me} />,
     '/users': <Users me={me} tenant={tenant} />, '/audit': <Audit />, '/tenants': <Tenants me={me} onChoose={pick} onChanged={loadTenants} />,
   };
   return (
@@ -60,14 +67,14 @@ function Shell({ me, onSignOut }: { me: User; onSignOut: () => void }) {
         <div className="brand"><Mark />WiFi Marketing</div>
         {isSuper ? <label className="tenant">Đơn vị đang xem<select value={tenant} onChange={(e) => pick(e.target.value)}><option value="">Toàn nền tảng</option>{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
           : <p className="tenant">{me.tenant_name}</p>}
-        <ul>{shown.map(([to, label]) => <li key={to}><NavLink to={to} end>{label}</NavLink></li>)}</ul>
+        <ul>{shown.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'}>{label}</NavLink></li>)}</ul>
         <button className="me" onClick={() => setAccount(true)}><span>{me.full_name}</span><small>{ROLES[me.role]}</small></button>
       </nav>
       <main>
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
-        {shown.length === 0 ? <div className="empty">Tài khoản nhà quảng cáo sẽ xem báo cáo chiến dịch tại đây khi phần chiến dịch hoàn thành.</div>
-          // key: đổi đơn vị thì dựng lại trang, không giữ dữ liệu của đơn vị trước trên màn hình.
-          : <Routes key={tenant}>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}<Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>}
+        {/* key: đổi đơn vị thì dựng lại trang, không giữ dữ liệu của đơn vị trước trên màn hình. */}
+        <Routes key={tenant}>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
+              {inTenant && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}{inTenant && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}<Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
       </main>
       {account && <Account me={me} onClose={() => setAccount(false)} onSignOut={onSignOut} />}
     </div>

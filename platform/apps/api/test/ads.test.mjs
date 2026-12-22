@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+// Chỉ kiểm thử phần tính toán, không nối CSDL; các biến này để nạp được module.
+Object.assign(process.env, { DATABASE_URL: 'postgresql://x@127.0.0.1:1/x', MASTER_KEY: Buffer.alloc(32, 1).toString('base64'), PUBLIC_URL: 'http://localhost' });
+const { appliesTo, choose, clockAt, isOnAir, pacing, weighted } = await import('../dist/ads.js');
+const { audienceRules, matches } = await import('../dist/audience.js');
+
+const now = { day: '2026-12-22', weekday: 2, minute: 19 * 60 };
+const place = { network_id: 'n1', location_id: 'l1', category: 'market', ward: 'Tân An' };
+const guest = { os: 'iOS', device_type: 'phone', browser: 'Safari', visits_total: 3, visits_30d: 2, seen: ['a'], clicked: [], locations: ['l9'], gender: '', age: null, has_phone: true, used_voucher: false, hour: 19, weekday: 2 };
+const make = (o = {}) => ({ id: 'c', starts_on: '2026-12-01', ends_on: '2026-12-31', weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null, landing_url: '', targets: [], creatives: [{ id: 'r', weight: 1 }], ...o });
+const zero = () => ({ total: 0, day: 0, here: 0 });
+const pick = (list, o = {}) => choose(list, o.place ?? place, o.guest ?? guest, o.now ?? now, o.counts ?? zero, o.seen ?? (() => 0), o.random ?? (() => 0))?.campaign.id ?? null;
+
+test('khung giờ, ngày trong tuần và ngày bắt đầu, kết thúc', () => {
+  const evening = make({ day_parts: [{ from: '18:00', to: '21:00' }] });
+  const at = (h, m) => isOnAir(evening, { ...now, minute: h * 60 + m });
+  assert.deepEqual([at(17, 59), at(18, 0), at(20, 59), at(21, 0), at(21, 1)], [false, true, true, false, false]);
+  assert.equal(pick([make({ weekdays: [1, 3] })]), null);
+  assert.equal(pick([make({ ends_on: '2026-12-22' })]), 'c', 'ngày kết thúc vẫn chạy');
+  assert.equal(pick([make({ starts_on: '2026-12-23' })]), null);
+  assert.equal(pick([make({ ends_on: '2026-12-21' })]), null);
+  assert.equal(isOnAir(make({ day_parts: [{ from: '00:00', to: '24:00' }] }), { ...now, minute: 1439 }), true);
+});
+test('đồng hồ theo múi giờ của tenant', () => {
+  assert.deepEqual(clockAt('Asia/Ho_Chi_Minh', new Date('2026-12-21T17:05:00Z')), { day: '2026-12-22', weekday: 2, minute: 5 });
+  assert.equal(clockAt('Asia/Ho_Chi_Minh', new Date('2026-12-20T16:59:00Z')).weekday, 7);
+});
+test('nơi áp dụng: địa điểm, network, loại, xã phường, hoặc mọi nơi', () => {
+  for (const [type, target] of [['location', 'l1'], ['network', 'n1'], ['category', 'market'], ['ward', 'Tân An']]) {
+    assert.equal(appliesTo(make({ targets: [{ type, target }] }), place), true);
+    assert.equal(appliesTo(make({ targets: [{ type, target: 'khác' }] }), place), false);
+  }
+  assert.equal(appliesTo(make(), place), true);
+  assert.equal(appliesTo(make({ targets: [{ type: 'location', target: 'l1' }] }), { ...place, location_id: null }), false);
+});
+test('dừng khi đạt KPI tổng, ngày, địa điểm hoặc giới hạn tần suất', () => {
+  const at = (o, counts) => pick([make(o)], { counts: () => ({ ...zero(), ...counts }) });
+  assert.deepEqual([at({ kpi_total: 5 }, { total: 4 }), at({ kpi_total: 5 }, { total: 5 })], ['c', null]);
+  assert.deepEqual([at({ kpi_daily: 5 }, { day: 4 }), at({ kpi_daily: 5 }, { day: 5 })], ['c', null]);
+  const here = { targets: [{ type: 'location', target: 'l1', kpi_daily: 3 }] };
+  assert.deepEqual([at(here, { here: 2 }), at(here, { here: 3 })], ['c', null]);
+  assert.equal(pick([make({ freq_cap_daily: 2 })], { seen: () => 1 }), 'c');
+  assert.equal(pick([make({ freq_cap_daily: 2 })], { seen: () => 2 }), null);
+});
+test('ưu tiên cao thắng; cùng ưu tiên thì chia theo tiến độ và trọng số', () => {
+  assert.equal(pick([make({ id: 'thấp', priority: 3 }), make({ id: 'cao', priority: 8 })]), 'cao');
+  assert.equal(pick([make({ id: 'cao', priority: 8, kpi_total: 1 }), make({ id: 'thấp', priority: 3 })], { counts: () => ({ total: 1, day: 0, here: 0 }) }), 'thấp');
+  assert.equal(pick([make({ creatives: [] })]), null, 'chưa có trang được duyệt');
+  const slow = make({ kpi_daily: 100 });
+  assert.ok(pacing(slow, 10, now) > pacing(slow, 90, now), 'chạy chậm được ưu tiên hơn');
+  assert.equal(pacing(make(), 50, now), 1);
+  assert.ok(pacing(make({ kpi_daily: 100, day_parts: [{ from: '18:00', to: '19:00' }] }), 0, { ...now, minute: 1140 }) <= 3);
+  const items = [{ n: 'a', w: 3 }, { n: 'b', w: 1 }];
+  let a = 0;
+  for (let i = 0; i < 100; i++) if (weighted(items, (x) => x.w, () => i / 100).n === 'a') a++;
+  assert.equal(a, 75);
+  assert.equal(weighted(items, (x) => x.w, () => 1).n, 'b');
+});
+test('nhắm đối tượng: AND, OR lồng nhau và từng phép so sánh', () => {
+  const ok = (r, g = guest) => matches(audienceRules.parse(r), g);
+  const one = (field, value, cmp = '=', to) => ok({ op: 'and', rules: [{ field, cmp, value, to }] });
+  assert.deepEqual([one('os', 'iOS'), one('os', 'iOS', '!='), one('visits_total', 2, '>'), one('visits_total', 2, '<'), one('hour', 18, 'between', 20), one('visits_30d', 3, '!=')], [true, false, true, false, true, true]);
+  assert.deepEqual([one('returning', true), one('returning', false), one('seen', 'a'), one('clicked', 'a'), one('clicked', 'a', '!='), one('locations', 'l9'), one('has_phone', true)], [true, false, true, false, true, true, true]);
+  assert.deepEqual([one('age', 18, '>'), one('gender', 'male', '!=')], [false, false], 'chưa biết thì không khớp');
+  assert.equal(ok({ op: 'and', rules: [{ field: 'os', value: 'iOS' }, { op: 'or', rules: [{ field: 'visits_total', cmp: '>', value: 9 }, { field: 'has_phone', value: true }] }] }), true);
+  assert.equal(matches(null, guest), true);
+  const bad = (r) => audienceRules.safeParse(r).success;
+  assert.deepEqual([bad({ op: 'and', rules: [] }), bad({ op: 'and', rules: [{ field: 'os', cmp: '>', value: 'iOS' }] }), bad({ op: 'and', rules: [{ field: 'age', value: 'x' }] }), bad({ op: 'and', rules: [{ field: 'age', cmp: 'between', value: 1 }] }), bad({ op: 'and', rules: [{ field: 'password_hash', value: 'x' }] })], [false, false, false, false, false]);
+});

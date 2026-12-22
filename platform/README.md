@@ -1,6 +1,6 @@
 # WiFi Marketing Platform
 
-Nền tảng WiFi Marketing nhiều đơn vị, viết theo tài liệu SRS. Đây là phần lõi của giai đoạn 1, độc lập với bản cũ trong cùng kho mã.
+Nền tảng WiFi Marketing nhiều đơn vị, viết theo tài liệu SRS. Gồm giai đoạn 1 (nền tảng, kết nối) và phần chính của giai đoạn 2, 3 (quảng cáo, khách, voucher).
 
 ## Chạy thử
 
@@ -13,7 +13,7 @@ docker compose exec app node dist/demo-data.js
 ```
 
 - Lệnh thứ nhất tạo file `.env` và in mật khẩu của tài khoản `admin`. File này chứa khóa bí mật, không đưa lên GitHub.
-- Lệnh thứ ba nạp dữ liệu giả để xem thử và in mật khẩu của tài khoản `demo`. Bỏ qua lệnh này nếu muốn hệ thống trống.
+- Lệnh thứ ba nạp dữ liệu giả để xem thử và in mật khẩu của các tài khoản mẫu. Bỏ qua lệnh này nếu muốn hệ thống trống.
 
 Sau đó mở:
 
@@ -25,16 +25,32 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 ## Đã có
 
 - Đơn vị thuê tách biệt dữ liệu ngay trong cơ sở dữ liệu (Row-Level Security), license theo số AP.
-- Đăng nhập, khóa tạm khi sai 5 lần, quên mật khẩu, bốn vai trò, nhật ký không sửa xóa được.
+- Đăng nhập, khóa tạm khi sai 5 lần, quên mật khẩu, năm vai trò, nhật ký không sửa xóa được.
 - Wifi Network, địa điểm, AP, nhập AP từ Excel hoặc CSV, xuất Excel.
-- Trang chào khách tiếng Việt và tiếng Anh, kết nối một chạm, vẫn hiện khi cơ sở dữ liệu tạm ngừng.
-- Trang tổng quan theo ngày, giờ, địa điểm và hệ điều hành.
+- Trang quảng cáo dựng theo khối (văn bản, ảnh, slide, video, đếm ngược, liên kết, khảo sát, OTP, voucher), xem trước, phiên bản, gửi duyệt và duyệt.
+- Chiến dịch theo nơi, ngày, khung giờ, đối tượng, chỉ tiêu lượt bấm, tần suất và mức ưu tiên. Thay đổi có hiệu lực ngay ở cổng khách.
+- Voucher: tạo lô, in phiếu kèm mã QR vào WiFi, thu hồi, giới hạn thiết bị và địa điểm.
+- Khách: hồ sơ từ khảo sát và OTP, số điện thoại và email được mã hóa, xuất Excel có lý do, khách tự xem, rút đồng ý và xóa dữ liệu, tự xóa khi quá hạn lưu.
+- Trang chào khách tiếng Việt và tiếng Anh, vẫn cho kết nối khi phần quảng cáo hoặc cơ sở dữ liệu gặp lỗi.
+- Báo cáo kết nối và quảng cáo (xem, bấm, CTR), theo giờ, địa điểm, chiến dịch, cách kết nối; xuất Excel.
+
+## Đang giả lập
+
+- Thiết bị WiFi: chỉ có thiết bị giả lập. UniFi, MikroTik, Ruijie mỗi hãng sẽ là một file trong `apps/api/src/adapters`.
+- Tin OTP: mã hiện ngay trên màn hình, không gửi SMS hay Zalo thật. Nhà cung cấp mới được thêm vào `apps/api/src/messaging.ts`. Không bật kênh giả lập cho khách thật, vì ai cũng đọc được mã.
 
 ## Chưa có
 
-- Kết nối thiết bị thật. Hiện chỉ có thiết bị giả lập; UniFi, MikroTik và Ruijie là đợt tiếp theo. Mỗi hãng là một file trong `apps/api/src/adapters`.
-- Chiến dịch quảng cáo, voucher, OTP, SMS, Zalo (giai đoạn 2 trở đi).
+- Đăng nhập Google, Facebook, Zalo; gửi tin chăm sóc khách; A/B; trang quảng cáo HTML tải lên; báo cáo gửi email định kỳ.
+- RADIUS, ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
 - Redis, ClickHouse, tài liệu OpenAPI, giao diện quản trị tiếng Anh.
+
+## Khác với SRS
+
+- Cách xác thực lấy từ các khối trên trang quảng cáo, không chọn riêng.
+- Ảnh và video lưu trong cơ sở dữ liệu. Ảnh được nén thành WebP; video giữ nguyên, tối đa 20 MB.
+- Chỉ trang quảng cáo cần duyệt; chiến dịch do quản trị đơn vị tạo nên không có bước duyệt riêng.
+- Bộ đếm chỉ tiêu nằm trong bộ nhớ và được tính lại từ sự kiện khi khởi động, nên chỉ chạy một bản sao của ứng dụng.
 
 ## Cấu hình
 
@@ -50,7 +66,7 @@ SRS (NFR-PDP-06) yêu cầu dữ liệu khách đặt tại Việt Nam, nên má
 
 ## Bản xem thử trên Render
 
-Cấu hình nằm ở nhánh `render-xem-thu`: [mở trang tạo dịch vụ](https://render.com/deploy?repo=https://github.com/phuockawaill/vnpt-wifi-marketing/tree/render-xem-thu). Sau khi chạy, xem mật khẩu ở mục Environment của dịch vụ `wifi-marketing-moi`: `DEMO_PASSWORD` cho tài khoản `demo`, `INITIAL_ADMIN_PASSWORD` cho tài khoản `admin`.
+Cấu hình nằm ở nhánh `render-xem-thu`: [mở trang tạo dịch vụ](https://render.com/deploy?repo=https://github.com/phuockawaill/vnpt-wifi-marketing/tree/render-xem-thu). Sau khi chạy, xem mật khẩu ở mục Environment của dịch vụ `wifi-marketing-moi`: `DEMO_PASSWORD` cho tài khoản `demo`, `demo-chu` và `demo-nhanhang`, `INITIAL_ADMIN_PASSWORD` cho tài khoản `admin`.
 
 Gói miễn phí cho dịch vụ ngủ sau 15 phút không có người mở, cơ sở dữ liệu hết hạn sau 30 ngày, và mỗi tài khoản chỉ có một cơ sở dữ liệu miễn phí.
 

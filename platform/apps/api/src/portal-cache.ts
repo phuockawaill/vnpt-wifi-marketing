@@ -1,4 +1,5 @@
 import { asSystem, Row } from './db.js';
+import { GRACE_DAYS } from './tenants.js';
 
 /**
  * Bộ nhớ đệm cấu hình cho cổng khách. Khi CSDL lỗi thì dùng tiếp bản cũ, để khách vẫn vào được mạng
@@ -14,9 +15,18 @@ class StaleCache {
     this.epoch++;
     for (const v of this.items.values()) v.at = 0;
   }
-  async get(key: string, load: () => Promise<Row | undefined>): Promise<Row | null> {
+  private readonly loading = new Map<string, Promise<Row | null>>();
+  get(key: string, load: () => Promise<Row | undefined>): Promise<Row | null> {
     const hit = this.items.get(key);
-    if (hit && Date.now() - hit.at < (hit.value ? this.freshMs : this.missMs)) return hit.value;
+    if (hit && Date.now() - hit.at < (hit.value ? this.freshMs : this.missMs)) return Promise.resolve(hit.value);
+    // Nhiều khách tới cùng lúc bộ nhớ đệm hết hạn thì chỉ đọc CSDL một lần.
+    const slot = `${this.epoch}:${key}`;
+    let p = this.loading.get(slot);
+    if (!p) this.loading.set(slot, (p = this.load(key, load).finally(() => this.loading.delete(slot))));
+    return p;
+  }
+  private async load(key: string, load: () => Promise<Row | undefined>): Promise<Row | null> {
+    const hit = this.items.get(key);
     const epoch = this.epoch;
     try {
       const value = (await load()) ?? null;
@@ -43,10 +53,13 @@ export async function thenRefreshPortal<T>(work: Promise<T>): Promise<T> {
 }
 
 export const findNetwork = (key: string) => portalCache.get(`n:${key}`, () => asSystem((tx) => tx.one(
-  `SELECT n.*, t.name AS tenant_name FROM networks n JOIN tenants t ON t.id = n.tenant_id
+  `SELECT n.*, t.name AS tenant_name, t.timezone, t.settings AS tenant_settings,
+          coalesce((SELECT l.expires_on + ${GRACE_DAYS} >= (now() AT TIME ZONE t.timezone)::date FROM licenses l WHERE l.tenant_id = t.id), false) AS licensed,
+          (SELECT max(version) FROM privacy_policies p WHERE p.tenant_id = t.id) AS policy_version
+     FROM networks n JOIN tenants t ON t.id = n.tenant_id
     WHERE n.network_key = $1 AND n.deleted_at IS NULL AND t.deleted_at IS NULL`, [key])));
 
 export const findAp = (networkId: string, mac: string) => portalCache.get(`a:${networkId}:${mac}`, () => asSystem((tx) => tx.one(
-  `SELECT a.id AS ap_id, l.id AS location_id, l.name, l.landing_url, l.session_overrides
+  `SELECT a.id AS ap_id, l.id AS location_id, l.name, l.category, l.ward, l.landing_url, l.session_overrides
      FROM ap_macs m JOIN access_points a ON a.id = m.ap_id JOIN locations l ON l.id = a.location_id
     WHERE m.mac = $2::macaddr AND l.network_id = $1 AND a.deleted_at IS NULL AND l.deleted_at IS NULL`, [networkId, mac])));
