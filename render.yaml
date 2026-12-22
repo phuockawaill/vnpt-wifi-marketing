@@ -1,0 +1,33 @@
+# Bản xem thử của nền tảng mới (dữ liệu giả). Tách riêng với các dịch vụ vnpt-wifi-* cũ.
+databases:
+  - name: wifi-marketing-moi-db
+    plan: free
+    region: singapore
+    databaseName: wifi
+    user: wifi
+
+services:
+  - type: web
+    name: wifi-marketing-moi
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: claude/nen-tang-gd1
+    rootDir: platform
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: wifi-marketing-moi-db
+          property: connectionString
+      - key: MASTER_KEY
+        generateValue: true
+      - key: INITIAL_ADMIN_EMAIL
+        value: admin@example.com
+      - key: INITIAL_ADMIN_PASSWORD
+        generateValue: true
+      - key: DEMO_PASSWORD
+        generateValue: true
+      # Khách đi qua mạng biên rồi mới tới bộ cân bằng tải của Render.
+      - key: TRUST_PROXY
+        value: "3"
