@@ -1,0 +1,291 @@
+import { useEffect, useState } from 'react';
+import { api, download, Row } from './api';
+import { Column, Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, Notice, num, Page, Tag, useList } from './ui';
+
+export interface User { id: string; full_name: string; role: string; permissions: string[]; tenant_id: string | null; tenant_name: string | null; email: string }
+type Props = { me: User };
+const can = (me: User, p: string) => me.permissions.includes(p);
+export const ROLES: Record<string, string> = { super_admin: 'Super Admin', tenant_admin: 'Quản trị đơn vị', location_owner: 'Chủ địa điểm', brand: 'Nhà quảng cáo' };
+
+function useLoad<T>(path: string) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { api<T>('GET', path).then(setData, (e) => setError(messageOf(e))); }, [path]);
+  return { data, error };
+}
+
+// ---- Tenant và license (Super Admin)
+const LICENSE = { none: ['bad', 'Chưa cấp'], active: ['ok', 'Còn hạn'], grace: ['warn', 'Đang ân hạn'], expired: ['bad', 'Hết hạn'] } as const;
+const tenantFields = (creating: boolean): Field[] => [
+  { name: 'name', label: 'Tên đơn vị', required: true },
+  ...(creating ? [{ name: 'code', label: 'Mã', required: true, help: 'Chữ thường không dấu, số, gạch ngang. Ví dụ: vnpt-daklak. Không đổi được về sau.' }] : []),
+  { name: 'contact_name', label: 'Người đầu mối', half: true },
+  { name: 'contact_phone', label: 'Điện thoại', half: true },
+  { name: 'contact_email', label: 'Email', type: 'email', help: 'Nhận thư nhắc khi license sắp hết hạn.' },
+  { name: 'timezone', label: 'Múi giờ', required: true, half: true },
+  { name: 'locale', label: 'Ngôn ngữ', type: 'select', required: true, half: true, options: [{ value: 'vi', label: 'Tiếng Việt' }, { value: 'en', label: 'English' }] },
+  ...(creating ? [] : [{ name: 'status', label: 'Trạng thái', type: 'select' as const, required: true, options: [{ value: 'active', label: 'Hoạt động' }, { value: 'suspended', label: 'Tạm ngưng: người dùng của đơn vị không đăng nhập được' }] }]),
+];
+export function Tenants({ onChoose, onChanged }: Props & { onChoose: (id: string) => void; onChanged: () => void }) {
+  const list = useList('/tenants');
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [license, setLicense] = useState<Row | null>(null);
+  const done = () => { setEdit(null); setLicense(null); list.reload(); onChanged(); };
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <Page title="Đơn vị thuê" intro="Mỗi đơn vị có dữ liệu riêng, tách biệt với đơn vị khác." actions={<button onClick={() => setEdit({ timezone: 'Asia/Ho_Chi_Minh', locale: 'vi' })}>Thêm đơn vị</button>}>
+      <List list={list} search="Tìm theo tên hoặc mã" empty="Chưa có đơn vị nào. Thêm đơn vị đầu tiên, rồi cấp license để đơn vị đó khai báo được AP."
+        columns={[
+          { label: 'Tên', cell: (t) => <><button className="link strong" onClick={() => onChoose(t.id)}>{t.name}</button><small>{t.code}</small></> },
+          { label: 'Đầu mối', cell: (t) => <>{t.contact_name}<small>{t.contact_phone}</small></> },
+          { label: 'AP đã dùng', right: true, cell: (t) => t.max_aps === null ? <Tag kind="bad">Chưa có license</Tag> : `${num(t.used_aps)} / ${num(t.max_aps)}` },
+          { label: 'Hết hạn', cell: (t) => fmtDate(t.expires_on) },
+          { label: 'Trạng thái', cell: (t) => t.status === 'active' ? <Tag kind="ok">Hoạt động</Tag> : <Tag kind="bad">Tạm ngưng</Tag> },
+        ]}
+        actions={(t) => <><button className="link" onClick={() => setLicense(t)}>License</button><button className="link" onClick={() => setEdit(t)}>Sửa</button></>} />
+      {edit && <Dialog title={edit.id ? 'Sửa đơn vị' : 'Thêm đơn vị'} onClose={() => setEdit(null)}>
+        <Form fields={tenantFields(!edit.id)} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/tenants${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
+      {license && <Dialog title={`License của ${license.name}`} onClose={() => setLicense(null)}>
+        <Form fields={[{ name: 'max_aps', label: 'Số AP tối đa', type: 'number', required: true }, { name: 'starts_on', label: 'Từ ngày', type: 'date', required: true, half: true }, { name: 'expires_on', label: 'Hết hạn', type: 'date', required: true, half: true, help: 'Sau ngày này có 15 ngày ân hạn. Khách vẫn vào được Internet.' }]}
+          initial={{ max_aps: license.max_aps ?? 50, starts_on: today, expires_on: license.expires_on ?? `${Number(today.slice(0, 4)) + 1}${today.slice(4)}` }}
+          onCancel={() => setLicense(null)} submit={(v) => api('PUT', `/tenants/${license.id}/license`, v).then(done)} /></Dialog>}
+    </Page>
+  );
+}
+
+export function LicenseBanner() {
+  const { data } = useLoad<{ license: Row | null }>('/license');
+  if (!data) return null;
+  const l = data.license;
+  if (!l) return <Notice kind="warn">Đơn vị chưa được cấp license nên chưa thêm được AP.</Notice>;
+  if (l.state === 'active' && l.days_left > 30) return null;
+  return <Notice kind="warn">{l.state === 'active' ? `License còn ${l.days_left} ngày, hết hạn ${fmtDate(l.expires_on)}.` : `License đã hết hạn ngày ${fmtDate(l.expires_on)}. Khách vẫn vào được Internet.`}</Notice>;
+}
+export function LicenseSummary() {
+  const { data } = useLoad<{ license: Row | null }>('/license');
+  const l = data?.license;
+  if (!l) return null;
+  const [kind, text] = LICENSE[l.state as keyof typeof LICENSE];
+  return <p className="muted">License: đang dùng {num(l.used_aps)} trên {num(l.max_aps)} AP, hết hạn {fmtDate(l.expires_on)} <Tag kind={kind}>{text}</Tag></p>;
+}
+
+// ---- Người dùng
+export function Users({ me, tenant }: Props & { tenant: string }) {
+  const list = useList('/users');
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [password, setPassword] = useState<Row | null>(null);
+  const platform = !tenant;
+  const roles = platform ? ['super_admin'] : ['tenant_admin', 'location_owner', 'brand'];
+  const done = () => { setEdit(null); setPassword(null); list.reload(); };
+  const pass: Field = { name: 'password', label: 'Mật khẩu', type: 'password', required: true, help: 'Ít nhất 10 ký tự, có chữ và số.' };
+  const fields = (creating: boolean): Field[] => [
+    { name: 'full_name', label: 'Họ tên', required: true },
+    ...(creating ? [{ name: 'username', label: 'Tên đăng nhập', required: true }] : []),
+    { name: 'email', label: 'Email', type: 'email', required: true, half: true, help: 'Dùng để nhận liên kết đặt lại mật khẩu.' },
+    { name: 'phone', label: 'Điện thoại', half: true },
+    { name: 'role', label: 'Vai trò', type: 'select', required: true, options: roles.map((r) => ({ value: r, label: ROLES[r]! })) },
+    creating ? pass : { name: 'status', label: 'Trạng thái', type: 'select', required: true, options: [{ value: 'active', label: 'Hoạt động' }, { value: 'locked', label: 'Khóa: đăng xuất ngay và không đăng nhập được' }] },
+  ];
+  return (
+    <Page title={platform ? 'Tài khoản Super Admin' : 'Người dùng'} intro={platform ? 'Người vận hành nền tảng, thấy mọi đơn vị.' : 'Chủ địa điểm chỉ xem được địa điểm được gán cho mình.'}
+      actions={<button onClick={() => setEdit({ role: roles[0] })}>Thêm người dùng</button>}>
+      <List list={list} search="Tìm theo tên, email" empty="Chưa có người dùng nào."
+        columns={[
+          { label: 'Họ tên', cell: (u) => <><span className="strong">{u.full_name}</span><small>{u.username}</small></> },
+          { label: 'Email', cell: (u) => u.email },
+          { label: 'Vai trò', cell: (u) => ROLES[u.role] },
+          { label: 'Trạng thái', cell: (u) => u.status === 'locked' ? <Tag kind="bad">Đã khóa</Tag> : u.paused ? <Tag kind="warn">Tạm khóa 15 phút</Tag> : <Tag kind="ok">Hoạt động</Tag> },
+          { label: 'Đăng nhập gần nhất', cell: (u) => fmtTime(u.last_login_at) || 'Chưa đăng nhập' },
+        ]}
+        actions={(u) => <>{u.id !== me.id && <button className="link" onClick={() => setPassword(u)}>Đặt mật khẩu</button>}<button className="link" onClick={() => setEdit(u)}>Sửa</button></>} />
+      {edit && <Dialog title={edit.id ? 'Sửa người dùng' : 'Thêm người dùng'} onClose={() => setEdit(null)}>
+        <Form fields={fields(!edit.id)} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/users${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
+      {password && <Dialog title={`Đặt mật khẩu cho ${password.full_name}`} onClose={() => setPassword(null)}>
+        <Form fields={[{ ...pass, help: 'Người dùng sẽ bị đăng xuất khỏi mọi thiết bị.' }]} initial={{}} onCancel={() => setPassword(null)} submit={(v) => api('POST', `/users/${password.id}/password`, v).then(done)} /></Dialog>}
+    </Page>
+  );
+}
+
+// ---- Wifi Network
+const sessionFields = (prefix: string, overrides: boolean): Field[] => [
+  { name: `${prefix}.duration_min`, label: 'Thời gian mỗi phiên', type: 'number', unit: 'phút', half: true, required: !overrides, section: overrides ? 'Ghi đè tham số phiên' : 'Phiên của khách', help: overrides ? 'Để trống = theo Wifi Network.' : undefined },
+  { name: `${prefix}.quota_mb`, label: 'Dung lượng', type: 'number', unit: 'MB', half: true, required: !overrides, help: '0 = không giới hạn.' },
+  { name: `${prefix}.down_kbps`, label: 'Tốc độ tải xuống', type: 'number', unit: 'kbps', half: true, required: !overrides, help: '0 = không giới hạn.' },
+  { name: `${prefix}.up_kbps`, label: 'Tốc độ tải lên', type: 'number', unit: 'kbps', half: true, required: !overrides, help: '0 = không giới hạn.' },
+];
+const landing: Field = { name: 'landing_url', label: 'Trang mở sau khi kết nối', help: 'Để trống thì khách quay lại trang đang mở dở.' };
+
+export function Networks({ me }: Props) {
+  const list = useList('/networks');
+  const { data: adapters } = useLoad<{ data: Row[] }>('/adapters');
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [guide, setGuide] = useState<Row | null>(null);
+  const [remove, setRemove] = useState<Row | null>(null);
+  const [verify, setVerify] = useState<Record<string, { ok?: boolean; message: string }>>({});
+  const write = can(me, 'network:write');
+  const names = Object.fromEntries((adapters?.data ?? []).map((a) => [a.id, a.name]));
+  const done = () => { setEdit(null); setRemove(null); list.reload(); };
+  const test = async (n: Row) => {
+    setVerify((v) => ({ ...v, [n.id]: { message: 'Đang kiểm tra…' } }));
+    const r = await api<{ ok: boolean; message: string }>('POST', `/networks/${n.id}/verify`).catch((e) => ({ ok: false, message: messageOf(e) }));
+    setVerify((v) => ({ ...v, [n.id]: r }));
+  };
+  const fields = (v: Row): Field[] => [
+    { name: 'name', label: 'Tên', required: true },
+    ...(edit?.id ? [] : [{ name: 'vendor', label: 'Hãng thiết bị', type: 'select' as const, required: true, options: adapters!.data.map((a) => ({ value: a.id, label: a.name })), help: 'UniFi, MikroTik và Ruijie sẽ có trong đợt tiếp theo.' }]),
+    ...((adapters!.data.find((a) => a.id === v.vendor)?.fields ?? []) as Row[]).map((f): Field => ({
+      name: `config.${f.key}`, label: f.label, required: f.required, options: f.options,
+      type: f.secret ? 'password' : f.type === 'select' ? 'select' : 'text',
+      help: f.secret && edit?.saved_secrets?.includes(f.key) ? 'Đã lưu. Để trống nếu không đổi.' : f.help,
+    })),
+    ...sessionFields('session_defaults', false), landing, { name: 'note', label: 'Ghi chú', type: 'textarea' },
+  ];
+  return (
+    <Page title="Wifi Network" intro="Nhóm địa điểm dùng chung một thiết bị điều khiển và một cổng khách."
+      actions={write && <button disabled={!adapters} onClick={() => setEdit({ vendor: adapters!.data[0]?.id, session_defaults: { duration_min: 60, down_kbps: 0, up_kbps: 0, quota_mb: 0, returning_days: 0 } })}>Thêm Wifi Network</button>}>
+      <List list={list} search="Tìm theo tên" empty="Chưa có Wifi Network nào. Thêm một mạng để bắt đầu khai báo địa điểm."
+        columns={[
+          { label: 'Tên', cell: (n) => <><span className="strong">{n.name}</span><small>{n.note}</small></> },
+          { label: 'Hãng', cell: (n) => names[n.vendor] ?? n.vendor },
+          { label: 'Mỗi phiên', right: true, cell: (n) => `${num(n.session_defaults.duration_min)} phút` },
+          { label: 'Địa điểm', right: true, cell: (n) => num(n.location_count) },
+          { label: 'Kết nối thiết bị', cell: (n) => { const r = verify[n.id]; return r ? r.ok === undefined ? r.message : <Tag kind={r.ok ? 'ok' : 'bad'}>{r.message}</Tag> : write && <button className="link" onClick={() => test(n)}>Kiểm tra</button>; } },
+        ]}
+        actions={(n) => <><button className="link" onClick={() => api('GET', `/networks/${n.id}/setup-guide`).then((g) => setGuide({ ...g, name: n.name }), (e) => alertError(e))}>Hướng dẫn</button>
+          {write && <><button className="link" onClick={() => setEdit(n)}>Sửa</button><button className="link" onClick={() => setRemove(n)}>Xóa</button></>}</>} />
+      {edit && adapters && <Dialog title={edit.id ? 'Sửa Wifi Network' : 'Thêm Wifi Network'} onClose={() => setEdit(null)}>
+        <Form fields={fields} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/networks${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
+      {guide && <Dialog title={`Cấu hình thiết bị cho ${guide.name}`} onClose={() => setGuide(null)} wide><div className="form guide">
+        <h3>Địa chỉ cổng khách</h3><Copy text={guide.portal_url} />
+        <h3>Tên miền cho phép trước khi đăng nhập</h3><Copy text={guide.walled_garden.join('\n')} />
+        <h3>Các bước</h3><ol>{guide.steps.map((s: string) => <li key={s}>{s}</li>)}</ol></div></Dialog>}
+      {remove && <Confirm title="Xóa Wifi Network" text={`Xóa "${remove.name}"? Cổng khách của mạng này sẽ ngừng hoạt động.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/networks/${remove.id}`).then(done)} />}
+    </Page>
+  );
+}
+const alertError = (e: unknown) => window.dispatchEvent(new CustomEvent('app-error', { detail: messageOf(e) }));
+function Copy({ text }: { text: string }) {
+  const [ok, setOk] = useState(false);
+  return <div className="copy"><pre>{text}</pre><button type="button" className="quiet" onClick={() => navigator.clipboard.writeText(text).then(() => setOk(true), () => alertError(new Error('Trình duyệt không cho sao chép. Hãy bôi đen rồi sao chép bằng tay.')))}>{ok ? 'Đã chép' : 'Sao chép'}</button></div>;
+}
+
+// ---- Địa điểm
+export function Locations({ me }: Props) {
+  const list = useList('/locations');
+  const { data: categories } = useLoad<{ data: Row[] }>('/location-categories');
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [remove, setRemove] = useState<Row | null>(null);
+  const write = can(me, 'location:write');
+  const names = Object.fromEntries((categories?.data ?? []).map((c) => [c.id, c.name]));
+  const done = () => { setEdit(null); setRemove(null); list.reload(); };
+  const fields: Field[] = [
+    { name: 'name', label: 'Tên địa điểm', required: true },
+    { name: 'network_id', label: 'Wifi Network', type: 'picker', source: '/networks', labelFrom: 'network_name', required: true },
+    { name: 'category', label: 'Loại địa điểm', type: 'select', required: true, half: true, options: (categories?.data ?? []).map((c) => ({ value: c.id, label: c.name })) },
+    { name: 'owner_user_id', label: 'Chủ địa điểm', type: 'picker', source: '/users', labelFrom: 'owner_name', filter: (u) => u.role === 'location_owner', half: true },
+    { name: 'province', label: 'Tỉnh, thành phố', half: true }, { name: 'ward', label: 'Xã, phường', half: true },
+    { name: 'address', label: 'Địa chỉ' },
+    { name: 'lat', label: 'Vĩ độ', type: 'number', half: true }, { name: 'lng', label: 'Kinh độ', type: 'number', half: true },
+    landing, ...sessionFields('session_overrides', true),
+  ];
+  const save = (v: Row) => {
+    const overrides = Object.fromEntries(Object.entries(v.session_overrides ?? {}).filter(([, x]) => x !== null && x !== ''));
+    return api(v.id ? 'PATCH' : 'POST', `/locations${v.id ? `/${v.id}` : ''}`, { ...v, session_overrides: overrides }).then(done);
+  };
+  return (
+    <Page title="Địa điểm" actions={write && <button onClick={() => setEdit({ category: 'other', session_overrides: {} })}>Thêm địa điểm</button>}>
+      <List list={list} search="Tìm theo tên, địa chỉ, xã phường" empty={write ? 'Chưa có địa điểm nào. Cần có Wifi Network trước, rồi thêm địa điểm vào mạng đó.' : 'Bạn chưa được gán địa điểm nào.'}
+        columns={[
+          { label: 'Tên', cell: (l) => <><span className="strong">{l.name}</span><small>{[l.address, l.ward, l.province].filter(Boolean).join(', ')}</small></> },
+          { label: 'Loại', cell: (l) => names[l.category] }, { label: 'Wifi Network', cell: (l) => l.network_name },
+          { label: 'Chủ địa điểm', cell: (l) => l.owner_name }, { label: 'AP', right: true, cell: (l) => num(l.ap_count) },
+        ]}
+        actions={write ? (l) => <><button className="link" onClick={() => setEdit(l)}>Sửa</button><button className="link" onClick={() => setRemove(l)}>Xóa</button></> : undefined} />
+      {edit && <Dialog title={edit.id ? 'Sửa địa điểm' : 'Thêm địa điểm'} onClose={() => setEdit(null)}><Form fields={fields} initial={edit} onCancel={() => setEdit(null)} submit={save} /></Dialog>}
+      {remove && <Confirm title="Xóa địa điểm" text={`Xóa "${remove.name}"? Số liệu đã có vẫn được giữ.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/locations/${remove.id}`).then(done)} />}
+    </Page>
+  );
+}
+
+// ---- AP
+export function AccessPoints({ me }: Props) {
+  const list = useList('/access-points');
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [remove, setRemove] = useState<Row | null>(null);
+  const [importing, setImporting] = useState(false);
+  const write = can(me, 'location:write');
+  const done = () => { setEdit(null); setRemove(null); list.reload(); };
+  const active = (a: Row) => a.last_seen_at && Date.now() - Date.parse(a.last_seen_at) < 86_400_000;
+  const macs: Column = { label: 'MAC', cell: (a) => <span className="mono">{[a.mac_lan, a.mac_24, a.mac_5].filter(Boolean).map((m: string) => <span key={m}>{m}</span>)}</span> };
+  return (
+    <Page title="Thiết bị phát (AP)" actions={<><button className="quiet" onClick={() => download('/access-points/export', 'danh-sach-ap.xlsx').catch(alertError)}>Xuất Excel</button>
+      {write && <><button className="quiet" onClick={() => setImporting(true)}>Nhập từ file</button><button onClick={() => setEdit({})}>Thêm AP</button></>}</>}>
+      {can(me, 'license:read') && <LicenseSummary key={list.rows?.length} />}
+      <List list={list} search="Tìm theo tên, địa điểm, MAC" empty={write ? 'Chưa có AP nào. Thêm từng AP, hoặc nhập cả danh sách từ file Excel.' : 'Địa điểm của bạn chưa có AP nào.'}
+        columns={[
+          { label: 'Tên', cell: (a) => <><span className="strong">{a.name}</span><small>{a.model}</small></> }, { label: 'Địa điểm', cell: (a) => a.location_name }, macs,
+          { label: 'Khách gần nhất', cell: (a) => a.last_seen_at ? <>{active(a) ? <Tag kind="ok">Trong 24 giờ</Tag> : <Tag kind="warn">Quá 24 giờ</Tag>}<small>{fmtTime(a.last_seen_at)}</small></> : <Tag>Chưa có khách</Tag> },
+        ]}
+        actions={write ? (a) => <><button className="link" onClick={() => setEdit(a)}>Sửa</button><button className="link" onClick={() => setRemove(a)}>Xóa</button></> : undefined} />
+      {edit && <Dialog title={edit.id ? 'Sửa AP' : 'Thêm AP'} onClose={() => setEdit(null)}>
+        <Form initial={edit} onCancel={() => setEdit(null)} fields={[
+          { name: 'name', label: 'Tên AP', required: true }, { name: 'location_id', label: 'Địa điểm', type: 'picker', source: '/locations', labelFrom: 'location_name', required: true },
+          { name: 'mac_lan', label: 'MAC LAN', help: 'Cần ít nhất một MAC. Thường in trên nhãn của thiết bị.' }, { name: 'mac_24', label: 'MAC 2.4 GHz', half: true }, { name: 'mac_5', label: 'MAC 5 GHz', half: true },
+          { name: 'model', label: 'Model' }, { name: 'note', label: 'Ghi chú', type: 'textarea' }]}
+          submit={(v) => api(v.id ? 'PATCH' : 'POST', `/access-points${v.id ? `/${v.id}` : ''}`, { ...v, mac_lan: v.mac_lan ?? '', mac_24: v.mac_24 ?? '', mac_5: v.mac_5 ?? '' }).then(done)} /></Dialog>}
+      {remove && <Confirm title="Xóa AP" text={`Xóa "${remove.name}"? Khách qua AP này sẽ thấy cấu hình mặc định của Wifi Network.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/access-points/${remove.id}`).then(done)} />}
+      {importing && <Import onClose={() => { setImporting(false); list.reload(); }} />}
+    </Page>
+  );
+}
+function Import({ onClose }: { onClose: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [result, setResult] = useState<Row | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function send(mode: string, f: File) {
+    setBusy(true);
+    setError('');
+    const body = new FormData();
+    body.append('file', f);
+    try { setResult({ ...await api('POST', `/access-points/import?mode=${mode}`, body), mode }); } catch (e) { setError(messageOf(e)); }
+    setBusy(false);
+  }
+  const saved = result?.mode === 'skip';
+  return (
+    <Dialog title="Nhập AP từ file" onClose={onClose} wide><div className="form">
+      {!saved && <><p>Dùng <button className="link" onClick={() => download('/access-points/template', 'mau-nhap-ap.xlsx').catch((e) => setError(messageOf(e)))}>file mẫu Excel</button>. Tên địa điểm trong file phải trùng với địa điểm đã khai báo.</p>
+        <label className="file">Chọn file .xlsx hoặc .csv<input type="file" accept=".xlsx,.csv" onChange={(e) => { const f = e.target.files?.[0] ?? null; setFile(f); setResult(null); if (f) void send('check', f); }} /></label></>}
+      {busy && <p className="muted">Đang xử lý…</p>}
+      {error && <Notice kind="error">{error}</Notice>}
+      {result && <Notice kind={saved || !result.errors.length ? 'ok' : 'warn'}>{saved ? `Đã nhập ${num(result.imported)} AP${result.errors.length ? `, bỏ ${num(result.errors.length)} dòng lỗi` : ''}.` : `${num(result.total)} dòng: ${num(result.valid)} dòng hợp lệ, ${num(result.errors.length)} dòng lỗi.`}</Notice>}
+      {!!result?.errors.length && <div className="table short"><table><thead><tr><th className="right">Dòng</th><th>Lỗi</th></tr></thead><tbody>{result.errors.map((e: Row) => <tr key={e.line}><td className="right">{e.line}</td><td>{e.message}</td></tr>)}</tbody></table></div>}
+      <footer><button type="button" className={saved ? '' : 'quiet'} onClick={onClose}>{saved ? 'Xong' : 'Hủy cả file'}</button>
+        {result && !saved && result.valid > 0 && <button type="button" disabled={busy} onClick={() => send('skip', file!)}>{result.errors.length ? `Bỏ dòng lỗi, nhập ${num(result.valid)} AP` : `Nhập ${num(result.valid)} AP`}</button>}</footer>
+    </div></Dialog>
+  );
+}
+
+// ---- Nhật ký
+const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email' };
+const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', access_point: 'AP' };
+export function Audit() {
+  const [resource, setResource] = useState('');
+  const list = useList('/audit-logs', resource && `&resource=${resource}`);
+  const [detail, setDetail] = useState<Row | null>(null);
+  return (
+    <Page title="Nhật ký" intro="Mọi thao tác đều được ghi lại và không sửa hay xóa được.">
+      <label className="inline">Đối tượng <select value={resource} onChange={(e) => setResource(e.target.value)}><option value="">Tất cả</option>{Object.entries(RESOURCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <List list={list} empty="Chưa có thao tác nào." columns={[
+        { label: 'Thời gian', cell: (a) => fmtTime(a.at) }, { label: 'Người thực hiện', cell: (a) => a.actor_name }, { label: 'Thao tác', cell: (a) => ACTIONS[a.action] ?? a.action },
+        { label: 'Đối tượng', cell: (a) => <>{RESOURCES[a.resource]}<small>{a.after?.name ?? a.before?.name ?? a.after?.full_name ?? ''}</small></> }, { label: 'IP', cell: (a) => a.ip },
+      ]} actions={(a) => (a.before || a.after) && <button className="link" onClick={() => setDetail(a)}>Chi tiết</button>} />
+      {detail && <Dialog title="Chi tiết thay đổi" onClose={() => setDetail(null)} wide><Diff before={detail.before ?? {}} after={detail.after ?? {}} /></Dialog>}
+    </Page>
+  );
+}
+function Diff({ before, after }: { before: Row; after: Row }) {
+  const show = (v: unknown) => (v === undefined || v === null || v === '' ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => show(before[k]) !== show(after[k]));
+  return <div className="form"><div className="table"><table><thead><tr><th>Trường</th><th>Trước</th><th>Sau</th></tr></thead><tbody>{keys.map((k) => <tr key={k}><td className="mono">{k}</td><td>{show(before[k])}</td><td>{show(after[k])}</td></tr>)}</tbody></table></div></div>;
+}

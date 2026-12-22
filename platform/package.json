@@ -1,0 +1,12 @@
+{
+  "name": "wifi-marketing-platform",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "build": "npm run build -w apps/admin && npm run build -w apps/api",
+    "start": "npm start -w apps/api",
+    "test": "npm test -w apps/api"
+  }
+}

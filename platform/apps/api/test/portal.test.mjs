@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { after, before, test } from 'node:test';
+import { start } from './helpers.mjs';
+
+const PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+let s, t, loc;
+before(async () => {
+  s = await start({ port: 5602 });
+  t = await s.tenant('portal');
+  loc = (await t.api('POST', '/api/v1/locations', { name: 'UBND phường', network_id: t.network.id, landing_url: 'https://daklak.gov.vn/', session_overrides: { duration_min: 30 } })).body;
+  await t.api('POST', '/api/v1/access-points', { location_id: loc.id, name: 'Sảnh', mac_lan: '02:DD:00:00:00:01' });
+});
+after(() => s?.stop());
+
+const open = (key, query, headers = {}) => s.call('POST', '/portal/v1/sessions', { body: { network_key: key, query }, headers: { 'User-Agent': PHONE, ...headers } });
+const connect = (token) => s.call('POST', `/portal/v1/sessions/${token}/auth`, { body: { method: 'click' } });
+const mac = (i) => `02:00:00:00:00:${i.toString(16).padStart(2, '0')}`;
+const overview = async (extra = '') => (await t.api('GET', `/api/v1/reports/overview?from=${today}&to=${today}${extra}`)).body;
+
+test('khách kết nối trọn luồng; bấm nhiều lần chỉ tính một lượt; số liệu khớp', async () => {
+  const q = { client_mac: mac(1), ap_mac: '02-dd-00-00-00-01', url: 'http://example.com/' };
+  const o = await open(t.network.network_key, q);
+  assert.equal(o.body.location_name, 'UBND phường');
+  assert.equal(o.body.duration_min, 30, 'địa điểm ghi đè thời gian phiên');
+  await s.call('POST', `/portal/v1/sessions/${o.body.session_token}/events`, { body: { type: 'impression', load_ms: 420.4 } });
+  const r = await connect(o.body.session_token);
+  assert.deepEqual(r.body, { mode: 'done', redirect_url: 'https://daklak.gov.vn/' });
+  await connect(o.body.session_token);
+  const o2 = await open(t.network.network_key, { ...q, client_mac: mac(2) });
+  await connect(o2.body.session_token);
+  await wait(1300);
+  const { current, locations, os, series } = await overview();
+  assert.deepEqual([current.opens, current.impressions, current.connections, current.devices, current.new_devices, current.load_ms], [2, 1, 2, 2, 2, 420]);
+  assert.deepEqual(locations, [{ name: 'UBND phường', connections: 2, errors: 0 }]);
+  assert.deepEqual(os, [{ name: 'iOS', connections: 2 }]);
+  assert.equal(series.length, 24);
+  assert.equal(series.reduce((n, x) => n + x.connections, 0), 2);
+  assert.ok((await t.api('GET', '/api/v1/access-points')).body.data[0].last_seen_at);
+});
+
+test('MAC của khách không lưu dạng rõ', async () => {
+  const rows = (await s.db.query('SELECT e::text AS t FROM events e UNION ALL SELECT d::text FROM devices d')).rows;
+  assert.ok(rows.length > 3);
+  assert.ok(!rows.some((r) => /02:?00:?00:?00:?00:?0[12]/i.test(r.t)));
+});
+
+test('AP chưa khai báo vẫn kết nối được bằng cấu hình mặc định', async () => {
+  const o = await open(t.network.network_key, { client_mac: mac(3), ap_mac: '02:EE:00:00:00:99', url: 'javascript:alert(1)' });
+  assert.equal(o.body.location_name, 'Đơn vị portal');
+  assert.equal(o.body.duration_min, 60);
+  assert.deepEqual((await connect(o.body.session_token)).body, { mode: 'done', redirect_url: null });
+});
+
+test('mã phiên bị sửa hoặc bịa thì bị từ chối', async () => {
+  const { session_token: tok } = (await open(t.network.network_key, { client_mac: mac(4) })).body;
+  const bad = (tok[40] === 'A' ? 'B' : 'A');
+  assert.equal((await connect(tok.slice(0, 40) + bad + tok.slice(41))).status, 410);
+  assert.equal((await connect('abc')).status, 410);
+  assert.equal((await open('khong-co', {})).status, 404);
+});
+
+test('thiết bị lỗi hoặc không trả lời: báo khách thử lại, ghi auth_error, không treo', async () => {
+  const set = (behavior) => t.api('PATCH', `/api/v1/networks/${t.network.id}`, { name: 'Mạng thử', config: { behavior }, session_defaults: {} });
+  await set('fail');
+  const o = await open(t.network.network_key, { client_mac: mac(5) });
+  const r = await connect(o.body.session_token);
+  assert.deepEqual([r.status, r.body.code], [503, 'CONTROLLER_UNAVAILABLE']);
+  await set('timeout');
+  const began = Date.now();
+  assert.equal((await connect(o.body.session_token)).status, 503);
+  assert.ok(Date.now() - began < 7000, 'chờ 3 giây, thử lại 1 lần');
+  await set('ok');
+  assert.equal((await connect(o.body.session_token)).status, 200, 'sửa cấu hình có hiệu lực ngay');
+  await wait(1300);
+  assert.equal((await overview()).current.errors, 2);
+});
+
+test('một thiết bị bị giới hạn 30 yêu cầu mỗi phút, thiết bị khác cùng IP thì không', async () => {
+  let last;
+  for (let i = 0; i < 31; i++) last = await open(t.network.network_key, { client_mac: mac(6) });
+  assert.equal(last.status, 429);
+  assert.ok(last.headers.get('retry-after'));
+  assert.equal((await open(t.network.network_key, { client_mac: mac(7) })).status, 200);
+});
+
+test('CSDL ngừng: khách vẫn vào mạng từ bộ nhớ đệm, sự kiện được giữ lại và ghi sau', async () => {
+  // Mô phỏng mất CSDL bằng cách cấm ứng dụng đăng nhập và ngắt các kết nối đang mở.
+  const admin = process.env.TEST_SUPERUSER_URL;
+  if (!admin) return assert.fail('Đặt TEST_SUPERUSER_URL để chạy bài này');
+  const psql = (sql) => assert.equal(spawnSync('psql', [admin, '-qc', sql]).status, 0);
+  await t.api('PATCH', `/api/v1/networks/${t.network.id}`, { name: 'Mạng thử', config: { behavior: 'ok' }, session_defaults: {} });
+  await open(t.network.network_key, { client_mac: mac(8), ap_mac: '02:DD:00:00:00:01' }); // nạp lại bộ nhớ đệm
+  await wait(1300);
+  const before = (await overview()).current.connections;
+  const pid = (await s.db.query('SELECT pg_backend_pid() AS p')).rows[0].p;
+  psql('ALTER ROLE wifi NOLOGIN');
+  try {
+    psql(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'wifi' AND pid <> ${pid}`);
+    await wait(200);
+    assert.notEqual((await fetch(`${s.base}/healthz`)).status, 200);
+    const o = await open(t.network.network_key, { client_mac: mac(9), ap_mac: '02:DD:00:00:00:01' });
+    assert.equal(o.body.location_name, 'UBND phường');
+    assert.equal((await connect(o.body.session_token)).status, 200);
+    await wait(1500);
+  } finally {
+    psql('ALTER ROLE wifi LOGIN');
+  }
+  await wait(2500);
+  assert.equal((await overview()).current.connections, before + 1);
+});

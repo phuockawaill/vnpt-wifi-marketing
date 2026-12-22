@@ -1,0 +1,92 @@
+import 'reflect-metadata';
+import { Controller, Get, Module, Redirect } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import cookieParser from 'cookie-parser';
+import type { NextFunction, Request, Response } from 'express';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { AccessPointController } from './access-points.js';
+import { AuthController } from './auth.js';
+import { ensureFirstAdmin } from './bootstrap-admin.js';
+import { config, isHttps } from './config.js';
+import { asSystem, migrate, pool } from './db.js';
+import { seedDemo } from './demo.js';
+import { events } from './events.js';
+import { AuthGuard, ProblemFilter, Public } from './http.js';
+import { startJobs } from './jobs.js';
+import { LocationController } from './locations.js';
+import { NetworkController } from './networks.js';
+import { PortalController } from './portal.js';
+import { ReportController } from './reports.js';
+import { TenantController } from './tenants.js';
+import { UserController } from './users.js';
+
+@Public()
+@Controller()
+class RootController {
+  @Get() @Redirect('/admin/') root() {}
+  @Get('healthz') async health() {
+    await asSystem((tx) => tx.one('SELECT 1'));
+    return { status: 'ok' };
+  }
+}
+
+@Module({
+  controllers: [RootController, AuthController, TenantController, UserController, NetworkController, LocationController,
+    AccessPointController, ReportController, PortalController],
+  providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
+})
+class AppModule {}
+
+await migrate();
+await ensureFirstAdmin();
+if (config.DEMO_PASSWORD && await seedDemo(config.DEMO_PASSWORD)) console.log('Đã nạp dữ liệu giả, tài khoản: demo và demo-chu');
+
+const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['error', 'warn'] });
+app.set('trust proxy', config.TRUST_PROXY);
+app.disable('x-powered-by');
+app.useBodyParser('json', { limit: '200kb' });
+app.use(cookieParser());
+app.use((req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  // Không đặt form-action: một số hãng cần trình duyệt gửi form thẳng tới router.
+  res.setHeader('Content-Security-Policy',
+    `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`);
+  if (isHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+  if (req.path.startsWith('/api/') || req.path.startsWith('/portal/')) res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+
+const root = path.join(import.meta.dirname, '..');
+app.useStaticAssets(path.join(root, 'public'), { prefix: '/static/', maxAge: '1h' });
+const admin = path.join(root, '..', 'admin', 'dist');
+if (existsSync(admin)) {
+  app.useStaticAssets(admin, { prefix: '/admin/', index: false, setHeaders: (res, file) => {
+    // Tên file trong assets có mã băm nên lưu lâu được.
+    if (file.includes(`${path.sep}assets${path.sep}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  } });
+  app.use('/admin', (req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' || path.extname(req.path)) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(admin, 'index.html'));
+  });
+}
+
+await app.listen(config.PORT);
+const stopJobs = startJobs();
+console.log(`WiFi Marketing đang chạy: ${config.PUBLIC_URL}/admin/`);
+
+let stopping = false;
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, async () => {
+    if (stopping) return;
+    stopping = true;
+    stopJobs();
+    await app.close();
+    await events.stop(); // ghi nốt sự kiện còn trong hàng đợi
+    await pool.end();
+    process.exit(0);
+  });
+}

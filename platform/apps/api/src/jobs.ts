@@ -1,0 +1,46 @@
+import { asSystem } from './db.js';
+import { sendMail } from './mail.js';
+import { GRACE_DAYS } from './tenants.js';
+
+const NOTICE_DAYS = [30, 7, 1];
+
+/** Nhắc license sắp hết hạn. Dòng license_notices được ghi trước khi gửi nên mỗi mốc chỉ nhắc một lần. */
+export async function remindLicenses() {
+  const due = await asSystem(async (tx) => {
+    const rows = await tx.rows(
+      `SELECT l.id, l.expires_on, t.name, l.expires_on - (now() AT TIME ZONE t.timezone)::date AS days_left,
+              array_remove(array_agg(DISTINCT u.email) || nullif(t.contact_email, ''), NULL) AS emails
+         FROM licenses l JOIN tenants t ON t.id = l.tenant_id
+         LEFT JOIN users u ON u.tenant_id = t.id AND u.role = 'tenant_admin' AND u.status = 'active'
+        WHERE t.status = 'active' AND t.deleted_at IS NULL
+          AND l.expires_on - (now() AT TIME ZONE t.timezone)::date BETWEEN 0 AND $1
+        GROUP BY l.id, t.id`, [Math.max(...NOTICE_DAYS)]);
+    const out = [];
+    for (const r of rows) {
+      // Chỉ nhắc mốc gần nhất đã tới: máy chủ tắt vài ngày thì không gửi dồn các mốc cũ.
+      const days = Math.min(...NOTICE_DAYS.filter((d) => r.days_left <= d));
+      if (await tx.count('INSERT INTO license_notices (license_id, expires_on, days) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [r.id, r.expires_on, days])) out.push(r);
+    }
+    return out;
+  });
+  for (const r of due) {
+    for (const to of new Set<string>(r.emails)) {
+      await sendMail(to, `License WiFi Marketing của ${r.name} sắp hết hạn`,
+        `License của ${r.name} hết hạn ngày ${r.expires_on.split('-').reverse().join('/')} (còn ${r.days_left} ngày).\n` +
+        `Sau ngày này có ${GRACE_DAYS} ngày ân hạn, rồi cổng khách chỉ còn trang kết nối mặc định. Khách vẫn vào được Internet.`,
+      ).catch((e) => console.error(`Không gửi được thư nhắc license tới ${to}:`, e.message));
+    }
+  }
+}
+
+const cleanUp = () => asSystem(async (tx) => {
+  await tx.count(`DELETE FROM user_sessions WHERE expires_at < now() - interval '1 day' OR revoked_at < now() - interval '30 days'`);
+  await tx.count(`DELETE FROM password_resets WHERE expires_at < now() - interval '1 day'`);
+});
+
+export function startJobs() {
+  const run = () => Promise.all([remindLicenses(), cleanUp()]).catch((e) => console.error('Việc định kỳ lỗi:', e.message));
+  void run();
+  const timer = setInterval(run, 3600_000);
+  return () => clearInterval(timer);
+}

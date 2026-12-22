@@ -1,0 +1,27 @@
+name: wifi-marketing
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Chạy scripts/make-env.mjs trước}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Chạy scripts/make-env.mjs trước}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wifi -d wifi"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://wifi:${APP_DB_PASSWORD}@db:5432/wifi
+      PORT: 8080
+    ports: ["8080:8080"]
+    restart: unless-stopped
+volumes:
+  db:

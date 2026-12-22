@@ -1,0 +1,33 @@
+import { z } from 'zod';
+
+const bool = z.enum(['0', '1']).default('0').transform((v) => v === '1');
+
+const schema = z.object({
+  DATABASE_URL: z.string().min(1),
+  DATABASE_SSL: bool,
+  // 32 byte dạng base64. Dùng để suy ra các khóa mã hóa, băm và ký.
+  MASTER_KEY: z.string().refine((v) => Buffer.from(v, 'base64').length === 32, 'phải là 32 byte dạng base64'),
+  PUBLIC_URL: z.url().transform((u) => u.replace(/\/+$/, '')),
+  PORT: z.coerce.number().default(8080),
+  // Số lớp proxy đứng trước ứng dụng (để đọc đúng IP khách). 0 = không có proxy.
+  TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  SMTP_URL: z.string().default(''),
+  MAIL_FROM: z.string().default('WiFi Marketing <no-reply@localhost>'),
+  INITIAL_ADMIN_EMAIL: z.string().default(''),
+  INITIAL_ADMIN_PASSWORD: z.string().default(''),
+  // Có giá trị thì nạp dữ liệu giả ở lần chạy đầu. Chỉ dùng cho bản xem thử.
+  DEMO_PASSWORD: z.string().default(''),
+});
+
+const parsed = schema.safeParse({
+  ...process.env,
+  // Render tự cấp địa chỉ công khai của dịch vụ qua biến này.
+  PUBLIC_URL: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL,
+});
+if (!parsed.success) {
+  console.error('Thiếu hoặc sai biến môi trường:');
+  for (const i of parsed.error.issues) console.error(`  ${i.path.join('.')}: ${i.message}`);
+  process.exit(1);
+}
+export const config = parsed.data;
+export const isHttps = config.PUBLIC_URL.startsWith('https:');

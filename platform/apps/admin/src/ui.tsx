@@ -1,0 +1,183 @@
+import { FormEvent, ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { api, ApiError, Row } from './api';
+
+export const fmtTime = (s?: string | null) => (s ? new Date(s).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '');
+export const fmtDate = (d?: string | null) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
+export const num = (n: number | null | undefined) => (n ?? 0).toLocaleString('vi-VN');
+export const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Có lỗi, hãy thử lại');
+
+export const Notice = ({ kind = 'info', children }: { kind?: 'info' | 'error' | 'ok' | 'warn'; children: ReactNode }) =>
+  <div className={`notice ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}</div>;
+export const Tag = ({ kind = '', children }: { kind?: '' | 'ok' | 'warn' | 'bad'; children: ReactNode }) => <span className={`tag ${kind}`}>{children}</span>;
+
+export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }}>
+      <header><h2 id={id}>{title}</h2><button type="button" className="icon" aria-label="Đóng" onClick={onClose}>✕</button></header>
+      {children}
+    </dialog>
+  );
+}
+
+// ---- Biểu mẫu
+export interface Field {
+  /** Tên trường, có thể lồng nhau: "session_defaults.duration_min" */
+  name: string;
+  label: string;
+  type?: 'text' | 'number' | 'select' | 'textarea' | 'password' | 'date' | 'email' | 'picker';
+  options?: { value: string; label: string }[];
+  /** Cho type picker: nơi tìm, và trường chứa tên của mục đang chọn khi sửa. */
+  source?: string;
+  labelFrom?: string;
+  filter?: (r: Row) => boolean;
+  required?: boolean;
+  help?: string;
+  unit?: string;
+  half?: boolean;
+  section?: string;
+}
+export const read = (o: Row | undefined, path: string): any => path.split('.').reduce<any>((v, k) => v?.[k], o);
+function write(o: Row, path: string, value: unknown): Row {
+  const [k, ...rest] = path.split('.') as [string, ...string[]];
+  return { ...o, [k]: rest.length ? write(o[k] ?? {}, rest.join('.'), value) : value };
+}
+
+function Picker({ id, field, value, label, onPick, invalid }: { id: string; field: Field; value: string | null; label: string; onPick: (r: Row | null) => void; invalid: boolean }) {
+  const [text, setText] = useState<string | null>(null);
+  const [found, setFound] = useState<Row[] | null>(null);
+  useEffect(() => {
+    if (text === null) return;
+    let live = true;
+    const t = setTimeout(() => api<{ data: Row[] }>('GET', `${field.source}?limit=${field.filter ? 200 : 20}&q=${encodeURIComponent(text)}`)
+      .then((r) => live && setFound(field.filter ? r.data.filter(field.filter).slice(0, 20) : r.data), () => live && setFound([])), 200);
+    return () => { live = false; clearTimeout(t); };
+  }, [text, field]);
+  const close = () => { setText(null); setFound(null); };
+  return (
+    <div className="picker" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}>
+      <input id={id} autoComplete="off" placeholder="Gõ để tìm" aria-invalid={invalid} value={text ?? (value ? label : '')}
+        onFocus={() => setText('')} onChange={(e) => setText(e.target.value)} />
+      {value && !field.required && <button type="button" className="icon" aria-label={`Bỏ chọn ${field.label}`} onClick={() => { onPick(null); close(); }}>✕</button>}
+      {found && <ul>{found.length === 0 && <li className="empty">Không tìm thấy</li>}
+        {found.map((r) => <li key={r.id}><button type="button" onClick={() => { onPick(r); close(); }}>{r.name ?? r.full_name}{r.address && <small>{r.address}</small>}</button></li>)}</ul>}
+    </div>
+  );
+}
+
+export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, children }: {
+  fields: Field[] | ((v: Row) => Field[]); initial: Row; submit: (v: Row) => Promise<unknown>; submitLabel?: string; onCancel?: () => void; children?: ReactNode;
+}) {
+  const [v, setV] = useState(initial);
+  const [error, setError] = useState<ApiError | Error | null>(null);
+  const [busy, setBusy] = useState(false);
+  const base = useId();
+  const list = typeof fields === 'function' ? fields(v) : fields;
+  const errors = error instanceof ApiError ? error.errors : [];
+  const orphan = errors.filter((e) => !list.some((f) => f.name === e.field));
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      let out = v;
+      for (const f of list) if (f.type === 'number') {
+        const raw = read(out, f.name);
+        out = write(out, f.name, raw === '' || raw === undefined || raw === null ? null : Number(raw));
+      }
+      await submit(out);
+    } catch (x) {
+      setError(x as Error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form onSubmit={onSubmit} className="form">
+      {list.map((f) => {
+        const id = `${base}-${f.name}`;
+        const bad = errors.find((e) => e.field === f.name)?.message;
+        const value = read(v, f.name) ?? '';
+        const common = {
+          id, required: f.required, 'aria-invalid': !!bad, 'aria-describedby': bad || f.help ? `${id}-d` : undefined,
+          value, onChange: (e: { target: { value: string } }) => setV(write(v, f.name, e.target.value)),
+        };
+        return [
+          f.section && <h3 key={`${f.name}-s`}>{f.section}</h3>,
+          <div key={f.name} className={`field${f.half ? ' half' : ''}`}>
+            <label htmlFor={id}>{f.label}{!f.required && !['select', 'password'].includes(f.type ?? '') && <span className="opt"> (không bắt buộc)</span>}</label>
+            {f.type === 'select' ? <select {...common}>{!f.required && <option value="">Không chọn</option>}{f.required && value === '' && <option value="" disabled>Chọn…</option>}{f.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+              : f.type === 'textarea' ? <textarea rows={3} {...common} />
+              : f.type === 'picker' ? <Picker id={id} field={f} value={value || null} label={read(v, f.labelFrom!) ?? ''} invalid={!!bad}
+                  onPick={(r) => setV(write(write(v, f.name, r?.id ?? null), f.labelFrom!, r?.name ?? r?.full_name ?? ''))} />
+              : <div className="with-unit"><input type={f.type ?? 'text'} step={f.type === 'number' ? 'any' : undefined} autoComplete={f.type === 'password' ? 'new-password' : undefined} {...common} />{f.unit && <span>{f.unit}</span>}</div>}
+            {(bad || f.help) && <p id={`${id}-d`} className={bad ? 'bad' : 'help'}>{bad ?? f.help}</p>}
+          </div>,
+        ];
+      })}
+      {children}
+      {error && (!errors.length || orphan.length > 0) && <Notice kind="error">{orphan.length ? orphan.map((e) => e.message).join('. ') : error.message}</Notice>}
+      <footer>{onCancel && <button type="button" className="quiet" onClick={onCancel}>Hủy</button>}<button disabled={busy}>{busy ? 'Đang lưu…' : submitLabel}</button></footer>
+    </form>
+  );
+}
+
+// ---- Danh sách có tìm kiếm và "tải thêm"
+export function useList(path: string, params = '') {
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const turn = useRef(0);
+  const load = useCallback(async (from?: string) => {
+    const mine = ++turn.current;
+    try {
+      const r = await api<{ data: Row[]; next_cursor: string | null }>('GET', `${path}?q=${encodeURIComponent(q)}${params}${from ? `&cursor=${from}` : ''}`);
+      if (mine !== turn.current) return;
+      setRows((old) => (from ? [...(old ?? []), ...r.data] : r.data));
+      setCursor(r.next_cursor);
+      setError('');
+    } catch (e) {
+      if (mine === turn.current) setError(messageOf(e));
+    }
+  }, [path, params, q]);
+  useEffect(() => {
+    const t = setTimeout(load, q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [load, q]);
+  return { q, setQ, rows, cursor, error, reload: () => load(), more: () => load(cursor!) };
+}
+export interface Column { label: string; cell: (r: Row) => ReactNode; right?: boolean }
+export function List({ list, columns, empty, search, actions }: {
+  list: ReturnType<typeof useList>; columns: Column[]; empty: ReactNode; search?: string; actions?: (r: Row) => ReactNode;
+}) {
+  return (
+    <>
+      {search && <input type="search" className="search" aria-label={search} placeholder={search} value={list.q} onChange={(e) => list.setQ(e.target.value)} />}
+      {list.error && <Notice kind="error">{list.error} <button type="button" className="link" onClick={list.reload}>Thử lại</button></Notice>}
+      {!list.rows ? !list.error && <p className="muted">Đang tải…</p>
+        : !list.rows.length ? <div className="empty">{list.q ? `Không có kết quả cho "${list.q}".` : empty}</div>
+        : <div className="table"><table>
+            <thead><tr>{columns.map((c) => <th key={c.label} className={c.right ? 'right' : ''}>{c.label}</th>)}{actions && <th><span className="sr">Thao tác</span></th>}</tr></thead>
+            <tbody>{list.rows.map((r) => <tr key={r.id}>{columns.map((c) => <td key={c.label} className={c.right ? 'right' : ''}>{c.cell(r)}</td>)}{actions && <td className="actions">{actions(r)}</td>}</tr>)}</tbody>
+          </table></div>}
+      {list.cursor && <button type="button" className="quiet" onClick={list.more}>Tải thêm</button>}
+    </>
+  );
+}
+export function Page({ title, intro, actions, children }: { title: string; intro?: string; actions?: ReactNode; children: ReactNode }) {
+  useEffect(() => { document.title = `${title} · WiFi Marketing`; }, [title]);
+  return <><header className="page"><div><h1>{title}</h1>{intro && <p>{intro}</p>}</div>{actions && <div className="buttons">{actions}</div>}</header>{children}</>;
+}
+export function Confirm({ title, text, action, run, onClose }: { title: string; text: string; action: string; run: () => Promise<unknown>; onClose: () => void }) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  return <Dialog title={title} onClose={onClose}><div className="form"><p>{text}</p>{error && <Notice kind="error">{error}</Notice>}
+    <footer><button type="button" className="quiet" onClick={onClose}>Hủy</button><button type="button" className="danger" disabled={busy} onClick={() => {
+      setBusy(true);
+      run().catch((e) => { setError(messageOf(e)); setBusy(false); });
+    }}>{action}</button></footer></div></Dialog>;
+}
