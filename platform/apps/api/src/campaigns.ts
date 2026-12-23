@@ -4,6 +4,7 @@ import { appliesTo } from './ads.js';
 import { audienceRules, leavesOf } from './audience.js';
 import { uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
+import { summarise, tallies } from './experiment.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { CATEGORIES, ownerOf } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
@@ -23,14 +24,17 @@ const body = z.object({
   kpi_total: count, kpi_daily: count, freq_cap_daily: count,
   audience: audienceRules.nullable().default(null),
   landing_url: landingUrl,
+  split: z.enum(['rotate', 'test', 'auto']).default('rotate'),
   creatives: z.array(z.object({ creative_id: z.uuid(), weight: z.number().int().min(1).max(100).default(1) })).min(1, 'Hãy chọn ít nhất một trang quảng cáo').max(10),
   targets: z.array(z.object({ type: z.enum(['location', 'network', 'category', 'ward']), target: z.string().trim().min(1).max(100), kpi_daily: count })).max(500).default([]),
-}).refine((c) => c.ends_on >= c.starts_on, { path: ['ends_on'], message: 'Ngày kết thúc phải sau ngày bắt đầu' });
+}).refine((c) => c.ends_on >= c.starts_on, { path: ['ends_on'], message: 'Ngày kết thúc phải sau ngày bắt đầu' })
+  .refine((c) => c.split === 'rotate' || c.creatives.length > 1, { path: ['creatives'], message: 'Thử nghiệm A/B cần ít nhất hai trang quảng cáo' });
 type CampaignBody = z.infer<typeof body>;
 const priorityBody = z.object({ priority });
+const winnerBody = z.object({ creative_id: z.uuid() });
 const query = listQuery.extend({ location_id: z.uuid().optional(), status: z.enum(['draft', 'scheduled', 'running', 'paused', 'completed', 'expired']).optional() });
 
-const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url'] as const;
+const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url', 'split'] as const;
 const values = (b: CampaignBody) => COLUMNS.map((c) => (c === 'day_parts' || c === 'audience' ? b[c] && JSON.stringify(b[c]) : b[c]));
 
 /** Trạng thái hiển thị suy ra từ lịch, nên không cần việc định kỳ để đổi "đã lên lịch" sang "đang chạy". */
@@ -100,7 +104,7 @@ export class CampaignController {
   @Need('campaign:write') @Post()
   create(@Me() me: Actor, @Body(valid(body)) b: CampaignBody) {
     return inTenant(me, async (tx, tenantId) => {
-      const c = await tx.one(`INSERT INTO campaigns (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')},$13,$14,$15,$15) RETURNING *`,
+      const c = await tx.one(`INSERT INTO campaigns (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')},$14,$15,$16,$16) RETURNING *`,
         [...values(b), uuid7(), tenantId, me.userId]);
       await this.saveLinks(tx, tenantId, c!.id, b);
       await audit(tx, me, 'create', 'campaign', c!.id, null, { ...c, creatives: b.creatives, targets: b.targets });
@@ -112,7 +116,10 @@ export class CampaignController {
   update(@Me() me: Actor, @Param('id', uuidParam) id: string, @Body(valid(body)) b: CampaignBody) {
     return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
       const before = await this.load(tx, id);
-      const c = await tx.one(`UPDATE campaigns SET ${COLUMNS.map((k, i) => `${k}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$13 WHERE id=$14 RETURNING *`, [...values(b), me.userId, id]);
+      const old = (await tx.rows('SELECT creative_id FROM campaign_creatives WHERE campaign_id = $1', [id])).map((x) => x.creative_id);
+      const same = before.split !== 'rotate' && old.length === b.creatives.length && b.creatives.every((x) => old.includes(x.creative_id));
+      const since = b.split === 'rotate' ? null : same ? before.split_since : before.status === 'active' ? new Date() : null;
+      const c = await tx.one(`UPDATE campaigns SET ${COLUMNS.map((k, i) => `${k}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$14, split_since=$15 WHERE id=$16 RETURNING *`, [...values(b), me.userId, since, id]);
       await this.saveLinks(tx, tenantId, id, b);
       if (c!.status === 'active') await this.checkRunnable(tx, id);
       await audit(tx, me, 'update', 'campaign', id, before, { ...c, creatives: b.creatives, targets: b.targets });
@@ -125,7 +132,8 @@ export class CampaignController {
       const before = await this.load(tx, id);
       if (!from.includes(before.status)) throw new Problem(409, 'BAD_STATE', 'Chiến dịch không ở trạng thái cho phép thao tác này');
       if (to === 'active') await this.checkRunnable(tx, id);
-      const c = await tx.one('UPDATE campaigns SET status=$2, updated_at=now(), updated_by=$3 WHERE id=$1 RETURNING *', [id, to, me.userId]);
+      const c = await tx.one(`UPDATE campaigns SET status=$2, updated_at=now(), updated_by=$3,
+        split_since = CASE WHEN $2 = 'active' AND split <> 'rotate' THEN coalesce(split_since, now()) ELSE split_since END WHERE id=$1 RETURNING *`, [id, to, me.userId]);
       await audit(tx, me, action, 'campaign', id, before, c);
       return c;
     }));
@@ -134,6 +142,33 @@ export class CampaignController {
   start(@Me() me: Actor, @Param('id', uuidParam) id: string) { return this.move(me, id, 'start', ['draft', 'paused', 'completed'], 'active'); }
   @Need('campaign:write') @Post(':id/pause') @HttpCode(200)
   pause(@Me() me: Actor, @Param('id', uuidParam) id: string) { return this.move(me, id, 'pause', ['active'], 'paused'); }
+
+  /** So sánh các trang trong thử nghiệm A/B, tính theo thiết bị. */
+  @Need('campaign:read') @Get(':id/experiment')
+  experiment(@Me() me: Actor, @Param('id', uuidParam) id: string) {
+    return inTenant(me, async (tx) => {
+      const c = me.role === 'location_owner' ? undefined : await tx.one(
+        'SELECT split, split_since FROM campaigns WHERE id = $1 AND deleted_at IS NULL AND ($2::uuid IS NULL OR brand_user_id = $2)', [id, me.role === 'brand' ? me.userId : null]);
+      if (!c) throw notFound('chiến dịch');
+      if (c.split === 'rotate') throw new Problem(409, 'BAD_STATE', 'Chiến dịch này không chạy thử nghiệm A/B');
+      return { split: c.split, since: c.split_since, ...summarise(c.split, await tallies(tx, [id])) };
+    });
+  }
+
+  /** Kết thúc thử nghiệm: chỉ giữ trang được chọn, chiến dịch vẫn chạy tiếp. */
+  @Need('campaign:write') @Post(':id/winner') @HttpCode(200)
+  winner(@Me() me: Actor, @Param('id', uuidParam) id: string, @Body(valid(winnerBody)) b: z.infer<typeof winnerBody>) {
+    return thenRefreshPortal(inTenant(me, async (tx) => {
+      const before = await this.load(tx, id);
+      if (before.split === 'rotate') throw new Problem(409, 'BAD_STATE', 'Chiến dịch này không chạy thử nghiệm A/B');
+      const rows = await tallies(tx, [id]);
+      if (!rows.some((r) => r.creative_id === b.creative_id)) throw notFound('trang quảng cáo');
+      await tx.count('DELETE FROM campaign_creatives WHERE campaign_id = $1 AND creative_id <> $2', [id, b.creative_id]);
+      const c = await tx.one(`UPDATE campaigns SET split = 'rotate', split_since = NULL, updated_at = now(), updated_by = $2 WHERE id = $1 RETURNING *`, [id, me.userId]);
+      await audit(tx, me, 'pick_winner', 'campaign', id, before, { ...c, creative_id: b.creative_id, results: summarise(before.split, rows).variants });
+      return c;
+    }));
+  }
 
   /** Đổi riêng mức ưu tiên, dùng ở danh sách chiến dịch của một địa điểm (FR-LOC-06). */
   @Need('campaign:write') @Patch(':id/priority')

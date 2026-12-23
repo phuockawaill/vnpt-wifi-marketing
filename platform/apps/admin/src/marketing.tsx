@@ -70,13 +70,14 @@ function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () =
   };
   const usable = [...ready.creatives, ...(initial.creatives ?? []).filter((c: Row) => !ready.creatives.some((x) => x.id === c.creative_id)).map((c: Row) => ({ id: c.creative_id, name: `${c.name} (chưa dùng được)` }))];
   if (!usable.length) return <div className="form"><Notice kind="warn">Chưa có trang quảng cáo nào được duyệt. Hãy tạo và duyệt một trang trước.</Notice><footer><button className="quiet" onClick={onClose}>Đóng</button></footer></div>;
-  const fields: Field[] = [
+  const fields = (now: Row): Field[] => [
     { name: 'name', label: 'Tên chiến dịch', required: true },
     { name: 'brand_user_id', label: 'Nhà quảng cáo', type: 'picker', source: '/users', labelFrom: 'brand_name', filter: (u) => u.role === 'brand', help: 'Tài khoản này xem được số liệu của chiến dịch.' },
-    { name: 'creatives', label: 'Trang quảng cáo', type: 'custom', help: 'Nhiều trang thì chia lượt theo tỉ lệ trọng số.', render: (v: Row[], set) => <>
+    { name: 'creatives', label: 'Trang quảng cáo', type: 'custom', help: now.creatives.length > 1 ? undefined : 'Thêm trang thứ hai để luân phiên hoặc thử nghiệm A/B.', render: (v: Row[], set) => <>
       {v.map((c, i) => <div key={i} className="rule"><select aria-label="Trang" value={c.creative_id} onChange={(e) => set(v.map((x, k) => (k === i ? { ...x, creative_id: e.target.value } : x)))}>{usable.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-        {v.length > 1 && <><input aria-label="Trọng số" type="number" min={1} max={100} value={c.weight} onChange={(e) => set(v.map((x, k) => (k === i ? { ...x, weight: Number(e.target.value) } : x)))} /><button type="button" className="icon" aria-label="Bỏ trang" onClick={() => set(v.filter((_, k) => k !== i))}>✕</button></>}</div>)}
+        {v.length > 1 && <>{now.split !== 'auto' && <input aria-label="Trọng số" type="number" min={1} max={100} value={c.weight} onChange={(e) => set(v.map((x, k) => (k === i ? { ...x, weight: Number(e.target.value) } : x)))} />}<button type="button" className="icon" aria-label="Bỏ trang" onClick={() => set(v.filter((_, k) => k !== i))}>✕</button></>}</div>)}
       {usable.some((x) => !v.some((c) => c.creative_id === x.id)) && <button type="button" className="link" onClick={() => set([...v, { creative_id: usable.find((x) => !v.some((c) => c.creative_id === x.id))!.id, weight: 1 }])}>Thêm trang</button>}</> },
+    ...(now.creatives.length > 1 ? [{ name: 'split', label: 'Cách chia trang', type: 'select' as const, required: true, options: Object.entries(SPLITS).map(([value, x]) => ({ value, label: x[0] })), help: SPLITS[now.split]![1] }] : []),
     { name: 'landing_url', label: 'Trang mở sau khi kết nối', help: 'Để trống thì dùng cấu hình của địa điểm.' },
     { name: 'starts_on', label: 'Từ ngày', type: 'date', required: true, half: true, section: 'Lịch chạy' }, { name: 'ends_on', label: 'Đến hết ngày', type: 'date', required: true, half: true },
     { name: 'weekdays', label: 'Ngày trong tuần', type: 'custom', render: (v: number[], set) => <div className="days">{DAYS.map((d, i) => <button key={d} type="button" aria-pressed={v.includes(i + 1)} onClick={() => set(v.includes(i + 1) ? v.filter((x) => x !== i + 1) : [...v, i + 1].sort())}>{d}</button>)}</div> },
@@ -93,15 +94,39 @@ function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () =
     { name: 'priority', label: 'Ưu tiên (1 đến 10)', type: 'number', required: true, half: true, help: 'Số lớn được chọn trước.' }, { name: 'freq_cap_daily', label: 'Mỗi khách xem tối đa mỗi ngày', type: 'number', half: true, help: '0 = không giới hạn.' },
     { name: 'audience', label: 'Ai được xem', type: 'custom', section: 'Đối tượng', render: (v: Row | null, set) => v ? <Rules value={v} set={set} remove={() => set(null)} choices={ready} /> : <><p className="muted">Mọi khách.</p><button type="button" className="link" onClick={() => set({ op: 'and', rules: [fresh('os', ready)] })}>Chỉ hiện cho một nhóm khách</button></> },
   ];
-  const v = { ...initial, creatives: initial.creatives ?? [{ creative_id: usable[0]!.id, weight: 1 }] };
+  const v = { ...initial, split: initial.split ?? 'rotate', creatives: initial.creatives ?? [{ creative_id: usable[0]!.id, weight: 1 }] };
   return <Form fields={fields} initial={v} onCancel={onClose} submit={(x) => api(x.id ? 'PATCH' : 'POST', `/campaigns${x.id ? `/${x.id}` : ''}`, {
-    ...x, kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map((c: Row) => ({ creative_id: c.creative_id, weight: c.weight })) }).then(onDone)} />;
+    ...x, split: x.creatives.length > 1 ? x.split : 'rotate', kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map((c: Row) => ({ creative_id: c.creative_id, weight: c.weight })) }).then(onDone)} />;
+}
+
+const SPLITS: Record<string, [string, string]> = {
+  rotate: ['Luân phiên', 'Mỗi lượt xem chọn một trang theo trọng số, khách quay lại có thể thấy trang khác.'],
+  test: ['Thử nghiệm A/B, giữ nguyên tỉ lệ', 'Mỗi thiết bị chỉ thấy một trang. Khách được chia theo trọng số cho tới khi bạn chọn trang tốt hơn.'],
+  auto: ['Thử nghiệm A/B, tự dồn khách', 'Mỗi trang có đủ 100 thiết bị xem thì khách mới được dồn dần cho trang có tỉ lệ bấm cao hơn.'],
+};
+function Experiment({ campaign, write, onDone }: { campaign: Row; write: boolean; onDone: () => void }) {
+  const { data, error } = useLoad<Row>(`/campaigns/${campaign.id}/experiment`);
+  const [pick, setPick] = useState<Row | null>(null);
+  if (error) return <Notice kind="error">{error}</Notice>;
+  if (!data) return <p className="form muted">Đang tải…</p>;
+  const lead = data.variants.find((x: Row) => x.creative_id === data.winner);
+  return <div className="form">
+    {data.status === 'winner' ? <Notice kind="ok">"{lead.name}" có tỉ lệ bấm cao nhất, khả năng đúng {pct(lead.chance, 1)}.</Notice>
+      : data.status === 'close' ? <Notice>Các trang chưa chênh nhau đủ rõ. Hãy để chạy thêm.</Notice>
+        : <Notice>Đang thu thập số liệu. Mỗi trang cần ít nhất {num(data.min_devices)} thiết bị xem thì mới kết luận.</Notice>}
+    <div className="table"><table><thead><tr><th>Trang quảng cáo</th><th className="right">Đang chia</th><th className="right">Bấm / xem</th><th className="right">Tỉ lệ bấm</th><th className="right">Khả năng tốt nhất</th>{write && <th><span className="sr">Thao tác</span></th>}</tr></thead>
+      <tbody>{data.variants.map((x: Row) => <tr key={x.creative_id}><td className="strong">{x.name}</td><td className="right">{pct(x.share, 1)}</td><td className="right">{num(x.clicked)} / {num(x.devices)}</td><td className="right">{pct(x.clicked, x.devices)}</td>
+        <td className="right">{data.status === 'collecting' ? 'Chưa đủ số liệu' : pct(x.chance, 1)}</td>{write && <td className="actions"><button className="link" onClick={() => setPick(x)}>Dùng trang này</button></td>}</tr>)}</tbody></table></div>
+    <p className="muted">{data.since ? `Tính theo thiết bị, từ ${fmtTime(data.since)}. ` : 'Thử nghiệm bắt đầu khi chiến dịch chạy. '}Nên chạy đủ một tuần, vì khách ngày thường và cuối tuần có thể khác nhau. Đổi danh sách trang hoặc duyệt nội dung mới thì số liệu tính lại từ đầu.</p>
+    {pick && <Confirm title="Kết thúc thử nghiệm" text={`Từ giờ chiến dịch chỉ hiện "${pick.name}". Các trang còn lại không bị xóa.`} action="Dùng trang này" onClose={() => setPick(null)} run={() => api('POST', `/campaigns/${campaign.id}/winner`, { creative_id: pick.creative_id }).then(onDone)} />}
+  </div>;
 }
 
 export function Campaigns({ me }: Props) {
   const [params] = useSearchParams();
   const [state, setState] = useState(params.get('status') ?? '');
   const [share, setShare] = useState<Row | null>(null);
+  const [results, setResults] = useState<Row | null>(null);
   const list = useList('/campaigns', state && `&status=${state}`);
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
@@ -124,9 +149,10 @@ export function Campaigns({ me }: Props) {
           { label: 'Bấm', right: true, cell: (c) => <>{num(c.clicks)}<small>{pct(c.clicks, c.impressions)}</small></> },
           { label: 'KPI', cell: (c) => c.kpi_total || c.kpi_daily ? <>{kpi(c.clicks_today, c.kpi_daily, 'hôm nay')}{kpi(c.clicks, c.kpi_total, 'tổng')}</> : <span className="muted">Không giới hạn</span> },
         ]}
-        actions={me.role === 'location_owner' ? undefined : (c) => <>{write && (c.status === 'active' ? <button className="link" onClick={() => act(c, 'pause')}>Tạm dừng</button> : <button className="link" onClick={() => act(c, 'start')}>Chạy</button>)}<button className="link" onClick={() => setShare(c)}>Chia sẻ</button>
+        actions={me.role === 'location_owner' ? undefined : (c) => <>{write && (c.status === 'active' ? <button className="link" onClick={() => act(c, 'pause')}>Tạm dừng</button> : <button className="link" onClick={() => act(c, 'start')}>Chạy</button>)}{c.split !== 'rotate' && <button className="link" onClick={() => setResults(c)}>Kết quả A/B</button>}<button className="link" onClick={() => setShare(c)}>Chia sẻ</button>
           {write && <><button className="link" onClick={() => setEdit(c)}>Sửa</button><button className="link" onClick={() => act(c, 'clone')}>Nhân bản</button>{c.status !== 'active' && <button className="link" onClick={() => setRemove(c)}>Xóa</button>}</>}</>} />
       {share && <Dialog title={`Chia sẻ báo cáo: ${share.name}`} onClose={() => setShare(null)}><Share kind="campaign" id={share.id} /></Dialog>}
+      {results && <Dialog title={`Kết quả A/B: ${results.name}`} onClose={() => setResults(null)} wide><Experiment campaign={results} write={write} onDone={() => { setResults(null); list.reload(); }} /></Dialog>}
       {edit && <Dialog title={edit.id ? 'Sửa chiến dịch' : 'Tạo chiến dịch'} onClose={() => setEdit(null)} wide><CampaignForm initial={edit} onDone={done} onClose={() => setEdit(null)} /></Dialog>}
       {remove && <Confirm title="Xóa chiến dịch" text={`Xóa "${remove.name}"? Số liệu đã có vẫn được giữ trong báo cáo.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/campaigns/${remove.id}`).then(done)} />}
     </Page>

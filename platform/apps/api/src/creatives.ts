@@ -62,6 +62,10 @@ export class CreativeController {
     const after = await tx.one(
       `UPDATE creatives SET status=$2, reject_reason=$3, approved_version_id=$4, updated_at=now(), updated_by=$5 WHERE id=$1 RETURNING *`,
       [c.id, status, extra.reject_reason ?? '', extra.approved_version_id ?? c.approved_version_id, me.userId]);
+    // Nội dung mới thì thử nghiệm A/B đang chạy phải tính lại từ đầu.
+    if (after!.approved_version_id !== c.approved_version_id) {
+      await tx.count(`UPDATE campaigns SET split_since = now() WHERE split_since IS NOT NULL AND id IN (SELECT campaign_id FROM campaign_creatives WHERE creative_id = $1)`, [c.id]);
+    }
     await audit(tx, me, action, 'creative', c.id, c, after);
     return after;
   }

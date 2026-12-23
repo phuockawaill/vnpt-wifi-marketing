@@ -9,9 +9,9 @@ const { audienceRules, matches } = await import('../dist/audience.js');
 const now = { day: '2026-12-22', weekday: 2, minute: 19 * 60 };
 const place = { network_id: 'n1', location_id: 'l1', category: 'market', ward: 'Tân An' };
 const guest = { os: 'iOS', device_type: 'phone', browser: 'Safari', visits_total: 3, visits_30d: 2, seen: ['a'], clicked: [], locations: ['l9'], gender: '', age: null, has_phone: true, used_voucher: false, hour: 19, weekday: 2 };
-const make = (o = {}) => ({ id: 'c', starts_on: '2026-12-01', ends_on: '2026-12-31', weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null, landing_url: '', targets: [], creatives: [{ id: 'r', weight: 1 }], ...o });
+const make = (o = {}) => ({ id: 'c', starts_on: '2026-12-01', ends_on: '2026-12-31', weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null, landing_url: '', split: 'rotate', targets: [], creatives: [{ id: 'r', weight: 1 }], ...o });
 const zero = () => ({ total: 0, day: 0, here: 0 });
-const pick = (list, o = {}) => choose(list, o.place ?? place, o.guest ?? guest, o.now ?? now, o.counts ?? zero, o.seen ?? (() => 0), o.random ?? (() => 0))?.campaign.id ?? null;
+const pick = (list, o = {}) => choose(list, o.place ?? place, o.guest ?? guest, o.now ?? now, o.counts ?? zero, o.seen ?? (() => 0), 'd', o.random ?? (() => 0))?.campaign.id ?? null;
 
 test('khung giờ, ngày trong tuần và ngày bắt đầu, kết thúc', () => {
   const evening = make({ day_parts: [{ from: '18:00', to: '21:00' }] });
@@ -68,4 +68,24 @@ test('nhắm đối tượng: AND, OR lồng nhau và từng phép so sánh', ()
   assert.equal(matches(null, guest), true);
   const bad = (r) => audienceRules.safeParse(r).success;
   assert.deepEqual([bad({ op: 'and', rules: [] }), bad({ op: 'and', rules: [{ field: 'os', cmp: '>', value: 'iOS' }] }), bad({ op: 'and', rules: [{ field: 'age', value: 'x' }] }), bad({ op: 'and', rules: [{ field: 'age', cmp: 'between', value: 1 }] }), bad({ op: 'and', rules: [{ field: 'password_hash', value: 'x' }] })], [false, false, false, false, false]);
+});
+test('A/B: xác suất tốt nhất, tỉ lệ tự dồn và cách giữ khách', async () => {
+  const { assign, autoShares, chances } = await import('../dist/experiment.js');
+  const near = (x, y, e = 0.01) => assert.ok(Math.abs(x - y) < e, `${x} khác ${y}`);
+  near(chances([{ devices: 0, clicked: 0 }, { devices: 0, clicked: 0 }])[0], 0.5);
+  // Beta(2,1) so với Beta(1,2): đáp số đúng là 5/6.
+  near(chances([{ devices: 1, clicked: 1 }, { devices: 1, clicked: 0 }])[0], 5 / 6);
+  near(chances([{ devices: 1_000_000, clicked: 500_000 }, { devices: 1_000_000, clicked: 503_000 }])[1], 1);
+  near(chances([{ devices: 200, clicked: 200 }, { devices: 200, clicked: 0 }])[0], 1);
+  assert.deepEqual(autoShares([{ devices: 99, clicked: 90 }, { devices: 5000, clicked: 1 }]), [0.5, 0.5]);
+  near(autoShares([{ devices: 500, clicked: 400 }, { devices: 500, clicked: 100 }])[1], 0.05);
+  const items = [{ id: 'a', w: 1 }, { id: 'b', w: 1 }], later = [{ id: 'a', w: 1 }, { id: 'b', w: 3 }];
+  let b = 0, back = 0;
+  for (let i = 0; i < 4000; i++) {
+    const x = assign('c', `d${i}`, items, (v) => v.w).id, y = assign('c', `d${i}`, later, (v) => v.w).id;
+    if (y === 'b') b++;
+    if (x === 'b' && y === 'a') back++;
+  }
+  near(b / 4000, 0.75, 0.03);
+  assert.equal(back, 0, 'tăng tỉ lệ cho b thì không khách nào của b bị chuyển sang a');
 });

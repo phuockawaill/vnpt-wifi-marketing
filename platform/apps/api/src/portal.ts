@@ -121,7 +121,7 @@ async function pickAd(n: Row, place: { location_id: string | null; category: str
     const now = clockAt(n.timezone);
     const saved = (id: string) => known.shown_today[id] ?? 0;
     const pick = choose(list, { ...place, network_id: n.id }, { ...known, os: ua.os, device_type: ua.device, browser: ua.browser, hour: Math.floor(now.minute / 60), weekday: now.weekday }, now,
-      (c) => counters.of(n.tenant_id, c.id, place.location_id, now.day), (c) => counters.seen(c.id, device, now.day, saved(c.id)));
+      (c) => counters.of(n.tenant_id, c.id, place.location_id, now.day), (c) => counters.seen(c.id, device, now.day, saved(c.id)), device);
     return pick && { ...pick, known, day: now.day, saved: saved(pick.campaign.id) };
   };
   let timer: NodeJS.Timeout | undefined;

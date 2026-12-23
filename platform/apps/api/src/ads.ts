@@ -2,6 +2,7 @@ import { GuestProfile, Group, matches, withSegments } from './audience.js';
 import type { CreativeDocument } from './creative-doc.js';
 import { asSystem } from './db.js';
 import { events } from './events.js';
+import { assign, autoShares, tallies } from './experiment.js';
 import { portalCache } from './portal-cache.js';
 
 export interface Campaign {
@@ -16,6 +17,7 @@ export interface Campaign {
   freq_cap_daily: number;
   audience: Group | null;
   landing_url: string;
+  split: 'rotate' | 'test' | 'auto';
   creatives: { id: string; version_id: string; weight: number; document: CreativeDocument }[];
   targets: { type: 'location' | 'network' | 'category' | 'ward'; target: string; kpi_daily: number }[];
 }
@@ -60,7 +62,7 @@ export function weighted<T>(items: T[], weight: (x: T) => number, random: () => 
 
 /** Thuật toán 5.2 của SRS. Trả về null khi không chiến dịch nào phù hợp. */
 export function choose(list: Campaign[], place: Place, guest: GuestProfile, now: Clock,
-  counts: (c: Campaign) => Counts, seenToday: (c: Campaign) => number, random = Math.random) {
+  counts: (c: Campaign) => Counts, seenToday: (c: Campaign) => number, device = '', random = Math.random) {
   const fit = list.filter((c) => {
     if (!c.creatives.length || !appliesTo(c, place) || !isOnAir(c, now)) return false;
     const n = counts(c);
@@ -71,7 +73,8 @@ export function choose(list: Campaign[], place: Place, guest: GuestProfile, now:
   if (!fit.length) return null;
   const top = Math.max(...fit.map((c) => c.priority));
   const campaign = weighted(fit.filter((c) => c.priority === top), (c) => pacing(c, counts(c).day, now), random);
-  return { campaign, creative: weighted(campaign.creatives, (x) => x.weight, random) };
+  const creative = campaign.split === 'rotate' ? weighted(campaign.creatives, (x) => x.weight, random) : assign(campaign.id, device, campaign.creatives, (x) => x.weight);
+  return { campaign, creative };
 }
 
 const HOLD_MS = 60_000;
@@ -154,7 +157,7 @@ export const counters = new Counters();
 export async function activeCampaigns(tenantId: string, timezone: string): Promise<Campaign[]> {
   const hit = await portalCache.get(`c:${tenantId}`, async () => {
     const list = await asSystem((tx) => tx.rows<any>(
-      `SELECT c.id, c.starts_on, c.ends_on, c.weekdays, c.day_parts, c.priority, c.kpi_total, c.kpi_daily, c.freq_cap_daily, c.audience, c.landing_url,
+      `SELECT c.id, c.starts_on, c.ends_on, c.weekdays, c.day_parts, c.priority, c.kpi_total, c.kpi_daily, c.freq_cap_daily, c.audience, c.landing_url, c.split,
               (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'version_id', v.id, 'weight', cc.weight, 'document', v.document)), '[]')
                  FROM campaign_creatives cc JOIN creatives r ON r.id = cc.creative_id JOIN creative_versions v ON v.id = r.approved_version_id
                 WHERE cc.campaign_id = c.id) AS creatives,
@@ -164,6 +167,15 @@ export async function activeCampaigns(tenantId: string, timezone: string): Promi
     const segments = new Map((await asSystem((tx) => tx.rows('SELECT id, rules FROM segments WHERE tenant_id = $1', [tenantId]))).map((s) => [s.id, s.rules as Group]));
     for (const c of list) c.audience &&= withSegments(c.audience, segments);
     await counters.refresh(tenantId, clockAt(timezone).day, timezone);
+    const auto = list.filter((c) => c.split === 'auto' && c.creatives.length > 1);
+    if (auto.length) {
+      const rows = await asSystem((tx) => tallies(tx, auto.map((c) => c.id)));
+      for (const c of auto) {
+        const own = c.creatives.map((x: { id: string }) => rows.find((r) => r.campaign_id === c.id && r.creative_id === x.id) ?? { devices: 0, clicked: 0 });
+        const shares = autoShares(own);
+        c.creatives.forEach((x: { weight: number }, i: number) => { x.weight = shares[i]!; });
+      }
+    }
     return { list };
   });
   return hit?.list ?? [];
