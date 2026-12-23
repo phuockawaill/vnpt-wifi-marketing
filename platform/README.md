@@ -65,6 +65,10 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Thư viện mẫu trang chào theo ngành (cà phê, khách sạn, bệnh viện, cơ quan nhà nước, cửa hàng, trường học, du lịch, làm đẹp). Nút "Xem trên điện thoại" hiện mã QR mở trang đang soạn, có hạn 7 ngày.
 - Thương hiệu từng đơn vị: tên, logo, màu chính hiện ở trang chào, trang dữ liệu của khách và trang quản trị.
 - Tên miền riêng cho cổng khách của từng đơn vị (Cấu hình). Chỉ dùng sau khi phần mềm tự mở thử tên miền và thấy đúng máy chủ này; kiểm lại mỗi giờ, hỏng thì báo ở Cần chú ý. Bộ cài máy chủ tự xin chứng chỉ; trên Render phải thêm tên miền trong Custom Domains trước.
+- Bán quảng cáo: gói quảng cáo, báo giá in được hoặc lưu PDF, chốt đơn, ghi thu tiền. Ba cách tính tiền: theo 1.000 lượt xem, theo lượt bấm, trọn gói. Giấy in từ phần mềm không thay cho hóa đơn.
+- Đối soát theo kỳ: doanh thu tính trên số đã chạy của đơn đã chốt (chưa gồm thuế, không tính quá số đã bán; trọn gói tính theo số ngày đã qua, kể cả ngày tạm dừng), chia về địa điểm theo nơi khách xem hoặc bấm, rồi nhân tỉ lệ của chủ địa điểm. Đổi tỉ lệ thì kỳ cũ tính lại, nên xuất Excel khi chốt kỳ.
+- Trang riêng cho nhà quảng cáo (tiến độ chiến dịch, đơn và số tiền còn phải trả) và chủ địa điểm (tình trạng WiFi, lượt kết nối, phần doanh thu được hưởng). Mỗi người chỉ thấy phần của mình.
+- Bản đồ điểm WiFi kèm tình trạng AP, chọn tọa độ ngay trên bản đồ. Ảnh nền lấy từ OpenStreetMap, chỉ hợp cho lượng truy cập nhỏ; đổi nhà cung cấp bằng `MAP_TILES`, `MAP_CREDIT`, `MAP_CREDIT_URL`.
 - Mục Cần chú ý ở trang tổng quan; xem và đổi ưu tiên chiến dịch theo địa điểm.
 
 ## Đang giả lập
@@ -77,7 +81,6 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 ## Chưa có
 
 - Trang quảng cáo HTML tải lên.
-- Bản đồ địa điểm.
 - API quản lý của Ruijie Cloud (lấy danh sách AP, trạng thái): chưa có tài liệu công khai, cần Ruijie cấp.
 - Ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
 - Redis, ClickHouse, tài liệu OpenAPI, giao diện quản trị tiếng Anh.

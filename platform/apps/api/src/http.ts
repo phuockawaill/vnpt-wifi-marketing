@@ -46,7 +46,7 @@ export class ProblemFilter implements ExceptionFilter {
 const DUPLICATES: Record<string, string> = {
   users_email: 'Email đã được dùng', users_username: 'Tên đăng nhập đã được dùng',
   segments_name: 'Đã có nhóm khách trùng tên', tenants_code: 'Mã tenant đã được dùng', locations_name: 'Tên địa điểm đã được dùng',
-  ap_macs_pkey: 'Địa chỉ MAC đã thuộc AP khác',
+  ad_orders_code: 'Số đơn bị trùng, hãy lưu lại', ap_macs_pkey: 'Địa chỉ MAC đã thuộc AP khác',
 };
 
 /** Kiểm tra dữ liệu vào bằng zod: @Body(valid(schema)). */
@@ -71,9 +71,9 @@ const PERMISSIONS: Record<Role, readonly string[]> = {
   // Chỉ phần quản trị hệ thống. Muốn làm việc của một đơn vị thì phải chọn đơn vị đó, xem AuthGuard.
   super_admin: ['system:read', 'tenant:read', 'tenant:write', 'license:write', 'user:read', 'user:write', 'audit:read'],
   tenant_admin: ['care:write', 'integration:write', 'license:read', 'user:read', 'user:write', 'network:read', 'network:write',
-    'location:read', 'location:write', 'report:read', 'audit:read', ...MARKETING],
-  location_owner: ['location:read', 'report:read', 'creative:read', 'creative:write', 'campaign:read', 'voucher:read', 'voucher:write', 'guest:read'],
-  brand: ['report:read', 'creative:read', 'creative:write', 'campaign:read'],
+    'location:read', 'location:write', 'report:read', 'audit:read', 'order:read', 'order:write', 'revenue:read', ...MARKETING],
+  location_owner: ['location:read', 'report:read', 'revenue:read', 'creative:read', 'creative:write', 'campaign:read', 'voucher:read', 'voucher:write', 'guest:read'],
+  brand: ['report:read', 'order:read', 'creative:read', 'creative:write', 'campaign:read'],
 };
 
 const PUBLIC = 'public';

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { baseOf } from './domains.js';
 import { AdapterConfig, adapters, ControllerAdapter } from './adapters/index.js';
 import { config } from './config.js';
-import { FAILURES_TO_WARN } from './health.js';
+import { FAILURES_TO_WARN } from './state.js';
 import { open, seal, uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, ListQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';

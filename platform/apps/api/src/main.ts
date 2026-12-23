@@ -25,10 +25,12 @@ import { AuthGuard, ProblemFilter, Public } from './http.js';
 import { startJobs } from './jobs.js';
 import { LocationController } from './locations.js';
 import { NetworkController } from './networks.js';
+import { OrderController } from './orders.js';
 import { PortalController } from './portal.js';
 import { PrivacyController } from './privacy.js';
 import { startRadius } from './radius.js';
 import { ReportController } from './reports.js';
+import { RevenueController } from './revenue.js';
 import { SettingsController } from './settings.js';
 import { ShareController, SharedController } from './shares.js';
 import { ReportMailController } from './report-mail.js';
@@ -57,7 +59,7 @@ class RootController {
   controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, NetworkController, LocationController,
     AccessPointController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
     GuestController, VoucherController, DomainController, DomainPublicController, SettingsController, ShareController, SharedController, AttentionController,
-    SocialController, CareController, StopController, SegmentController, ReportMailController, ApiKeyController, WebhookController],
+    SocialController, CareController, StopController, SegmentController, OrderController, RevenueController, ReportMailController, ApiKeyController, WebhookController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
 })
 class AppModule {}
@@ -80,9 +82,11 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  // Ảnh nền bản đồ chỉ dùng ở trang quản trị.
+  const images = req.path.startsWith('/admin') ? ` ${new URL(config.MAP_TILES).origin}` : '';
   // Không đặt form-action: một số hãng cần trình duyệt gửi form thẳng tới router.
   res.setHeader('Content-Security-Policy',
-    `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors ${req.path === '/static/preview.html' ? "'self'" : "'none'"}; base-uri 'none'; object-src 'none'`);
+    `default-src 'self'; img-src 'self' data:${images}; style-src 'self' 'unsafe-inline'; frame-ancestors ${req.path === '/static/preview.html' ? "'self'" : "'none'"}; base-uri 'none'; object-src 'none'`);
   if (isHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   if (req.path.startsWith('/api/') || req.path.startsWith('/portal/')) res.setHeader('Cache-Control', 'no-store');
   next();

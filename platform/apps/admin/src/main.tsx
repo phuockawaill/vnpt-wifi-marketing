@@ -8,6 +8,9 @@ import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from '
 import { Care } from './care';
 import { Integrations } from './integrations';
 import { SystemHome } from './system';
+import { BrandHome, isPartner, OwnerHome } from './partner';
+import { PlacesOnMap } from './places';
+import { OrderPage, Orders, Packages, Revenue } from './sales';
 import { AccessPoints, Audit, Locations, Networks, ROLES, Tenants, User, Users } from './pages';
 import { TwoFactor } from './two-factor';
 import { Dialog, Form, messageOf, Notice } from './ui';
@@ -43,11 +46,14 @@ const SYSTEM_MENU: [string, [string, string, string][]][] = [
   ['', [['/', 'Tổng quan hệ thống', 'system:read']]],
   ['Quản lý', [['/tenants', 'Đơn vị và license', 'tenant:read'], ['/users', 'Quản trị viên', 'user:read'], ['/audit', 'Nhật ký hệ thống', 'audit:read']]],
 ];
+/** Chủ địa điểm và nhà quảng cáo có trang đầu riêng, báo cáo đầy đủ nằm ở mục thứ hai. */
+const PARTNER_MENU: (typeof SYSTEM_MENU)[number] = ['', [['/', 'Tổng quan', 'report:read'], ['/reports', 'Báo cáo chi tiết', 'report:read']]];
 const UNIT_MENU: [string, [string, string, string][]][] = [
   ['', [['/', 'Tổng quan', 'report:read']]],
   ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
+  ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
   ['Khách hàng', [['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write']]],
-  ['Điểm phát WiFi', [['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
+  ['Điểm phát WiFi', [['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
   ['Cài đặt', [['/users', 'Người dùng', 'user:read'], ['/settings', 'Cấu hình', 'settings:read'], ['/integrations', 'Kết nối phần mềm', 'integration:write'], ['/audit', 'Nhật ký', 'audit:read']]],
 ];
 
@@ -74,11 +80,12 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
     else { setMenu(false); navigate('/tenants'); }
   };
   const has = (p: string) => me.permissions.includes(p);
-  const groups = (system ? SYSTEM_MENU : UNIT_MENU).map(([title, links]) => [title, links.filter((l) => has(l[2]))] as const).filter(([, links]) => links.length);
+  const groups = (system ? SYSTEM_MENU : isPartner(me) ? [PARTNER_MENU, ...UNIT_MENU.slice(1)] : UNIT_MENU).map(([title, links]) => [title, links.filter((l) => has(l[2]))] as const).filter(([, links]) => links.length);
   const pages: Record<string, ReactNode> = system
     ? { '/': <SystemHome onChoose={go} />, '/tenants': <Tenants onChoose={go} onChanged={loadTenants} />, '/users': <Users me={me} />, '/audit': <Audit me={me} /> }
     : {
-      '/': <Dashboard me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
+      '/': me.role === 'brand' ? <BrandHome /> : me.role === 'location_owner' ? <OwnerHome /> : <Dashboard me={me} />, '/reports': <Dashboard me={me} />,
+      '/orders': <Orders me={me} />, '/packages': <Packages />, '/revenue': <Revenue me={me} />, '/map': <PlacesOnMap me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
       '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
       '/networks': <Networks me={me} />, '/users': <Users me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations />, '/audit': <Audit me={me} />,
     };
@@ -100,6 +107,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
         <Routes>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
           {!system && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}
+          {!system && has('order:read') && <Route path="/orders/:id" element={<OrderPage me={me} />} />}
           {!system && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}
           <Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
       </main>

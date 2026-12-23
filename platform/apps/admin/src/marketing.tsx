@@ -11,7 +11,7 @@ type Props = { me: User };
 const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%` : '');
 
 // ---- Chiến dịch
-const STATES: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = {
+export const STATES: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = {
   draft: ['', 'Nháp'], scheduled: ['warn', 'Đã lên lịch'], running: ['ok', 'Đang chạy'], paused: ['warn', 'Tạm dừng'], completed: ['', 'Đạt KPI'], expired: ['', 'Hết hạn'],
 };
 

@@ -1,8 +1,10 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { config } from './config.js';
 import { uuid7 } from './crypto.js';
 import { Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
+import { FAILURES_TO_WARN } from './state.js';
 import { thenRefreshPortal } from './portal-cache.js';
 import { landingUrl, sessionOverrides } from './session-params.js';
 
@@ -22,6 +24,7 @@ const body = z.object({
   owner_user_id: z.uuid().nullable().default(null),
   landing_url: landingUrl,
   session_overrides: sessionOverrides.default({}),
+  share_pct: z.number().min(0, 'Từ 0 đến 100').max(100, 'Từ 0 đến 100').default(0),
 }).refine((l) => (l.lat === null) === (l.lng === null), { path: ['lat'], message: 'Hãy nhập đủ vĩ độ và kinh độ' });
 type LocationBody = z.infer<typeof body>;
 const query = listQuery.extend({ network_id: z.uuid().optional() });
@@ -29,7 +32,10 @@ const query = listQuery.extend({ network_id: z.uuid().optional() });
 /** Location Owner chỉ thấy địa điểm của mình. Dùng với tham số là ownerOf(me). */
 export const ownerOf = (me: Pick<Actor, 'role' | 'userId'>) => (me.role === 'location_owner' ? me.userId : null);
 
-const COLUMNS = ['name', 'network_id', 'category', 'province', 'ward', 'address', 'lat', 'lng', 'owner_user_id', 'landing_url', 'session_overrides'] as const;
+/** AP được hãng báo trong 30 phút qua thì theo hãng, không thì xét có khách trong 24 giờ. */
+const stateOf = (l: Row) => (!l.aps || (!l.last_seen_at && !l.aps_on) ? 'new' : l.network_down || !l.aps_on ? 'down' : l.aps_on < l.aps ? 'part' : 'ok');
+
+const COLUMNS = ['name', 'network_id', 'category', 'province', 'ward', 'address', 'lat', 'lng', 'owner_user_id', 'landing_url', 'session_overrides', 'share_pct'] as const;
 const values = (b: LocationBody) => COLUMNS.map((c) => b[c]);
 
 @Controller('api/v1')
@@ -57,12 +63,28 @@ export class LocationController {
   @Need('location:read') @Get('locations')
   list(@Me() me: Actor, @Query(valid(query)) q: z.infer<typeof query>) {
     return inTenant(me, async (tx) => page(await tx.rows(
-      `SELECT l.*, n.name AS network_name, u.full_name AS owner_name,
+      `SELECT l.*, l.share_pct::float8 AS share_pct, n.name AS network_name, u.full_name AS owner_name,
               (SELECT count(*) FROM access_points a WHERE a.location_id = l.id AND a.deleted_at IS NULL) AS ap_count
          FROM locations l JOIN networks n ON n.id = l.network_id LEFT JOIN users u ON u.id = l.owner_user_id
         WHERE l.deleted_at IS NULL AND (l.name ILIKE $1 OR l.address ILIKE $1 OR l.ward ILIKE $1)
           AND ($2::uuid IS NULL OR l.id < $2) AND ($3::uuid IS NULL OR l.network_id = $3) AND ($4::uuid IS NULL OR l.owner_user_id = $4)
         ORDER BY l.id DESC LIMIT $5`, [like(q.q), q.cursor ?? null, q.network_id ?? null, ownerOf(me), q.limit + 1]), q.limit));
+  }
+
+  /** Mọi địa điểm kèm tình trạng, cho bản đồ và trang của chủ địa điểm. */
+  @Need('location:read') @Get('locations/status')
+  status(@Me() me: Actor) {
+    return inTenant(me, async (tx) => ({
+      tiles: { url: config.MAP_TILES, credit: config.MAP_CREDIT, credit_url: config.MAP_CREDIT_URL },
+      data: (await tx.rows(
+        `SELECT l.id, l.name, l.address, l.ward, l.province, l.lat, l.lng, n.check_failures >= $2 AS network_down, a.*, e.connections
+           FROM locations l JOIN networks n ON n.id = l.network_id
+           CROSS JOIN LATERAL (SELECT count(*) AS aps, max(last_seen_at) AS last_seen_at,
+             count(*) FILTER (WHERE CASE WHEN reported_at > now() - interval '30 minutes' THEN reported_online ELSE last_seen_at > now() - interval '24 hours' END) AS aps_on
+             FROM access_points WHERE location_id = l.id AND deleted_at IS NULL) a
+           CROSS JOIN LATERAL (SELECT count(*) AS connections FROM events WHERE location_id = l.id AND type = 'auth_success' AND ts > now() - interval '7 days') e
+          WHERE l.deleted_at IS NULL AND ($1::uuid IS NULL OR l.owner_user_id = $1) ORDER BY l.name`, [ownerOf(me), FAILURES_TO_WARN])).map(({ network_down, ...l }) => ({ ...l, state: stateOf({ ...l, network_down }) })),
+    }));
   }
 
   @Need('location:write') @Post('locations')
@@ -71,7 +93,7 @@ export class LocationController {
       await this.checkLinks(tx, b);
       const l = await tx.one(
         `INSERT INTO locations (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14) RETURNING *`, [...values(b), uuid7(), tenantId, me.userId]);
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15) RETURNING *`, [...values(b), uuid7(), tenantId, me.userId]);
       await audit(tx, me, 'create', 'location', l!.id, null, l);
       return l;
     });
@@ -83,7 +105,7 @@ export class LocationController {
       const before = await this.load(tx, id);
       await this.checkLinks(tx, b);
       const l = await tx.one(
-        `UPDATE locations SET ${COLUMNS.map((c, i) => `${c}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$12 WHERE id=$13 RETURNING *`,
+        `UPDATE locations SET ${COLUMNS.map((c, i) => `${c}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$13 WHERE id=$14 RETURNING *`,
         [...values(b), me.userId, id]);
       await audit(tx, me, 'update', 'location', id, before, l);
       return l;

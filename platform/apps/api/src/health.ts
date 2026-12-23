@@ -2,8 +2,6 @@ import { adapters } from './adapters/index.js';
 import { asSystem, Row } from './db.js';
 import { fullConfig } from './networks.js';
 
-/** Sau chừng này lần hỏng liên tiếp mới báo, để một lần rớt mạng ngắn không làm phiền ai. */
-export const FAILURES_TO_WARN = 3;
 const TIMEOUT_MS = 15_000;
 const AT_ONCE = 5;
 

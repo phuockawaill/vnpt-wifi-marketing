@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, download, Row } from './api';
+import { Position } from './places';
 import { Column, Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
 export interface User { id: string; full_name: string; role: string; platform: boolean; permissions: string[]; tenant_id: string | null; tenant_name: string | null; email: string; brand_name?: string | null; brand_logo?: string | null }
@@ -237,12 +238,13 @@ export function Locations({ me }: Props) {
     { name: 'owner_user_id', label: 'Chủ địa điểm', type: 'picker', source: '/users', labelFrom: 'owner_name', filter: (u) => u.role === 'location_owner', half: true },
     { name: 'province', label: 'Tỉnh, thành phố', half: true }, { name: 'ward', label: 'Xã, phường', half: true },
     { name: 'address', label: 'Địa chỉ' },
-    { name: 'lat', label: 'Vĩ độ', type: 'number', half: true }, { name: 'lng', label: 'Kinh độ', type: 'number', half: true },
+    { name: 'pos', label: 'Vị trí trên bản đồ', type: 'custom', render: (v, set) => <Position value={v} set={set} /> },
+    { name: 'share_pct', label: 'Doanh thu quảng cáo chia cho chủ địa điểm', type: 'number', unit: '%', help: 'Đổi tỉ lệ thì các kỳ cũ cũng tính lại theo tỉ lệ mới. Hãy xuất Excel khi chốt từng kỳ.' },
     landing, ...sessionFields('session_overrides', true),
   ];
   const save = (v: Row) => {
     const overrides = Object.fromEntries(Object.entries(v.session_overrides ?? {}).filter(([, x]) => x !== null && x !== ''));
-    return api(v.id ? 'PATCH' : 'POST', `/locations${v.id ? `/${v.id}` : ''}`, { ...v, session_overrides: overrides }).then(done);
+    return api(v.id ? 'PATCH' : 'POST', `/locations${v.id ? `/${v.id}` : ''}`, { ...v, ...v.pos, share_pct: v.share_pct ?? 0, session_overrides: overrides }).then(done);
   };
   return (
     <Page title="Địa điểm" actions={write && <button onClick={() => setEdit({ category: 'other', session_overrides: {} })}>Thêm địa điểm</button>}>
@@ -254,7 +256,7 @@ export function Locations({ me }: Props) {
         ]}
         actions={(l) => <><button className="link" onClick={() => setAds(l)}>Chiến dịch</button>{write && <><button className="link" onClick={() => setEdit(l)}>Sửa</button><button className="link" onClick={() => setRemove(l)}>Xóa</button></>}</>} />
       {ads && <Dialog title={`Chiến dịch tại ${ads.name}`} onClose={() => setAds(null)} wide><LocationCampaigns me={me} location={ads} /></Dialog>}
-      {edit && <Dialog title={edit.id ? 'Sửa địa điểm' : 'Thêm địa điểm'} onClose={() => setEdit(null)}><Form fields={fields} initial={edit} onCancel={() => setEdit(null)} submit={save} /></Dialog>}
+      {edit && <Dialog title={edit.id ? 'Sửa địa điểm' : 'Thêm địa điểm'} onClose={() => setEdit(null)}><Form fields={fields} initial={{ ...edit, pos: { lat: edit.lat ?? null, lng: edit.lng ?? null } }} onCancel={() => setEdit(null)} submit={save} /></Dialog>}
       {remove && <Confirm title="Xóa địa điểm" text={`Xóa "${remove.name}"? Số liệu đã có vẫn được giữ.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/locations/${remove.id}`).then(done)} />}
     </Page>
   );
@@ -352,7 +354,7 @@ function Import({ onClose }: { onClose: () => void }) {
 const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_code_failed: 'Nhập sai mã hai lớp', login_recovery: 'Đăng nhập bằng mã dự phòng', two_factor_on: 'Bật đăng nhập hai lớp', two_factor_off: 'Tắt đăng nhập hai lớp', two_factor_reset: 'Tắt hai lớp cho người khác', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', enter: 'Quản trị hệ thống vào làm việc', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
   pick_winner: 'Kết thúc thử nghiệm A/B', share: 'Tạo liên kết chia sẻ', unshare: 'Thu hồi liên kết', submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
   send: 'Gửi tin', cancel: 'Hủy gửi tin', stop_messages: 'Khách từ chối nhận tin', revoke: 'Thu hồi', export: 'Xuất dữ liệu', view_personal: 'Xem thông tin cá nhân', withdraw: 'Khách rút đồng ý', self_delete: 'Khách tự xóa dữ liệu' };
-const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', access_point: 'AP',
+const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', ad_order: 'Đơn quảng cáo', ad_payment: 'Thu tiền', ad_package: 'Gói quảng cáo', revenue: 'Đối soát', access_point: 'AP',
   segment: 'Nhóm khách', care_message: 'Tin chăm sóc khách', api_key: 'Khóa API', webhook: 'Webhook', creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };
 export function Audit({ me }: Props) {
   const platform = me.role === 'super_admin';

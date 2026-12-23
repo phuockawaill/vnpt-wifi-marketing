@@ -25,6 +25,10 @@ const schema = z.object({
   ZALO_CHAT_IDS: z.string().default(''),
   INITIAL_ADMIN_EMAIL: z.string().default(''),
   INITIAL_ADMIN_PASSWORD: z.string().default(''),
+  // Ảnh nền bản đồ. Máy chủ của OpenStreetMap chỉ hợp cho lượng truy cập nhỏ; dùng nhiều thì đổi sang nhà cung cấp khác.
+  MAP_TILES: z.url().default('https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
+  MAP_CREDIT: z.string().default('© OpenStreetMap'),
+  MAP_CREDIT_URL: z.url().default('https://www.openstreetmap.org/copyright'),
   // Có giá trị thì nạp dữ liệu giả ở lần chạy đầu. Chỉ dùng cho bản xem thử.
   DEMO_PASSWORD: z.string().default(''),
 });
