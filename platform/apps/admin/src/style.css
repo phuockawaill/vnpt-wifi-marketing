@@ -38,7 +38,7 @@ input, select, textarea { font: inherit; color: inherit; width: 100%; padding: 8
 .mark { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
 .mark circle { fill: var(--accent); stroke: none; }
 .shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
-.shell > nav { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 20px 12px; background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; }
+.shell > nav { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 20px 12px; background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; scrollbar-width: thin; }
 .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px; font-weight: 700; font-size: 16px; }
 .brand .mark { width: 28px; }
 .tenant { padding: 0 8px; font-size: 13px; color: var(--soft); }
@@ -60,11 +60,11 @@ header.page p { color: var(--soft); margin-top: 2px; }
 .table { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .table.short { max-height: 280px; overflow-y: auto; }
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+th, td { padding: 10px 14px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
 th { font-size: 13px; font-weight: 600; color: var(--soft); white-space: nowrap; }
 tr:last-child td { border-bottom: 0; }
 .right { text-align: right; font-variant-numeric: tabular-nums; }
-.actions { white-space: nowrap; text-align: right; }
+.actions { text-align: right; } .actions button { white-space: nowrap; }
 .actions button + button { margin-left: 14px; }
 .tag { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 13px; font-weight: 500; background: #e8edf3; color: var(--soft); }
 .tag.ok { color: var(--ok); background: var(--ok-bg); } .tag.warn { color: var(--warn); background: var(--warn-bg); } .tag.bad { color: var(--bad); background: var(--bad-bg); }
