@@ -89,3 +89,35 @@ test('A/B: xác suất tốt nhất, tỉ lệ tự dồn và cách giữ khách
   near(b / 4000, 0.75, 0.03);
   assert.equal(back, 0, 'tăng tỉ lệ cho b thì không khách nào của b bị chuyển sang a');
 });
+test('vì sao chưa hiện: cùng kết luận với cổng khách, nêu đúng lý do', async () => {
+  const { explain, nextOnAir } = await import('../dist/why.js');
+  const spot = { ...place, name: 'Chợ' }, far = { ...place, location_id: 'l2', category: 'cafe', name: 'Quán' };
+  const why = (c, o = {}) => explain({ campaign: c, status: 'active', licensed: true, pendingCreatives: [], now, spots: [spot, far], withoutAp: [], rivals: [], counts: zero, showRivals: true, canEdit: true, ...o });
+  const texts = (r) => r.reasons.map((x) => x.text).join(' | ');
+  assert.deepEqual(why(make()), { state: 'on', reasons: [] });
+  const cases = [
+    [make({ creatives: [] }), /Chưa có trang/], [make({ starts_on: '2026-12-23' }), /Chưa tới ngày bắt đầu 23\/12\/2026/], [make({ ends_on: '2026-12-21' }), /Đã qua ngày/],
+    [make({ weekdays: [1] }), /Thứ Ba không nằm/], [make({ day_parts: [{ from: '06:00', to: '09:00' }] }), /ngoài khung giờ/], [make({ targets: [{ type: 'ward', target: 'Khác' }] }), /Không có nơi nào/],
+    [make({ kpi_total: 5 }), /KPI tổng 5/, { total: 5, day: 0, here: 0 }], [make({ kpi_daily: 5 }), /KPI hôm nay 5/, { total: 5, day: 5, here: 0 }],
+    [make({ targets: [{ type: 'location', target: 'l1', kpi_daily: 2 }] }), /KPI hôm nay của địa điểm: Chợ/, { total: 2, day: 2, here: 2 }],
+  ];
+  for (const [c, text, n] of cases) {
+    const counts = () => n ?? zero();
+    const r = why(c, { counts });
+    assert.equal(r.state, 'off'); assert.match(texts(r), text); assert.equal(r.reasons.length, 1, texts(r));
+    for (const p of [spot, far]) assert.equal(pick([c], { place: p, counts }), null, 'cổng khách cũng không chọn');
+  }
+  for (const [o, text] of [[{ status: 'draft' }, /bản nháp/], [{ status: 'paused' }, /tạm dừng/], [{ licensed: false }, /License/]]) { const r = why(make(), o); assert.equal(r.state, 'off'); assert.match(texts(r), text); }
+  assert.match(why(make(), { status: 'paused', canEdit: false }).reasons[0].help, /người quản trị đơn vị/);
+  const big = make({ id: 'to', priority: 9 }), rivals = [{ campaign: big, name: 'Tết' }];
+  assert.match(texts(why(make(), { rivals })), /"Tết" \(ưu tiên 9\) được ưu tiên hơn/);
+  assert.equal(why(make(), { rivals }).state, 'off');
+  assert.ok(!texts(why(make(), { rivals, showRivals: false })).includes('Tết'), 'nhà quảng cáo không thấy tên chiến dịch của người khác');
+  const some = why(make(), { rivals: [{ campaign: { ...big, targets: [{ type: 'category', target: 'market' }] }, name: 'Tết' }] });
+  assert.equal(some.state, 'partly'); assert.match(texts(some), /tại Chợ$/);
+  assert.equal(why(make(), { rivals: [{ campaign: { ...big, freq_cap_daily: 1 }, name: 'Tết' }] }).state, 'partly', 'chiến dịch thắng có giới hạn lượt thì vẫn còn khách');
+  assert.equal(why(make(), { rivals: [{ campaign: { ...big, weekdays: [1] }, name: 'Tết' }] }).state, 'on', 'chiến dịch ưu tiên cao nhưng hôm nay không chạy');
+  assert.equal(why(make(), { rivals: [{ campaign: make({ id: 'khác' }), name: 'B' }] }).reasons[0].level, 'note');
+  assert.deepEqual([nextOnAir(make({ day_parts: [{ from: '20:00', to: '21:00' }, { from: '06:00', to: '07:00' }] }), now), nextOnAir(make({ weekdays: [1] }), now), nextOnAir(make({ weekdays: [1], ends_on: '2026-12-25' }), now)],
+    ['20:00 hôm nay', '00:00 Thứ Hai, 28/12/2026', null]);
+});

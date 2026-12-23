@@ -343,6 +343,28 @@ test('chiến dịch theo địa điểm: đúng nơi áp dụng, đổi ưu ti�
   await stop(a); await stop(b);
 });
 
+test('vì sao chưa hiện: bản nháp, đang hiện, bị chiến dịch khác lấn; đúng quyền xem', async () => {
+  const cr = await creative([{ type: 'text', text: 'Vì sao' }, click]);
+  const why = async (c, api = t.api) => { const r = await api('GET', `${P}/campaigns/${c.id}/why`); return { status: r.status, state: r.body.state, text: (r.body.reasons ?? []).map((x) => x.text).join(' | '), body: r.body }; };
+  const draft = (await t.api('POST', `${P}/campaigns`, { name: 'Nháp thử', starts_on: day(-1), ends_on: day(5), creatives: [{ creative_id: cr.id }], targets: [{ type: 'category', target: 'market' }] })).body;
+  assert.match((await why(draft)).text, /bản nháp/);
+  await t.api('POST', `${P}/campaigns/${draft.id}/start`);
+  const on = await why(draft);
+  assert.equal(on.state, 'on', on.text);
+  assert.equal(on.body.last_shown_at, null);
+  assert.equal((await open()).creative.blocks[0].text, 'Vì sao', 'cổng khách đúng là đang hiện');
+  const big = await campaign(cr.id, { name: 'Ưu tiên cao', priority: 9 });
+  const lost = await why(draft);
+  assert.equal(lost.state, 'off'); assert.match(lost.text, /"Ưu tiên cao" \(ưu tiên 9\)/);
+  assert.equal((await why(draft, owner)).status, 200);
+  assert.equal((await why(draft, brand)).status, 404);
+  assert.equal((await why(draft, other.api)).status, 404);
+  await stop(big);
+  assert.equal((await why(draft)).state, 'on');
+  await stop(draft);
+  assert.match((await why(draft)).text, /tạm dừng/);
+});
+
 test('mục cần chú ý theo quyền; báo cáo lọc theo trang quảng cáo', async () => {
   const list = async (api) => (await api('GET', `${P}/attention`)).body.data.map((x) => x.text);
   const c = (await brand('POST', `${P}/creatives`, { name: 'Chờ', document: { blocks: [click] } })).body;

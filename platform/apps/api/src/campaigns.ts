@@ -11,6 +11,7 @@ import { thenRefreshPortal } from './portal-cache.js';
 import { hasPixel, pixelUrl } from './pixels.js';
 import { landingUrl } from './session-params.js';
 import { emit } from './webhooks.js';
+import { whyNotShown } from './why.js';
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, 'Giờ phải có dạng 18:00');
 const count = z.number().int().min(0).max(1_000_000_000).default(0);
@@ -146,6 +147,20 @@ export class CampaignController {
   start(@Me() me: Actor, @Param('id', uuidParam) id: string) { return this.move(me, id, 'start', ['draft', 'paused', 'completed'], 'active'); }
   @Need('campaign:write') @Post(':id/pause') @HttpCode(200)
   pause(@Me() me: Actor, @Param('id', uuidParam) id: string) { return this.move(me, id, 'pause', ['active'], 'paused'); }
+
+  /** Vì sao khách chưa thấy chiến dịch này, theo đúng quy tắc của cổng khách. */
+  @Need('campaign:read') @Get(':id/why')
+  why(@Me() me: Actor, @Param('id', uuidParam) id: string) {
+    return inTenant(me, async (tx, tenantId) => {
+      const c = await tx.one(`${SELECT} WHERE c.id = $1 AND c.deleted_at IS NULL AND ($2::uuid IS NULL OR c.brand_user_id = $2)`, [id, me.role === 'brand' ? me.userId : null]);
+      if (!c) throw notFound('chiến dịch');
+      if (me.role === 'location_owner') {
+        const places = await tx.rows<any>('SELECT id AS location_id, network_id, category, ward FROM locations WHERE owner_user_id = $1 AND deleted_at IS NULL', [me.userId]);
+        if (!places.some((l) => appliesTo(c as any, l))) throw notFound('chiến dịch');
+      }
+      return whyNotShown(tx, me, tenantId, c);
+    });
+  }
 
   /** So sánh các trang trong thử nghiệm A/B, tính theo thiết bị. */
   @Need('campaign:read') @Get(':id/experiment')

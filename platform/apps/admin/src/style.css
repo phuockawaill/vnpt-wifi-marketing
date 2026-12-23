@@ -175,3 +175,5 @@ iframe.mail { width: 100%; height: 420px; border: 1px solid var(--line); border-
 }
 @media (max-width: 480px) { .form > .half { grid-column: 1 / -1; } }
 .bubble { margin: 0; padding: 12px 14px; border-radius: 12px; background: #e8edf3; white-space: pre-line; overflow-wrap: anywhere; }
+.why { margin: 0; padding: 0; list-style: none; display: grid; gap: 14px; } .why li { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: start; } .why .tag { justify-self: start; } .why p { margin: 0; }
+.nowrap { white-space: nowrap; }

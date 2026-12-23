@@ -61,16 +61,28 @@ export function weighted<T>(items: T[], weight: (x: T) => number, random: () => 
   return items.at(-1)!;
 }
 
+export type Blocker = 'creative' | 'place' | 'not_started' | 'ended' | 'weekday' | 'hour' | 'kpi_total' | 'kpi_daily' | 'kpi_here';
+/** Những gì đang ngăn chiến dịch hiện ở một nơi, chưa xét tới từng khách. Cổng khách và nút "Vì sao chưa hiện?" cùng dùng hàm này. */
+export function blockers(c: Campaign, place: Place, now: Clock, n: Counts): Blocker[] {
+  const out: Blocker[] = [];
+  const here = dailyHere(c, place);
+  if (!c.creatives.length) out.push('creative');
+  if (!appliesTo(c, place)) out.push('place');
+  if (now.day < c.starts_on) out.push('not_started');
+  else if (now.day > c.ends_on) out.push('ended');
+  else if (!c.weekdays.includes(now.weekday)) out.push('weekday');
+  else if (!isOnAir(c, now)) out.push('hour');
+  if (c.kpi_total && n.total >= c.kpi_total) out.push('kpi_total');
+  if (c.kpi_daily && n.day >= c.kpi_daily) out.push('kpi_daily');
+  if (here && n.here >= here) out.push('kpi_here');
+  return out;
+}
+
 /** Thuật toán 5.2 của SRS. Trả về null khi không chiến dịch nào phù hợp. */
 export function choose(list: Campaign[], place: Place, guest: GuestProfile, now: Clock,
   counts: (c: Campaign) => Counts, seenToday: (c: Campaign) => number, device = '', random = Math.random) {
-  const fit = list.filter((c) => {
-    if (!c.creatives.length || !appliesTo(c, place) || !isOnAir(c, now)) return false;
-    const n = counts(c);
-    const here = dailyHere(c, place);
-    return (!c.kpi_total || n.total < c.kpi_total) && (!c.kpi_daily || n.day < c.kpi_daily) && (!here || n.here < here)
-      && (!c.freq_cap_daily || seenToday(c) < c.freq_cap_daily) && matches(c.audience, guest);
-  });
+  const fit = list.filter((c) => !blockers(c, place, now, counts(c)).length
+    && (!c.freq_cap_daily || seenToday(c) < c.freq_cap_daily) && matches(c.audience, guest));
   if (!fit.length) return null;
   const top = Math.max(...fit.map((c) => c.priority));
   const campaign = weighted(fit.filter((c) => c.priority === top), (c) => pacing(c, counts(c).day, now), random);

@@ -131,6 +131,7 @@ export function Campaigns({ me }: Props) {
   const [state, setState] = useState(params.get('status') ?? '');
   const [share, setShare] = useState<Row | null>(null);
   const [results, setResults] = useState<Row | null>(null);
+  const [why, setWhy] = useState<Row | null>(null);
   const list = useList('/campaigns', state && `&status=${state}`);
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
@@ -147,7 +148,7 @@ export function Campaigns({ me }: Props) {
       <List list={list} search="Tìm theo tên" empty={write ? 'Chưa có chiến dịch nào. Khách đang thấy trang kết nối mặc định.' : 'Chưa có chiến dịch nào dành cho bạn.'}
         columns={[
           { label: 'Tên', cell: (c) => <><span className="strong">{c.name}</span><small>{c.creatives.map((x: Row) => x.name).join(', ')}</small></> },
-          { label: 'Trạng thái', cell: (c) => <Tag kind={STATES[c.state]![0]}>{STATES[c.state]![1]}</Tag> },
+          { label: 'Trạng thái', cell: (c) => <><Tag kind={STATES[c.state]![0]}>{STATES[c.state]![1]}</Tag><small><button className="link nowrap" onClick={() => setWhy(c)}>Vì sao chưa hiện?</button></small></> },
           { label: 'Lịch', cell: (c) => <>{fmtDate(c.starts_on)} đến {fmtDate(c.ends_on)}<small>{c.day_parts.map((p: Row) => `${p.from}–${p.to}`).join(', ')}</small></> },
           { label: 'Xem', right: true, cell: (c) => num(c.impressions) },
           { label: 'Bấm', right: true, cell: (c) => <>{num(c.clicks)}<small>{pct(c.clicks, c.impressions)}</small></> },
@@ -155,11 +156,33 @@ export function Campaigns({ me }: Props) {
         ]}
         actions={me.role === 'location_owner' ? undefined : (c) => <>{write && (c.status === 'active' ? <button className="link" onClick={() => act(c, 'pause')}>Tạm dừng</button> : <button className="link" onClick={() => act(c, 'start')}>Chạy</button>)}{write && <button className="link" onClick={() => setEdit(c)}>Sửa</button>}
           <More label={c.name} items={[c.split !== 'rotate' && ['Kết quả A/B', () => setResults(c)], ['Chia sẻ báo cáo', () => setShare(c)], write && ['Nhân bản', () => act(c, 'clone')], write && c.status !== 'active' && ['Xóa', () => setRemove(c)]]} /></>} />
+      {why && <Dialog title={`Vì sao chưa hiện? ${why.name}`} onClose={() => setWhy(null)}><Why campaign={why} write={write} onEdit={() => { setEdit(why); setWhy(null); }} onStart={() => { setWhy(null); act(why, 'start'); }} /></Dialog>}
       {share && <Dialog title={`Chia sẻ báo cáo: ${share.name}`} onClose={() => setShare(null)}><Share kind="campaign" id={share.id} /></Dialog>}
       {results && <Dialog title={`Kết quả A/B: ${results.name}`} onClose={() => setResults(null)} wide><Experiment campaign={results} write={write} onDone={() => { setResults(null); list.reload(); }} /></Dialog>}
       {edit && <Dialog title={edit.id ? 'Sửa chiến dịch' : 'Tạo chiến dịch'} onClose={() => setEdit(null)} wide><CampaignForm initial={edit} onDone={done} onClose={() => setEdit(null)} /></Dialog>}
       {remove && <Confirm title="Xóa chiến dịch" text={`Xóa "${remove.name}"? Số liệu đã có vẫn được giữ trong báo cáo.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/campaigns/${remove.id}`).then(done)} />}
     </Page>
+  );
+}
+
+const WHY_TITLE: Record<string, ['error' | 'warn' | 'ok', string]> = { off: ['error', 'Lúc này không khách nào thấy chiến dịch.'], partly: ['warn', 'Chiến dịch đang hiện, nhưng không phải với mọi khách.'], on: ['ok', 'Chiến dịch đang hiện bình thường.'] };
+const WHY_LEVEL: Record<string, ['' | 'warn' | 'bad', string]> = { stop: ['bad', 'Đang chặn'], part: ['warn', 'Một phần'], note: ['', 'Lưu ý'] };
+function Why({ campaign, write, onEdit, onStart }: { campaign: Row; write: boolean; onEdit: () => void; onStart: () => void }) {
+  const { data, error, reload } = useLoad<Row>(`/campaigns/${campaign.id}/why`);
+  if (error) return <div className="form"><Notice kind="error">{error} <button className="link" onClick={reload}>Thử lại</button></Notice></div>;
+  if (!data) return <p className="muted form">Đang kiểm tra…</p>;
+  const fix = (r: Row) => !write || !r.fix ? null
+    : r.fix === 'start' ? <button className="link" onClick={onStart}>Chạy</button>
+      : r.fix === 'creatives' ? <Link to="/creatives">Mở Trang quảng cáo</Link>
+        : r.fix === 'locations' ? <Link to="/locations">Mở Địa điểm</Link>
+          : <button className="link" onClick={onEdit}>{r.fix === 'priority' ? 'Đổi mức ưu tiên' : 'Sửa chiến dịch'}</button>;
+  const [kind, title] = WHY_TITLE[data.state]!;
+  return (
+    <div className="form">
+      <Notice kind={kind}>{title}</Notice>
+      <ul className="why">{data.reasons.map((r: Row) => <li key={r.text}><Tag kind={WHY_LEVEL[r.level]![0]}>{WHY_LEVEL[r.level]![1]}</Tag><div><p className="strong">{r.text}</p><p className="muted">{r.help}</p>{fix(r)}</div></li>)}</ul>
+      <p className="muted">{data.last_shown_at ? `Đã hiện ${num(data.impressions)} lượt, gần nhất lúc ${fmtTime(data.last_shown_at)}.` : 'Chưa có lượt hiện nào.'} Kiểm tra lúc {fmtTime(data.checked_at)}. <button className="link" onClick={reload}>Kiểm tra lại</button></p>
+    </div>
   );
 }
 

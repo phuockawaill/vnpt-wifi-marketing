@@ -33,6 +33,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Voucher: tạo lô, in phiếu kèm mã QR vào WiFi, thu hồi, giới hạn thiết bị và địa điểm.
 - Khách: hồ sơ từ khảo sát và OTP, số điện thoại và email được mã hóa, xuất Excel có lý do, khách tự xem, rút đồng ý và xóa dữ liệu, tự xóa khi quá hạn lưu.
 - Trang chào khách tiếng Việt và tiếng Anh, vẫn cho kết nối khi phần quảng cáo hoặc cơ sở dữ liệu gặp lỗi.
+- Nút "Vì sao chưa hiện?" ở từng chiến dịch: nêu lý do khách chưa thấy (bản nháp, lịch, KPI, trang chưa duyệt, địa điểm chưa có AP, chiến dịch ưu tiên cao hơn, đối tượng, license) theo đúng quy tắc của cổng khách, kèm chỗ sửa.
 - Báo cáo kết nối và quảng cáo (xem, bấm, CTR), theo giờ, địa điểm, chiến dịch, cách kết nối; xuất Excel.
 - Kết nối AP Ruijie quản lý bằng Ruijie Cloud theo chuẩn WiFiDog (viết theo RG-AP720-L): thời gian phiên, dung lượng, ngắt khách khi hết hạn. Tốc độ đặt trên Ruijie Cloud. Chưa thử trên thiết bị thật.
 - Liên kết công khai có hạn: xem trước trang quảng cáo (7 ngày), số liệu tổng hợp của chiến dịch (30 ngày), thu hồi được.
