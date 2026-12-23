@@ -8,6 +8,8 @@ import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { ownerOf } from './locations.js';
 import { normalizePhone } from './otp.js';
+import { segmentSql } from './segments.js';
+import { emit } from './webhooks.js';
 import { xlsx, XLSX_TYPE } from './xlsx.js';
 
 export const GENDERS: Record<string, string> = { male: 'Nam', female: 'Nữ', other: 'Khác' };
@@ -76,6 +78,7 @@ export async function saveGuest(tx: Tx, v: Visit, consent: Consent, phone: strin
   await tx.count('UPDATE guests SET last_seen_at = now() WHERE id = $1', [id]);
   await tx.count('INSERT INTO consents (id, tenant_id, guest_id, policy_version, purposes, channel, location_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
     [uuid7(), v.tenantId, id, consent.policy_version, consent.purposes, v.channel, v.locationId]);
+  await emit(tx, v.tenantId, 'guest.consented', { guest_id: id, source: v.channel, location_id: v.locationId, purposes: consent.purposes, policy_version: consent.policy_version });
   return id;
 }
 
@@ -147,9 +150,9 @@ export async function fullGuest(tx: Tx, id: string) {
 }
 
 const query = listQuery.extend({
-  source: z.enum(['survey', 'otp', 'voucher']).optional(), gender: z.enum(['male', 'female', 'other']).optional(), location_id: z.uuid().optional(),
+  source: z.enum(['survey', 'otp', 'voucher']).optional(), gender: z.enum(['male', 'female', 'other']).optional(), location_id: z.uuid().optional(), segment_id: z.uuid().optional(),
 });
-const exportBody = z.object({ reason: z.string().trim().min(5, 'Hãy ghi rõ lý do xuất').max(500) });
+const exportBody = z.object({ reason: z.string().trim().min(5, 'Hãy ghi rõ lý do xuất').max(500), segment_id: z.uuid().nullish() });
 const EXPORT_MAX = 50_000;
 
 @Controller('api/v1/guests')
@@ -158,6 +161,8 @@ export class GuestController {
   list(@Me() me: Actor, @Query(valid(query)) q: z.infer<typeof query>) {
     return inTenant(me, async (tx, tenantId) => {
       const phone = normalizePhone(q.q);
+      const p: unknown[] = [q.cursor ?? null, like(q.q), phone && hashPii(tenantId, phone), q.source ?? null, q.gender ?? null, q.location_id ?? null, ownerOf(me), q.limit + 1];
+      const segment = await segmentSql(tx, q.segment_id, p);
       return page(await tx.rows(
         `SELECT g.id, g.display_name, g.phone_mask, g.email_mask, g.gender, g.birth_year, g.source, g.first_seen_at, g.last_seen_at, l.name AS last_location,
                 (SELECT coalesce(sum(d.visits), 0)::int FROM guest_devices x JOIN devices d ON d.tenant_id = x.tenant_id AND d.device_hash = x.device_hash WHERE x.guest_id = g.id) AS visits,
@@ -168,8 +173,9 @@ export class GuestController {
             AND (($6::uuid IS NULL AND $7::uuid IS NULL) OR EXISTS (
               SELECT 1 FROM guest_devices x JOIN events e ON e.tenant_id = x.tenant_id AND e.device_hash = x.device_hash JOIN locations el ON el.id = e.location_id
                WHERE x.guest_id = g.id AND ($6::uuid IS NULL OR el.id = $6) AND ($7::uuid IS NULL OR el.owner_user_id = $7)))
+            AND ${segment}
           ORDER BY g.id DESC LIMIT $8`,
-        [q.cursor ?? null, like(q.q), phone && hashPii(tenantId, phone), q.source ?? null, q.gender ?? null, q.location_id ?? null, ownerOf(me), q.limit + 1]), q.limit);
+        p), q.limit);
     });
   }
 
@@ -202,9 +208,11 @@ export class GuestController {
   async export(@Me() me: Actor, @Body(valid(exportBody)) b: z.infer<typeof exportBody>, @Res() res: Response) {
     const rows = await inTenant(me, async (tx) => {
       // Chỉ xuất khách còn đồng ý nhận thông tin quảng cáo.
+      const p: unknown[] = [EXPORT_MAX];
+      const segment = await segmentSql(tx, b.segment_id, p);
       const list = await tx.rows(
-        `SELECT g.* FROM guests g WHERE EXISTS (SELECT 1 FROM consents c WHERE c.guest_id = g.id AND c.withdrawn_at IS NULL AND 'marketing' = ANY(c.purposes)) ORDER BY g.id DESC LIMIT $1`, [EXPORT_MAX]);
-      await audit(tx, me, 'export', 'guest', null, null, { reason: b.reason, count: list.length });
+        `SELECT g.* FROM guests g WHERE ${segment} AND EXISTS (SELECT 1 FROM consents c WHERE c.guest_id = g.id AND c.withdrawn_at IS NULL AND 'marketing' = ANY(c.purposes)) ORDER BY g.id DESC LIMIT $1`, p);
+      await audit(tx, me, 'export', 'guest', null, null, { reason: b.reason, segment_id: b.segment_id ?? undefined, count: list.length });
       return list;
     });
     res.type(XLSX_TYPE).setHeader('Content-Disposition', 'attachment; filename="khach.xlsx"');

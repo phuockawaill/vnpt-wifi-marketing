@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, download, Row } from './api';
-import { alertError, LicenseBanner, useLoad, User } from './pages';
-import { fmtDate, messageOf, Notice, num, Page } from './ui';
+import { alertError, LicenseBanner, REPORT_EVERY, useLoad, User } from './pages';
+import { Dialog, fmtDate, Form, messageOf, Notice, num, Page } from './ui';
 
 const DAY = 86_400_000;
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -22,11 +22,36 @@ function Change({ now, before }: { now: number; before: number }) {
   return <small>{d === 0 ? 'Bằng kỳ trước' : `${d > 0 ? 'Tăng' : 'Giảm'} ${Math.abs(d)}% so với kỳ trước`}</small>;
 }
 
+function ReportMail() {
+  const [period, setPeriod] = useState('week');
+  const { data, error } = useLoad<Row>(`/me/report-email?period=${period}`);
+  const [done, setDone] = useState('');
+  const [failed, setFailed] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (error) return <div className="form"><Notice kind="error">{error}</Notice></div>;
+  if (!data) return <p className="form muted">Đang tải…</p>;
+  const sendTest = () => {
+    setBusy(true); setDone(''); setFailed('');
+    api('POST', '/me/report-email/test', { period }).then(() => setDone(`Đã gửi thư thử tới ${data.email}.`), (e) => setFailed(messageOf(e))).finally(() => setBusy(false));
+  };
+  return <>
+    {!data.mail_ready && <div className="form"><Notice kind="warn">Máy chủ chưa cấu hình gửi email nên chưa có thư nào được gửi. Lựa chọn của bạn vẫn được lưu.</Notice></div>}
+    {data.can_subscribe ? <Form initial={{ report_every: data.report_every || 'off' }} fields={[{ name: 'report_every', label: `Gửi tới ${data.email}`, type: 'select', required: true, options: REPORT_EVERY, help: 'Kèm file Excel. Gửi sau 7 giờ sáng.' }]}
+      submit={(v) => api('PUT', '/me/report-email', { report_every: v.report_every === 'off' ? '' : v.report_every }).then(() => setDone('Đã lưu.'))} />
+      : <div className="form"><p>Báo cáo định kỳ gửi cho tài khoản của đơn vị. Hãy đặt cho từng người ở mục Người dùng.</p></div>}
+    <div className="form">{done && <Notice kind="ok">{done}</Notice>}{failed && <Notice kind="error">{failed}</Notice>}
+      <div className="row"><label className="inline">Xem trước <select value={period} onChange={(e) => setPeriod(e.target.value)}><option value="week">Báo cáo tuần</option><option value="month">Báo cáo tháng</option></select></label>
+        {data.mail_ready && <button type="button" className="quiet" disabled={busy} onClick={sendTest}>{busy ? 'Đang gửi…' : 'Gửi thử cho tôi'}</button>}</div>
+      <iframe className="mail" title={data.subject} sandbox="" srcDoc={data.html} /></div>
+  </>;
+}
+
 export function Dashboard({ me }: { me: User }) {
   const [range, setRange] = useState<[string, string]>(PRESETS[2]![1]());
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Record<string, string>>({});
+  const [mail, setMail] = useState(false);
   const { data: todo } = useLoad<{ data: Row[] }>('/attention');
   const query = `from=${range[0]}&to=${range[1]}${Object.entries(filter).map(([k, v]) => v && `&${k}=${v}`).join('')}`;
   const pick = (key: string, value: string) => setFilter((f) => ({ ...f, [key]: value }));
@@ -41,7 +66,8 @@ export function Dashboard({ me }: { me: User }) {
   const c = data?.current;
   const p = data?.previous;
   return (
-    <Page title="Tổng quan" actions={<button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button>}>
+    <Page title="Tổng quan" actions={<><button className="quiet" onClick={() => setMail(true)}>Nhận qua email</button><button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button></>}>
+      {mail && <Dialog title="Nhận báo cáo qua email" onClose={() => setMail(false)} wide><ReportMail /></Dialog>}
       {has('license:read') && <LicenseBanner />}
       {!!todo?.data.length && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{todo.data.map((x) => <Link key={x.text} to={x.to}>{x.text}</Link>)}</section>}
       <div className="filters">

@@ -179,7 +179,7 @@ export class AuthController {
   @Need('self') @Get('me')
   async me(@Me() me: Actor) {
     const r = await asSystem((tx) => tx.one(
-      `SELECT u.id, u.email, u.username, u.full_name, u.role, u.tenant_id, u.totp_on, cardinality(u.recovery_hashes) AS recovery_left, t.name AS tenant_name
+      `SELECT u.id, u.email, u.username, u.full_name, u.role, u.tenant_id, u.totp_on, u.report_every, cardinality(u.recovery_hashes) AS recovery_left, t.name AS tenant_name
          FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1`, [me.userId]));
     return { ...r, permissions: permissionsOf(me.role as Role) };
   }

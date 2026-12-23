@@ -87,6 +87,7 @@ export function Users({ me, tenant }: Props & { tenant: string }) {
     { name: 'phone', label: 'Điện thoại', half: true },
     { name: 'role', label: 'Vai trò', type: 'select', required: true, options: roles.map((r) => ({ value: r, label: ROLES[r]! })) },
     creating ? pass : { name: 'status', label: 'Trạng thái', type: 'select', required: true, options: [{ value: 'active', label: 'Hoạt động' }, { value: 'locked', label: 'Khóa: đăng xuất ngay và không đăng nhập được' }] },
+    ...(creating || platform ? [] : [{ name: 'report_every', label: 'Gửi báo cáo qua email', type: 'select' as const, required: true, options: REPORT_EVERY, help: 'Người này nhận phần số liệu mà họ xem được khi đăng nhập.' }]),
   ];
   return (
     <Page title={platform ? 'Tài khoản Super Admin' : 'Người dùng'} intro={platform ? 'Người vận hành nền tảng, thấy mọi đơn vị.' : 'Chủ địa điểm chỉ xem được địa điểm được gán cho mình.'}
@@ -101,13 +102,16 @@ export function Users({ me, tenant }: Props & { tenant: string }) {
         ]}
         actions={(u) => <>{u.id !== me.id && <button className="link" onClick={() => setPassword(u)}>Đặt mật khẩu</button>}{u.id !== me.id && u.totp_on && <button className="link" onClick={() => setOff(u)}>Tắt hai lớp</button>}<button className="link" onClick={() => setEdit(u)}>Sửa</button></>} />
       {edit && <Dialog title={edit.id ? 'Sửa người dùng' : 'Thêm người dùng'} onClose={() => setEdit(null)}>
-        <Form fields={fields(!edit.id)} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/users${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
+        <Form fields={fields(!edit.id)} initial={{ ...edit, report_every: edit.report_every || 'off' }} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/users${edit.id ? `/${edit.id}` : ''}`, { ...v, report_every: v.report_every === 'off' ? '' : v.report_every }).then(done)} /></Dialog>}
       {password && <Dialog title={`Đặt mật khẩu cho ${password.full_name}`} onClose={() => setPassword(null)}>
         <Form fields={[{ ...pass, help: 'Người dùng sẽ bị đăng xuất khỏi mọi thiết bị.' }]} initial={{}} onCancel={() => setPassword(null)} submit={(v) => api('POST', `/users/${password.id}/password`, v).then(done)} /></Dialog>}
       {off && <Confirm title="Tắt đăng nhập hai lớp" action="Tắt hai lớp" text={`Chỉ tắt khi ${off.full_name} mất điện thoại và bạn chắc chắn đúng là người đó. Lần đăng nhập sau chỉ cần mật khẩu, mọi thiết bị đang dùng bị đăng xuất.`} run={() => api('POST', `/users/${off.id}/two-factor/disable`).then(() => { setOff(null); list.reload(); })} onClose={() => setOff(null)} />}
     </Page>
   );
 }
+
+/** Giá trị rỗng của ô chọn bắt buộc là "chưa chọn", nên "không gửi" có mã riêng khi hiện và đổi lại khi lưu. */
+export const REPORT_EVERY = [{ value: 'off', label: 'Không gửi' }, { value: 'week', label: 'Hàng tuần, sáng thứ Hai' }, { value: 'month', label: 'Hàng tháng, sáng ngày 1' }, { value: 'both', label: 'Cả tuần và tháng' }];
 
 // ---- Wifi Network
 const sessionFields = (prefix: string, overrides: boolean): Field[] => [
@@ -305,7 +309,7 @@ const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', dele
   share: 'Tạo liên kết chia sẻ', unshare: 'Thu hồi liên kết', submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
   revoke: 'Thu hồi', export: 'Xuất dữ liệu', view_personal: 'Xem thông tin cá nhân', withdraw: 'Khách rút đồng ý', self_delete: 'Khách tự xóa dữ liệu' };
 const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', access_point: 'AP',
-  creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };
+  segment: 'Nhóm khách', api_key: 'Khóa API', webhook: 'Webhook', creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };
 export function Audit() {
   const [resource, setResource] = useState('');
   const list = useList('/audit-logs', resource && `&resource=${resource}`);

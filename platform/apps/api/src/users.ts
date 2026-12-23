@@ -4,6 +4,7 @@ import { revokeAll } from './auth.js';
 import { uuid7 } from './crypto.js';
 import { asSystem, Tx } from './db.js';
 import { Actor, audit, like, listQuery, ListQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
+import { reportEvery, setReportEvery } from './report-mail.js';
 import { hashPassword, passwordSchema } from './passwords.js';
 
 const profile = {
@@ -18,10 +19,10 @@ const createBody = z.object({
   username: z.string().trim().regex(/^[a-zA-Z0-9._-]{3,50}$/, 'Từ 3 đến 50 ký tự: chữ không dấu, số, dấu chấm, gạch'),
   password: passwordSchema,
 });
-const updateBody = z.object({ ...profile, status: z.enum(['active', 'locked']) });
+const updateBody = z.object({ ...profile, report_every: reportEvery.optional(), status: z.enum(['active', 'locked']) });
 const passwordBody = z.object({ password: passwordSchema });
 
-const COLUMNS = `u.id, u.tenant_id, u.email, u.username, u.full_name, u.phone, u.role, u.status, u.totp_on, u.last_login_at, u.created_at,
+const COLUMNS = `u.id, u.tenant_id, u.email, u.username, u.full_name, u.phone, u.role, u.status, u.totp_on, u.report_every, u.last_login_at, u.created_at,
   coalesce(u.locked_until > now(), false) AS paused`;
 
 /** Tenant của tài khoản được tạo: null (nền tảng) chỉ khi Super Admin không chọn tenant. */
@@ -79,6 +80,7 @@ export class UserController {
         `UPDATE users AS u SET email=$2, full_name=$3, phone=$4, role=$5, status=$6, updated_at=now(), updated_by=$7,
            locked_until = CASE WHEN $6 = 'active' THEN NULL ELSE locked_until END, failed_logins = 0
           WHERE u.id=$1 RETURNING ${COLUMNS}`, [id, b.email, b.full_name, b.phone, b.role, b.status, me.userId]);
+      if (b.report_every !== undefined && before.tenant_id) u!.report_every = await setReportEvery(tx, id, b.report_every);
       if (b.status === 'locked') await revokeAll(tx, id);
       if (b.role !== 'location_owner') await tx.count('UPDATE locations SET owner_user_id = NULL WHERE owner_user_id = $1', [id]);
       await audit(tx, { ...me, tenantId: before.tenant_id }, before.status !== b.status ? (b.status === 'locked' ? 'lock' : 'unlock') : 'update', 'user', id, before, u);

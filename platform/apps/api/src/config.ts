@@ -11,6 +11,8 @@ const schema = z.object({
   PORT: z.coerce.number().default(8080),
   // Số lớp proxy đứng trước ứng dụng (để đọc đúng IP khách). 0 = không có proxy.
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  // Chỉ để thử trên máy của người lập trình: cho webhook gọi http và địa chỉ mạng nội bộ.
+  WEBHOOK_ALLOW_PRIVATE: bool,
   SMTP_URL: z.string().default(''),
   MAIL_FROM: z.string().default('WiFi Marketing <no-reply@localhost>'),
   INITIAL_ADMIN_EMAIL: z.string().default(''),

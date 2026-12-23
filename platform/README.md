@@ -35,6 +35,9 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Báo cáo kết nối và quảng cáo (xem, bấm, CTR), theo giờ, địa điểm, chiến dịch, cách kết nối; xuất Excel.
 - Kết nối AP Ruijie quản lý bằng Ruijie Cloud theo chuẩn WiFiDog (viết theo RG-AP720-L): thời gian phiên, dung lượng, ngắt khách khi hết hạn. Tốc độ đặt trên Ruijie Cloud. Chưa thử trên thiết bị thật.
 - Liên kết công khai có hạn: xem trước trang quảng cáo (7 ngày), số liệu tổng hợp của chiến dịch (30 ngày), thu hồi được.
+- Nhóm khách đã lưu: một bộ điều kiện dùng để lọc, xuất danh sách và nhắm chiến dịch.
+- Báo cáo tuần, tháng gửi qua email cho từng người theo đúng phạm vi họ được xem, kèm file Excel (cần `SMTP_URL`).
+- Kết nối phần mềm khác: khóa API có giới hạn quyền, webhook ký HMAC-SHA256 (khách chia sẻ thông tin, voucher được dùng, chiến dịch đạt KPI) có gửi lại khi lỗi. Hướng dẫn nằm trong trang Kết nối phần mềm.
 - Mục Cần chú ý ở trang tổng quan; xem và đổi ưu tiên chiến dịch theo địa điểm.
 
 ## Đang giả lập
@@ -44,8 +47,8 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 
 ## Chưa có
 
-- Đăng nhập Google, Facebook, Zalo; gửi tin chăm sóc khách; A/B; trang quảng cáo HTML tải lên; báo cáo gửi email định kỳ.
-- Khóa API, phân khúc khách đã lưu, bản đồ địa điểm.
+- Đăng nhập Google, Facebook, Zalo; gửi tin chăm sóc khách (SRS không yêu cầu); A/B; trang quảng cáo HTML tải lên; pixel theo dõi của bên thứ ba.
+- Bản đồ địa điểm.
 - RADIUS, ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
 - Redis, ClickHouse, tài liệu OpenAPI, giao diện quản trị tiếng Anh.
 
@@ -64,7 +67,7 @@ Xem `.env.example`. Khi chạy thật:
 - `PUBLIC_URL` phải là địa chỉ HTTPS mà điện thoại khách mở được.
 - `TRUST_PROXY` là số lớp proxy đứng trước, ví dụ 1 khi có Nginx. Sai số này thì giới hạn truy cập tính nhầm IP.
 - Sao lưu `MASTER_KEY`. Mất khóa này thì không giải mã được mật khẩu thiết bị đã lưu.
-- Chưa có `SMTP_URL` thì thư quên mật khẩu chỉ được ghi vào nhật ký máy chủ.
+- Chưa có `SMTP_URL` thì không gửi được thư nào: thư quên mật khẩu chỉ được ghi vào nhật ký máy chủ, báo cáo định kỳ không gửi. Dạng: `smtps://tai-khoan:mat-khau@smtp.nha-cung-cap.vn:465`. Gói miễn phí của Render chặn cổng 25, 465, 587, nên ở đó cần nhà cung cấp có cổng 2525 hoặc nâng gói.
 - Chỉ chạy một bản sao của ứng dụng, vì bộ đếm giới hạn truy cập nằm trong bộ nhớ.
 
 SRS (NFR-PDP-06) yêu cầu dữ liệu khách đặt tại Việt Nam, nên máy chủ nước ngoài chỉ dùng để xem thử với dữ liệu giả.

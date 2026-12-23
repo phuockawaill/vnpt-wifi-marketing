@@ -2,6 +2,8 @@ import { completeCampaigns } from './campaigns.js';
 import { asSystem } from './db.js';
 import { eraseInactive } from './guests.js';
 import { sendMail } from './mail.js';
+import { sendReports } from './report-mail.js';
+import { deliverWebhooks } from './webhooks.js';
 import { GRACE_DAYS } from './tenants.js';
 
 const NOTICE_DAYS = [30, 7, 1];
@@ -39,12 +41,14 @@ const cleanUp = () => asSystem(async (tx) => {
   await tx.count(`DELETE FROM user_sessions WHERE expires_at < now() - interval '1 day' OR revoked_at < now() - interval '30 days'`);
   await tx.count(`DELETE FROM password_resets WHERE expires_at < now() - interval '1 day'`);
   await tx.count(`DELETE FROM otp_requests WHERE created_at < now() - interval '2 days'`);
+  await tx.count(`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`);
 });
 
 export function startJobs() {
-  const run = () => Promise.all([remindLicenses(), cleanUp(), eraseInactive()]).catch((e) => console.error('Việc định kỳ lỗi:', e.message));
+  const run = () => Promise.all([remindLicenses(), cleanUp(), eraseInactive(), sendReports()]).catch((e) => console.error('Việc định kỳ lỗi:', e.message));
   void run();
   const timer = setInterval(run, 3600_000);
   const minute = setInterval(() => completeCampaigns().catch((e) => console.error('Chưa cập nhật được chiến dịch đạt KPI:', e.message)), 60_000);
-  return () => { clearInterval(timer); clearInterval(minute); };
+  const hooks = setInterval(() => deliverWebhooks().catch((e) => console.error('Chưa gửi được webhook:', e.message)), 5000);
+  return () => { clearInterval(hooks); clearInterval(timer); clearInterval(minute); };
 }

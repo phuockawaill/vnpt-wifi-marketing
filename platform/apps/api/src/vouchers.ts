@@ -6,6 +6,7 @@ import { uuid7 } from './crypto.js';
 import { asTenant, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { ownerOf } from './locations.js';
+import { emit } from './webhooks.js';
 
 // Bỏ các ký tự dễ nhầm: 0/O, 1/I/L.
 const ALPHABETS = { number: '23456789', letter: 'ABCDEFGHJKMNPQRSTUVWXYZ', mixed: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789' };
@@ -101,6 +102,7 @@ async function use(tx: Tx, tenantId: string, raw: string, device: string, locati
     const { n } = (await tx.one('SELECT count(*) AS n FROM voucher_devices WHERE voucher_id = $1', [v.id]))!;
     if (v.devices_per_code && n >= v.devices_per_code) throw new Problem(409, 'VOUCHER_DEVICE_LIMIT', 'Voucher đã dùng đủ số thiết bị');
     await tx.count('INSERT INTO voucher_devices (tenant_id, voucher_id, device_hash) VALUES ($1,$2,$3)', [tenantId, v.id, device]);
+    await emit(tx, tenantId, 'voucher.used', { voucher_id: v.id, code: v.code, batch_id: v.batch_id, location_id: locationId, device_number: n + 1 });
   }
   const { left } = (await tx.one(
     `UPDATE vouchers SET first_used_at = coalesce(first_used_at, now()), expires_at = coalesce(expires_at, now() + make_interval(mins => $2)) WHERE id = $1

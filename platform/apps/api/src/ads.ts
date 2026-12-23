@@ -1,4 +1,4 @@
-import { GuestProfile, Group, matches } from './audience.js';
+import { GuestProfile, Group, matches, withSegments } from './audience.js';
 import type { CreativeDocument } from './creative-doc.js';
 import { asSystem } from './db.js';
 import { events } from './events.js';
@@ -161,6 +161,8 @@ export async function activeCampaigns(tenantId: string, timezone: string): Promi
               (SELECT coalesce(jsonb_agg(jsonb_build_object('type', type, 'target', target, 'kpi_daily', kpi_daily)), '[]') FROM campaign_targets t WHERE t.campaign_id = c.id) AS targets
          FROM campaigns c WHERE c.tenant_id = $1 AND c.status = 'active' AND c.deleted_at IS NULL
           AND c.ends_on >= (now() AT TIME ZONE $2)::date`, [tenantId, timezone]));
+    const segments = new Map((await asSystem((tx) => tx.rows('SELECT id, rules FROM segments WHERE tenant_id = $1', [tenantId]))).map((s) => [s.id, s.rules as Group]));
+    for (const c of list) c.audience &&= withSegments(c.audience, segments);
     await counters.refresh(tenantId, clockAt(timezone).day, timezone);
     return { list };
   });

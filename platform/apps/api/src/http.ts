@@ -6,7 +6,7 @@ import { Reflector } from '@nestjs/core';
 import type { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
-import { jwtKey, uuid7 } from './crypto.js';
+import { jwtKey, sha256, uuid7 } from './crypto.js';
 import { asSystem, asTenant, Row, Tx } from './db.js';
 
 /** Lỗi trả về theo RFC 9457 (problem+json). `code` là mã lỗi nghiệp vụ ở mục 8.4 của SRS. */
@@ -45,7 +45,7 @@ export class ProblemFilter implements ExceptionFilter {
 }
 const DUPLICATES: Record<string, string> = {
   users_email: 'Email đã được dùng', users_username: 'Tên đăng nhập đã được dùng',
-  tenants_code: 'Mã tenant đã được dùng', locations_name: 'Tên địa điểm đã được dùng',
+  segments_name: 'Đã có nhóm khách trùng tên', tenants_code: 'Mã tenant đã được dùng', locations_name: 'Tên địa điểm đã được dùng',
   ap_macs_pkey: 'Địa chỉ MAC đã thuộc AP khác',
 };
 
@@ -68,9 +68,9 @@ export type Role = 'super_admin' | 'tenant_admin' | 'location_owner' | 'brand';
 const MARKETING = ['creative:read', 'creative:write', 'creative:approve', 'campaign:read', 'campaign:write', 'voucher:read', 'voucher:write',
   'guest:read', 'guest:write', 'guest:export', 'settings:read', 'settings:write'] as const;
 const PERMISSIONS: Record<Role, readonly string[]> = {
-  super_admin: ['tenant:read', 'tenant:write', 'license:read', 'license:write', 'user:read', 'user:write',
+  super_admin: ['integration:write', 'tenant:read', 'tenant:write', 'license:read', 'license:write', 'user:read', 'user:write',
     'network:read', 'network:write', 'location:read', 'location:write', 'report:read', 'audit:read', ...MARKETING],
-  tenant_admin: ['license:read', 'user:read', 'user:write', 'network:read', 'network:write',
+  tenant_admin: ['integration:write', 'license:read', 'user:read', 'user:write', 'network:read', 'network:write',
     'location:read', 'location:write', 'report:read', 'audit:read', ...MARKETING],
   location_owner: ['location:read', 'report:read', 'creative:read', 'creative:write', 'campaign:read', 'voucher:read', 'voucher:write', 'guest:read'],
   brand: ['report:read', 'creative:read', 'creative:write', 'campaign:read'],
@@ -94,6 +94,10 @@ export interface Actor {
   userAgent: string;
 }
 export const Me = createParamDecorator((_: unknown, ctx: ExecutionContext): Actor => ctx.switchToHttp().getRequest().actor);
+/** Quyền cấp được cho khóa API. Khóa không bao giờ xem được thông tin cá nhân đầy đủ hay đổi cấu hình. */
+export const KEY_SCOPES = ['report:read', 'campaign:read', 'location:read', 'guest:read', 'voucher:read', 'voucher:write'] as const;
+const NOT_SIGNED_IN = () => new Problem(401, 'UNAUTHENTICATED', 'Bạn cần đăng nhập');
+const FORBIDDEN = () => new Problem(403, 'FORBIDDEN', 'Bạn không có quyền thực hiện việc này');
 export const permissionsOf = (role: Role) => PERMISSIONS[role];
 
 export const clientOf = (req: Request) => ({
@@ -102,11 +106,40 @@ export const clientOf = (req: Request) => ({
 
 @Injectable()
 export class AuthGuard implements CanActivate {
+  private readonly perKey = new RateLimit(600, 60_000);
+  private readonly wrongKeys = new RateLimit(30, 15 * 60_000);
+
+  /** Phần mềm khác gọi bằng X-API-Key: chỉ trong tenant của khóa và đúng các quyền đã cấp. */
+  private async useKey(req: Request & { actor: Actor }, key: string, need: string | undefined, res: Response) {
+    const client = clientOf(req);
+    const k = await asSystem(async (tx) => {
+      const k = await tx.one(
+        `SELECT k.id, k.name, k.tenant_id, k.scopes, k.last_used_at IS NULL OR k.last_used_at < now() - interval '1 minute' AS stale
+           FROM api_keys k JOIN tenants t ON t.id = k.tenant_id
+          WHERE k.key_hash = $1 AND k.revoked_at IS NULL AND t.status = 'active' AND t.deleted_at IS NULL`, [sha256(key)]);
+      if (k?.stale) await tx.count('UPDATE api_keys SET last_used_at = now() WHERE id = $1', [k.id]);
+      return k;
+    });
+    if (!k) {
+      this.wrongKeys.take(client.ip, res);
+      throw new Problem(401, 'UNAUTHENTICATED', 'Khóa API không đúng hoặc đã bị thu hồi');
+    }
+    this.perKey.take(k.id, res);
+    const writes = req.method !== 'GET' && req.method !== 'HEAD';
+    if (!need || !k.scopes.includes(need) || (writes && !need.endsWith(':write'))) throw FORBIDDEN();
+    req.actor = { userId: k.id, sessionId: '', name: `Khóa API: ${k.name}`, role: 'tenant_admin', tenantId: k.tenant_id, ...client };
+    return true;
+  }
+
   constructor(private readonly reflector: Reflector) {}
   async canActivate(ctx: ExecutionContext) {
     const at = [ctx.getHandler(), ctx.getClass()];
     if (this.reflector.getAllAndOverride(PUBLIC, at)) return true;
     const req = ctx.switchToHttp().getRequest<Request & { actor: Actor }>();
+
+    const need = this.reflector.getAllAndOverride<string>(PERMISSION, at);
+    const key = req.headers['x-api-key'];
+    if (key) return this.useKey(req, String(key), need, ctx.switchToHttp().getResponse());
 
     const [scheme, token] = String(req.headers.authorization ?? '').split(' ');
     let claims: { sid?: string } = {};
@@ -119,7 +152,7 @@ export class AuthGuard implements CanActivate {
          JOIN users u ON u.id = s.user_id LEFT JOIN tenants t ON t.id = u.tenant_id
         WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.status = 'active'
           AND (u.tenant_id IS NULL OR (t.status = 'active' AND t.deleted_at IS NULL))`, [claims.sid]));
-    if (!u) throw new Problem(401, 'UNAUTHENTICATED', 'Bạn cần đăng nhập');
+    if (!u) throw NOT_SIGNED_IN();
 
     let tenantId: string | null = u.tenant_id;
     if (u.role === 'super_admin' && req.headers['x-tenant-id']) {
@@ -129,11 +162,8 @@ export class AuthGuard implements CanActivate {
     }
     req.actor = { userId: u.id, sessionId: claims.sid!, name: u.full_name, role: u.role, tenantId, ...clientOf(req) };
 
-    const need = this.reflector.getAllAndOverride<string>(PERMISSION, at);
     if (need === 'self') return true;
-    if (!need || !PERMISSIONS[u.role as Role].includes(need)) {
-      throw new Problem(403, 'FORBIDDEN', 'Bạn không có quyền thực hiện việc này');
-    }
+    if (!need || !PERMISSIONS[u.role as Role].includes(need)) throw FORBIDDEN();
     return true;
   }
 }

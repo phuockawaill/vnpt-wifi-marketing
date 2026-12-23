@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, download, Row } from './api';
 import { alertError, can, Share, useLoad, User } from './pages';
 import { Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, Notice, num, Page, Tag, useList } from './ui';
@@ -15,7 +15,7 @@ const STATES: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = {
 const DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const TARGETS: Record<string, string> = { location: 'Địa điểm', network: 'Wifi Network', category: 'Loại địa điểm', ward: 'Xã, phường' };
 
-type Kind = 'text' | 'number' | 'flag' | 'campaign' | 'location';
+type Kind = 'text' | 'number' | 'flag' | 'campaign' | 'location' | 'segment';
 const CRITERIA: Record<string, { name: string; kind: Kind; options?: string[] | Record<string, string> }> = {
   os: { name: 'Hệ điều hành', kind: 'text', options: ['Android', 'iOS', 'Windows', 'macOS', 'Linux', 'Khác'] },
   device_type: { name: 'Loại thiết bị', kind: 'text', options: { phone: 'Điện thoại', tablet: 'Máy tính bảng', desktop: 'Máy tính' } },
@@ -23,13 +23,15 @@ const CRITERIA: Record<string, { name: string; kind: Kind; options?: string[] | 
   returning: { name: 'Khách quay lại', kind: 'flag' }, visits_total: { name: 'Tổng số lượt ghé', kind: 'number' }, visits_30d: { name: 'Lượt ghé 30 ngày qua', kind: 'number' },
   gender: { name: 'Giới tính', kind: 'text', options: { male: 'Nam', female: 'Nữ', other: 'Khác' } }, age: { name: 'Tuổi', kind: 'number' }, has_phone: { name: 'Đã có số điện thoại', kind: 'flag' },
   hour: { name: 'Giờ trong ngày', kind: 'number' }, weekday: { name: 'Thứ (1 là thứ Hai)', kind: 'number' }, used_voucher: { name: 'Đã dùng voucher', kind: 'flag' },
-  seen: { name: 'Đã xem chiến dịch', kind: 'campaign' }, clicked: { name: 'Đã bấm chiến dịch', kind: 'campaign' }, locations: { name: 'Đã ghé địa điểm', kind: 'location' },
+  seen: { name: 'Đã xem chiến dịch', kind: 'campaign' }, clicked: { name: 'Đã bấm chiến dịch', kind: 'campaign' }, locations: { name: 'Đã ghé địa điểm', kind: 'location' }, segment: { name: 'Thuộc nhóm khách đã lưu', kind: 'segment' },
 };
 const CMP: Record<string, string> = { '=': 'là', '!=': 'không là', '>': 'lớn hơn', '<': 'nhỏ hơn', between: 'trong khoảng' };
-interface Choices { campaigns: Row[]; locations: Row[] }
+interface Choices { campaigns: Row[]; locations: Row[]; segments?: Row[] }
+/** Nhóm khách không dùng được giờ, thứ và nhóm khác; nơi chưa có nhóm nào thì ẩn tiêu chí nhóm. */
+const usableHere = (field: string, c: Choices) => (c.segments ? field !== 'segment' || c.segments.length > 0 : !['hour', 'weekday', 'segment'].includes(field));
 const optionsOf = (field: string, c: Choices): [string, string][] => {
   const k = CRITERIA[field]!;
-  if (k.kind === 'campaign' || k.kind === 'location') return (k.kind === 'campaign' ? c.campaigns : c.locations).map((x) => [x.id, x.name]);
+  if (k.kind === 'campaign' || k.kind === 'location' || k.kind === 'segment') return (k.kind === 'campaign' ? c.campaigns : k.kind === 'location' ? c.locations : c.segments ?? []).map((x) => [x.id, x.name]);
   return Array.isArray(k.options) ? k.options.map((x) => [x, x]) : Object.entries(k.options ?? {});
 };
 const fresh = (field: string, c: Choices): Row => { const k = CRITERIA[field]!.kind; return { field, cmp: '=', value: k === 'number' ? 1 : k === 'flag' ? true : optionsOf(field, c)[0]?.[0] ?? '' }; };
@@ -41,7 +43,7 @@ function Rules({ value, set, remove, choices, depth = 1 }: { value: Row; set: (v
     <div className="row"><select aria-label="Cách ghép điều kiện" value={value.op} onChange={(e) => set({ ...value, op: e.target.value })}><option value="and">Khớp tất cả điều kiện</option><option value="or">Khớp ít nhất một điều kiện</option></select>{remove && <button type="button" className="link" onClick={remove}>Xóa nhóm</button>}</div>
     {value.rules.map((r: Row, i: number) => r.op ? <Rules key={i} value={r} set={(x) => put(i, x)} remove={() => drop(i)} choices={choices} depth={depth + 1} />
       : <div key={i} className="rule">
-        <select aria-label="Tiêu chí" value={r.field} onChange={(e) => put(i, fresh(e.target.value, choices))}>{Object.entries(CRITERIA).map(([k, c]) => <option key={k} value={k}>{c.name}</option>)}</select>
+        <select aria-label="Tiêu chí" value={r.field} onChange={(e) => put(i, fresh(e.target.value, choices))}>{Object.entries(CRITERIA).filter(([k]) => k === r.field || usableHere(k, choices)).map(([k, c]) => <option key={k} value={k}>{c.name}</option>)}</select>
         {CRITERIA[r.field]!.kind === 'flag' ? <select aria-label="Giá trị" value={String(r.value)} onChange={(e) => put(i, { ...r, value: e.target.value === 'true' })}><option value="true">có</option><option value="false">không</option></select> : <>
           <select aria-label="So sánh" value={r.cmp} onChange={(e) => put(i, { ...r, cmp: e.target.value, to: e.target.value === 'between' ? r.to ?? r.value : undefined })}>{Object.entries(CMP).filter(([k]) => CRITERIA[r.field]!.kind === 'number' || k === '=' || k === '!=').map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
           {CRITERIA[r.field]!.kind === 'number' ? <><input aria-label="Giá trị" type="number" value={r.value} onChange={(e) => put(i, { ...r, value: Number(e.target.value) })} />{r.cmp === 'between' && <input aria-label="Đến" type="number" value={r.to} onChange={(e) => put(i, { ...r, to: Number(e.target.value) })} />}</>
@@ -54,9 +56,9 @@ function Rules({ value, set, remove, choices, depth = 1 }: { value: Row; set: (v
 
 function useCampaignChoices() {
   const a = useLoad<{ data: Row[] }>('/creatives?usable=1&limit=200'), b = useLoad<{ data: Row[] }>('/locations?limit=200'), c = useLoad<{ data: Row[] }>('/networks?limit=200'),
-    d = useLoad<{ data: Row[] }>('/location-categories'), e = useLoad<{ data: Row[] }>('/campaigns?limit=200');
-  const error = a.error || b.error || c.error || d.error || e.error;
-  return { error, ready: a.data && b.data && c.data && d.data && e.data ? { creatives: a.data.data, locations: b.data.data, networks: c.data.data, categories: d.data.data, campaigns: e.data.data } : null };
+    d = useLoad<{ data: Row[] }>('/location-categories'), e = useLoad<{ data: Row[] }>('/campaigns?limit=200'), f = useLoad<{ data: Row[] }>('/segments?limit=200');
+  const error = a.error || b.error || c.error || d.error || e.error || f.error;
+  return { error, ready: a.data && b.data && c.data && d.data && e.data && f.data ? { creatives: a.data.data, locations: b.data.data, networks: c.data.data, categories: d.data.data, campaigns: e.data.data, segments: f.data.data } : null };
 }
 function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () => void; onClose: () => void }) {
   const { ready, error } = useCampaignChoices();
@@ -204,13 +206,17 @@ const PURPOSE: Record<string, string> = { wifi: 'cung cấp WiFi', stats: 'thố
 export function Guests({ me }: Props) {
   const [source, setSource] = useState('');
   const [gender, setGender] = useState('');
-  const list = useList('/guests', (source && `&source=${source}`) + (gender && `&gender=${gender}`));
+  const [params] = useSearchParams();
+  const [segment, setSegment] = useState(params.get('segment') ?? '');
+  const { data: segments } = useLoad<{ data: Row[] }>('/segments?limit=200');
+  const list = useList('/guests', (source && `&source=${source}`) + (gender && `&gender=${gender}`) + (segment && `&segment_id=${segment}`));
   const [view, setView] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   return (
-    <Page title="Khách" intro="Khách đã đồng ý chia sẻ thông tin qua khảo sát hoặc mã điện thoại." actions={can(me, 'guest:export') && <button className="quiet" onClick={() => setExporting(true)}>Xuất Excel</button>}>
+    <Page title="Khách" intro="Khách đã đồng ý chia sẻ thông tin qua khảo sát hoặc mã điện thoại." actions={<><Link className="button quiet" to="/segments">Nhóm khách</Link>{can(me, 'guest:export') && <button className="quiet" onClick={() => setExporting(true)}>Xuất Excel</button>}</>}>
       <div className="filters"><label>Nguồn <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">Tất cả</option>{Object.entries(SOURCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <label>Giới tính <select value={gender} onChange={(e) => setGender(e.target.value)}><option value="">Tất cả</option>{Object.entries(GENDER).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label></div>
+        <label>Giới tính <select value={gender} onChange={(e) => setGender(e.target.value)}><option value="">Tất cả</option>{Object.entries(GENDER).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        {!!segments?.data.length && <label>Nhóm <select value={segment} onChange={(e) => setSegment(e.target.value)}><option value="">Tất cả</option>{segments.data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}</div>
       <List list={list} search="Tìm theo tên hoặc số điện thoại đầy đủ" empty="Chưa có khách nào. Khách xuất hiện ở đây khi trang quảng cáo có khảo sát hoặc xác thực bằng số điện thoại."
         columns={[
           { label: 'Khách', cell: (g) => <><span className="strong">{g.display_name || 'Chưa có tên'}</span><small>{[GENDER[g.gender], g.birth_year && `sinh ${g.birth_year}`].filter(Boolean).join(', ')}</small></> },
@@ -219,9 +225,48 @@ export function Guests({ me }: Props) {
           { label: 'Đồng ý', cell: (g) => g.consented ? <Tag kind="ok">Còn hiệu lực</Tag> : <Tag kind="warn">Đã rút</Tag> },
         ]} actions={can(me, 'guest:write') ? (g) => <button className="link" onClick={() => setView(g.id)}>Chi tiết</button> : undefined} />
       {view && <Dialog title="Chi tiết khách" onClose={() => setView(null)} wide><Guest id={view} onRemoved={() => { setView(null); list.reload(); }} /></Dialog>}
-      {exporting && <Dialog title="Xuất dữ liệu khách" onClose={() => setExporting(false)}><Form fields={[{ name: 'reason', label: 'Lý do xuất', type: 'textarea', required: true, help: 'Lý do được ghi vào nhật ký. File chỉ gồm khách đồng ý nhận ưu đãi.' }]} initial={{}} submitLabel="Xuất" onCancel={() => setExporting(false)} submit={(v) => download('/guests/export', 'khach.xlsx', v).then(() => setExporting(false))} /></Dialog>}
+      {exporting && <Dialog title="Xuất dữ liệu khách" onClose={() => setExporting(false)}><Form fields={[{ name: 'reason', label: 'Lý do xuất', type: 'textarea', required: true, help: 'Lý do được ghi vào nhật ký. File chỉ gồm khách đồng ý nhận ưu đãi' + (segment ? `, trong nhóm "${segments?.data.find((s) => s.id === segment)?.name ?? ''}".` : '.') }]} initial={{}} submitLabel="Xuất" onCancel={() => setExporting(false)} submit={(v) => download('/guests/export', 'khach.xlsx', { ...v, segment_id: segment || null }).then(() => setExporting(false))} /></Dialog>}
     </Page>
   );
+}
+export function Segments({ me }: Props) {
+  const list = useList('/segments');
+  const navigate = useNavigate();
+  const [edit, setEdit] = useState<Row | null>(null);
+  const [remove, setRemove] = useState<Row | null>(null);
+  const write = can(me, 'guest:write');
+  const done = () => { setEdit(null); setRemove(null); list.reload(); };
+  return (
+    <Page title="Nhóm khách" intro="Lưu một bộ điều kiện để lọc khách, xuất danh sách và nhắm chiến dịch. Khách tự vào hoặc ra khỏi nhóm khi thông tin của họ thay đổi."
+      actions={<><Link className="button quiet" to="/guests">Về danh sách khách</Link>{write && <button onClick={() => setEdit({})}>Tạo nhóm</button>}</>}>
+      <List list={list} search="Tìm theo tên" empty="Chưa có nhóm nào." columns={[
+        { label: 'Tên', cell: (s) => <span className="strong">{s.name}</span> }, { label: 'Chiến dịch đang dùng', right: true, cell: (s) => num(s.campaigns) }, { label: 'Sửa gần nhất', cell: (s) => fmtTime(s.updated_at) },
+      ]} actions={(s) => <><button className="link" onClick={() => navigate(`/guests?segment=${s.id}`)}>Xem khách</button>{write && <><button className="link" onClick={() => setEdit(s)}>Sửa</button><button className="link" onClick={() => setRemove(s)}>Xóa</button></>}</>} />
+      {edit && <Dialog title={edit.id ? 'Sửa nhóm khách' : 'Tạo nhóm khách'} onClose={() => setEdit(null)} wide><SegmentForm initial={edit} onDone={done} onClose={() => setEdit(null)} /></Dialog>}
+      {remove && <Confirm title="Xóa nhóm khách" text={`Xóa nhóm "${remove.name}"? Hồ sơ khách không bị ảnh hưởng.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/segments/${remove.id}`).then(done)} />}
+    </Page>
+  );
+}
+function SegmentForm({ initial, onDone, onClose }: { initial: Row; onDone: () => void; onClose: () => void }) {
+  const a = useLoad<{ data: Row[] }>('/campaigns?limit=200'), b = useLoad<{ data: Row[] }>('/locations?limit=200');
+  if (a.error || b.error) return <div className="form"><Notice kind="error">{a.error || b.error}</Notice></div>;
+  if (!a.data || !b.data) return <p className="form muted">Đang tải…</p>;
+  const choices = { campaigns: a.data.data, locations: b.data.data };
+  return <Form initial={{ rules: { op: 'and', rules: [{ field: 'visits_total', cmp: '>', value: 1 }] }, ...initial }} onCancel={onClose} fields={[
+    { name: 'name', label: 'Tên nhóm', required: true },
+    { name: 'rules', label: 'Điều kiện', type: 'custom', render: (v: Row, set) => <><Rules value={v} set={set} choices={choices} /><SegmentSize rules={v} /></> },
+  ]} submit={({ name, rules }) => api(initial.id ? 'PATCH' : 'POST', `/segments${initial.id ? `/${initial.id}` : ''}`, { name, rules }).then(onDone)} />;
+}
+function SegmentSize({ rules }: { rules: Row }) {
+  const [text, setText] = useState('');
+  const key = JSON.stringify(rules);
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => api('POST', '/segments/preview', { rules: JSON.parse(key) }).then(
+      (r) => live && setText(`Hiện có ${num(r.guests)} khách khớp, trong đó ${num(r.marketing)} khách đồng ý nhận ưu đãi.`), (e) => live && setText(messageOf(e))), 400);
+    return () => { live = false; clearTimeout(t); };
+  }, [key]);
+  return <p className="muted" role="status">{text}</p>;
 }
 function Guest({ id, onRemoved }: { id: string; onRemoved: () => void }) {
   const { data: g, error } = useLoad<Row>(`/guests/${id}`);

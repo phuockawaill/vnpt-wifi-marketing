@@ -4,7 +4,8 @@ import { BrowserRouter, Navigate, NavLink, Route, Routes, useNavigate } from 're
 import { api, ApiError, getTenant, login, logout, refresh, Row, setSignedOut, setTenant } from './api';
 import { CreativeEditor, Creatives } from './creatives';
 import { Dashboard } from './dashboard';
-import { Campaigns, Guests, PrintVouchers, Settings, Vouchers } from './marketing';
+import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from './marketing';
+import { Integrations } from './integrations';
 import { AccessPoints, Audit, Locations, Networks, ROLES, Tenants, User, Users } from './pages';
 import { TwoFactor } from './two-factor';
 import { Dialog, Form, messageOf, Notice } from './ui';
@@ -57,11 +58,11 @@ function Shell({ me, onSignOut }: { me: User; onSignOut: () => void }) {
     ['/locations', 'Địa điểm', inTenant && has('location:read')],
     ['/access-points', 'Thiết bị phát (AP)', inTenant && has('location:read')], ['/networks', 'Wifi Network', inTenant && has('network:read')],
     ['/users', inTenant ? 'Người dùng' : 'Tài khoản Super Admin', has('user:read')], ['/audit', 'Nhật ký', inTenant && has('audit:read')],
-    ['/settings', 'Cấu hình', inTenant && has('settings:read')],
+    ['/integrations', 'Kết nối phần mềm', inTenant && has('integration:write')], ['/settings', 'Cấu hình', inTenant && has('settings:read')],
   ];
   const shown = links.filter((l) => l[2]);
   const pages: Record<string, ReactNode> = {
-    '/': <Dashboard me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />, '/guests': <Guests me={me} />, '/settings': <Settings />,
+    '/': <Dashboard me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />, '/guests': <Guests me={me} />, '/settings': <Settings />, '/integrations': <Integrations />,
     '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />, '/networks': <Networks me={me} />,
     '/users': <Users me={me} tenant={tenant} />, '/audit': <Audit />, '/tenants': <Tenants me={me} onChoose={pick} onChanged={loadTenants} />,
   };
@@ -78,7 +79,7 @@ function Shell({ me, onSignOut }: { me: User; onSignOut: () => void }) {
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
         {/* key: đổi đơn vị thì dựng lại trang, không giữ dữ liệu của đơn vị trước trên màn hình. */}
         <Routes key={tenant}>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
-              {inTenant && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}{inTenant && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}<Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
+              {inTenant && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}{inTenant && has('guest:read') && <Route path="/segments" element={<Segments me={me} />} />}{inTenant && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}<Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
       </main>
       {account && <Account me={me} onClose={() => setAccount(false)} onSignOut={onSignOut} />}
     </div>

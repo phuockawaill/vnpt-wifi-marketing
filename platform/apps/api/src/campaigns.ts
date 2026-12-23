@@ -1,13 +1,14 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { appliesTo } from './ads.js';
-import { audienceRules } from './audience.js';
+import { audienceRules, leavesOf } from './audience.js';
 import { uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { CATEGORIES, ownerOf } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
 import { landingUrl } from './session-params.js';
+import { emit } from './webhooks.js';
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, 'Giờ phải có dạng 18:00');
 const count = z.number().int().min(0).max(1_000_000_000).default(0);
@@ -64,6 +65,7 @@ export class CampaignController {
         : z.uuid().safeParse(g.target).success && await tx.one(`SELECT 1 FROM ${g.type === 'location' ? 'locations' : 'networks'} WHERE id = $1 AND deleted_at IS NULL`, [g.target]);
       if (!ok) throw bad('targets', 'Có nơi áp dụng không còn tồn tại');
     }
+    for (const r of leavesOf(b.audience)) if (r.field === 'segment' && !(z.uuid().safeParse(r.value).success && await tx.one('SELECT 1 FROM segments WHERE id = $1 FOR SHARE', [r.value]))) throw bad('audience', 'Nhóm khách đã chọn không còn');
     await tx.count('DELETE FROM campaign_creatives WHERE campaign_id = $1', [id]);
     await tx.count('DELETE FROM campaign_targets WHERE campaign_id = $1', [id]);
     await tx.count(`INSERT INTO campaign_creatives (tenant_id, campaign_id, creative_id, weight) SELECT $1, $2, creative_id, weight FROM jsonb_to_recordset($3::jsonb) AS x(creative_id uuid, weight int)`, [tenantId, id, JSON.stringify(b.creatives)]);
@@ -174,5 +176,8 @@ export const completeCampaigns = () => asSystem(async (tx) => {
   const done = await tx.rows(
     `UPDATE campaigns c SET status = 'completed', updated_at = now() WHERE status = 'active' AND kpi_total > 0 AND deleted_at IS NULL
         AND (SELECT count(*) FROM events e WHERE e.campaign_id = c.id AND e.type = 'click') >= kpi_total RETURNING id, tenant_id, name, kpi_total`);
-  for (const c of done) await audit(tx, { tenantId: c.tenant_id, name: 'Hệ thống', ip: '', userAgent: '' }, 'complete', 'campaign', c.id, null, { name: c.name, kpi_total: c.kpi_total });
+  for (const c of done) {
+    await emit(tx, c.tenant_id, 'campaign.capped', { campaign_id: c.id, name: c.name, kpi_total: c.kpi_total });
+    await audit(tx, { tenantId: c.tenant_id, name: 'Hệ thống', ip: '', userAgent: '' }, 'complete', 'campaign', c.id, null, { name: c.name, kpi_total: c.kpi_total });
+  }
 });

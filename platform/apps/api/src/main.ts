@@ -29,6 +29,10 @@ import { PrivacyController } from './privacy.js';
 import { ReportController } from './reports.js';
 import { SettingsController } from './settings.js';
 import { ShareController, SharedController } from './shares.js';
+import { ReportMailController } from './report-mail.js';
+import { SegmentController } from './segments.js';
+import { ApiKeyController } from './api-keys.js';
+import { WebhookController } from './webhooks.js';
 import { TenantController } from './tenants.js';
 import { UserController } from './users.js';
 import { WifidogController } from './wifidog.js';
@@ -47,7 +51,8 @@ class RootController {
 @Module({
   controllers: [RootController, AuthController, TwoFactorController, TenantController, UserController, NetworkController, LocationController,
     AccessPointController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
-    GuestController, VoucherController, SettingsController, ShareController, SharedController, AttentionController],
+    GuestController, VoucherController, SettingsController, ShareController, SharedController, AttentionController,
+    SegmentController, ReportMailController, ApiKeyController, WebhookController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
 })
 class AppModule {}

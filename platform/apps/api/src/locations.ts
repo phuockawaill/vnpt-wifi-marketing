@@ -27,7 +27,7 @@ type LocationBody = z.infer<typeof body>;
 const query = listQuery.extend({ network_id: z.uuid().optional() });
 
 /** Location Owner chỉ thấy địa điểm của mình. Dùng với tham số là ownerOf(me). */
-export const ownerOf = (me: Actor) => (me.role === 'location_owner' ? me.userId : null);
+export const ownerOf = (me: Pick<Actor, 'role' | 'userId'>) => (me.role === 'location_owner' ? me.userId : null);
 
 const COLUMNS = ['name', 'network_id', 'category', 'province', 'ward', 'address', 'lat', 'lng', 'owner_user_id', 'landing_url', 'session_overrides'] as const;
 const values = (b: LocationBody) => COLUMNS.map((c) => b[c]);

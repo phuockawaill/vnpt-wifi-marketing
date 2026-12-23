@@ -14,7 +14,7 @@ type ReportQuery = z.infer<typeof reportQuery>;
 const auditQuery = listQuery.extend({ resource: z.string().max(50).optional() });
 
 const DAY = 86_400_000;
-const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
+export const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 const lengthOf = (q: ReportQuery) => (Date.parse(q.to) - Date.parse(q.from)) / DAY + 1;
 
 /** Điều kiện chung của mọi báo cáo. Ngày tính theo múi giờ của tenant ($1). */
@@ -24,7 +24,7 @@ const WHERE = `e.ts >= ($2::date)::timestamp AT TIME ZONE $1 AND e.ts < ($3::dat
   AND ($7::uuid IS NULL OR e.campaign_id = $7)
   AND ($8::uuid IS NULL OR e.campaign_id IN (SELECT id FROM campaigns WHERE brand_user_id = $8))
   AND ($9::uuid IS NULL OR e.creative_id = $9)`;
-const params = (me: Actor, tz: string, q: ReportQuery) => [tz, q.from, q.to, q.location_id ?? null, q.network_id ?? null, ownerOf(me),
+const params = (me: Pick<Actor, 'role' | 'userId'>, tz: string, q: ReportQuery) => [tz, q.from, q.to, q.location_id ?? null, q.network_id ?? null, ownerOf(me),
   q.campaign_id ?? null, me.role === 'brand' ? me.userId : null, q.creative_id ?? null];
 
 async function totals(tx: Tx, p: unknown[]): Promise<Row> {
@@ -45,7 +45,7 @@ async function totals(tx: Tx, p: unknown[]): Promise<Row> {
 
 const METHOD_NAMES: Record<string, string> = { click: 'Bấm nút', survey: 'Khảo sát', otp: 'Mã điện thoại', voucher: 'Voucher' };
 
-async function overview(tx: Tx, me: Actor, tenantId: string, q: ReportQuery) {
+export async function overview(tx: Tx, me: Pick<Actor, 'role' | 'userId'>, tenantId: string, q: ReportQuery) {
   const days = lengthOf(q);
   const { timezone } = (await tx.one('SELECT timezone FROM tenants WHERE id = $1', [tenantId]))!;
   const p = params(me, timezone, q);
@@ -91,6 +91,19 @@ async function overview(tx: Tx, me: Actor, tenantId: string, q: ReportQuery) {
   };
 }
 
+export function reportSheet(r: Awaited<ReturnType<typeof overview>>) {
+  const ctr = (views: number, clicks: number) => (views ? `${((clicks / views) * 100).toFixed(1)}%` : '');
+  const day = (t: string) => (r.granularity === 'hour' ? t.replace('T', ' ') : t.slice(0, 10));
+  return xlsx('Báo cáo', [34, 30, 16, 16, 16, 12], [
+    ['Thời gian', 'Lượt mở cổng', 'Lượt kết nối', 'Xem quảng cáo', 'Bấm quảng cáo', 'CTR'],
+    ...r.series.map((s) => [day(s.t), String(s.opens), String(s.connections), String(s.ad_views), String(s.clicks), ctr(s.ad_views, s.clicks)]),
+    ['Tổng', String(r.current.opens), String(r.current.connections), String(r.current.ad_views), String(r.current.clicks), ctr(r.current.ad_views, r.current.clicks)],
+    [], ['Chiến dịch', 'Trang quảng cáo', 'Lượt xem', 'Lượt bấm', 'Thiết bị', 'CTR'],
+    ...r.campaigns.map((c) => [c.name, c.creative_name, String(c.views), String(c.clicks), String(c.devices), ctr(c.views, c.clicks)]),
+    [], ['Địa điểm', 'Lượt kết nối', 'Lượt lỗi'], ...r.locations.map((l) => [l.name, String(l.connections), String(l.errors)]),
+  ]);
+}
+
 @Controller('api/v1')
 export class ReportController {
   private check(q: ReportQuery) {
@@ -109,17 +122,8 @@ export class ReportController {
       await audit(tx, me, 'export', 'report', null, null, q);
       return overview(tx, me, tenantId, q);
     });
-    const ctr = (views: number, clicks: number) => (views ? `${((clicks / views) * 100).toFixed(1)}%` : '');
-    const day = (t: string) => (r.granularity === 'hour' ? t.replace('T', ' ') : t.slice(0, 10));
     res.type(XLSX_TYPE).setHeader('Content-Disposition', 'attachment; filename="bao-cao.xlsx"');
-    res.send(xlsx('Báo cáo', [34, 30, 16, 16, 16, 12], [
-      ['Thời gian', 'Lượt mở cổng', 'Lượt kết nối', 'Xem quảng cáo', 'Bấm quảng cáo', 'CTR'],
-      ...r.series.map((s) => [day(s.t), String(s.opens), String(s.connections), String(s.ad_views), String(s.clicks), ctr(s.ad_views, s.clicks)]),
-      ['Tổng', String(r.current.opens), String(r.current.connections), String(r.current.ad_views), String(r.current.clicks), ctr(r.current.ad_views, r.current.clicks)],
-      [], ['Chiến dịch', 'Trang quảng cáo', 'Lượt xem', 'Lượt bấm', 'Thiết bị', 'CTR'],
-      ...r.campaigns.map((c) => [c.name, c.creative_name, String(c.views), String(c.clicks), String(c.devices), ctr(c.views, c.clicks)]),
-      [], ['Địa điểm', 'Lượt kết nối', 'Lượt lỗi'], ...r.locations.map((l) => [l.name, String(l.connections), String(l.errors)]),
-    ]));
+    res.send(reportSheet(r));
   }
 
   @Need('audit:read') @Get('audit-logs')
