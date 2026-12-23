@@ -239,7 +239,7 @@ export function Guests({ me }: Props) {
   const [view, setView] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   return (
-    <Page title="Khách" intro="Khách đã đồng ý chia sẻ thông tin qua khảo sát hoặc mã điện thoại." actions={<><Link className="button quiet" to="/segments">Nhóm khách</Link>{can(me, 'care:write') && <Link className="button quiet" to="/care">Gửi tin</Link>}{can(me, 'guest:export') && <button className="quiet" onClick={() => setExporting(true)}>Xuất Excel</button>}</>}>
+    <Page title="Khách" intro="Khách đã đồng ý chia sẻ thông tin qua khảo sát, mã điện thoại hoặc đăng nhập mạng xã hội." actions={<><Link className="button quiet" to="/segments">Nhóm khách</Link>{can(me, 'care:write') && <Link className="button quiet" to="/care">Gửi tin</Link>}{can(me, 'guest:export') && <button className="quiet" onClick={() => setExporting(true)}>Xuất Excel</button>}</>}>
       <div className="filters"><label>Nguồn <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">Tất cả</option>{Object.entries(SOURCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label>Giới tính <select value={gender} onChange={(e) => setGender(e.target.value)}><option value="">Tất cả</option>{Object.entries(GENDER).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         {!!segments?.data.length && <label>Nhóm <select value={segment} onChange={(e) => setSegment(e.target.value)}><option value="">Tất cả</option>{segments.data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}</div>
