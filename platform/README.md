@@ -33,6 +33,8 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Khách: hồ sơ từ khảo sát và OTP, số điện thoại và email được mã hóa, xuất Excel có lý do, khách tự xem, rút đồng ý và xóa dữ liệu, tự xóa khi quá hạn lưu.
 - Trang chào khách tiếng Việt và tiếng Anh, vẫn cho kết nối khi phần quảng cáo hoặc cơ sở dữ liệu gặp lỗi.
 - Báo cáo kết nối và quảng cáo (xem, bấm, CTR), theo giờ, địa điểm, chiến dịch, cách kết nối; xuất Excel.
+- Liên kết công khai có hạn: xem trước trang quảng cáo (7 ngày), số liệu tổng hợp của chiến dịch (30 ngày), thu hồi được.
+- Mục Cần chú ý ở trang tổng quan; xem và đổi ưu tiên chiến dịch theo địa điểm.
 
 ## Đang giả lập
 
@@ -42,6 +44,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 ## Chưa có
 
 - Đăng nhập Google, Facebook, Zalo; gửi tin chăm sóc khách; A/B; trang quảng cáo HTML tải lên; báo cáo gửi email định kỳ.
+- Xác thực hai lớp (TOTP), khóa API, phân khúc khách đã lưu, bản đồ địa điểm.
 - RADIUS, ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
 - Redis, ClickHouse, tài liệu OpenAPI, giao diện quản trị tiếng Anh.
 

@@ -5,19 +5,20 @@ import { audienceRules } from './audience.js';
 import { uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
-import { CATEGORIES } from './locations.js';
+import { CATEGORIES, ownerOf } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
 import { landingUrl } from './session-params.js';
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, 'Giờ phải có dạng 18:00');
 const count = z.number().int().min(0).max(1_000_000_000).default(0);
+const priority = z.number().int().min(1).max(10);
 const body = z.object({
   name: z.string().trim().min(1, 'Hãy nhập tên').max(200),
   brand_user_id: z.uuid().nullable().default(null),
   starts_on: z.iso.date('Hãy chọn ngày bắt đầu'), ends_on: z.iso.date('Hãy chọn ngày kết thúc'),
   weekdays: z.array(z.number().int().min(1).max(7)).min(1, 'Hãy chọn ít nhất một ngày trong tuần').max(7).default([1, 2, 3, 4, 5, 6, 7]),
   day_parts: z.array(z.object({ from: time, to: time }).refine((p) => p.from < p.to, 'Giờ kết thúc phải sau giờ bắt đầu')).max(10).default([]),
-  priority: z.number().int().min(1).max(10).default(5),
+  priority: priority.default(5),
   kpi_total: count, kpi_daily: count, freq_cap_daily: count,
   audience: audienceRules.nullable().default(null),
   landing_url: landingUrl,
@@ -25,7 +26,8 @@ const body = z.object({
   targets: z.array(z.object({ type: z.enum(['location', 'network', 'category', 'ward']), target: z.string().trim().min(1).max(100), kpi_daily: count })).max(500).default([]),
 }).refine((c) => c.ends_on >= c.starts_on, { path: ['ends_on'], message: 'Ngày kết thúc phải sau ngày bắt đầu' });
 type CampaignBody = z.infer<typeof body>;
-const query = listQuery.extend({ status: z.enum(['draft', 'scheduled', 'running', 'paused', 'completed', 'expired']).optional() });
+const priorityBody = z.object({ priority });
+const query = listQuery.extend({ location_id: z.uuid().optional(), status: z.enum(['draft', 'scheduled', 'running', 'paused', 'completed', 'expired']).optional() });
 
 const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url'] as const;
 const values = (b: CampaignBody) => COLUMNS.map((c) => (c === 'day_parts' || c === 'audience' ? b[c] && JSON.stringify(b[c]) : b[c]));
@@ -84,11 +86,12 @@ export class CampaignController {
         `SELECT * FROM (${SELECT} WHERE c.deleted_at IS NULL AND c.name ILIKE $1 AND ($2::uuid IS NULL OR c.id < $2) AND ($3::uuid IS NULL OR c.brand_user_id = $3)) x
           WHERE ($4::text IS NULL OR state = $4) ORDER BY id DESC LIMIT $5`,
         [like(q.q), q.cursor ?? null, me.role === 'brand' ? me.userId : null, q.status ?? null, q.limit + 1]);
-      if (me.role !== 'location_owner') return page(rows, q.limit);
-      // Chủ địa điểm chỉ thấy chiến dịch áp dụng cho địa điểm của mình.
-      const mine = await tx.rows<any>('SELECT id AS location_id, network_id, category, ward FROM locations WHERE owner_user_id = $1 AND deleted_at IS NULL', [me.userId]);
       const p = page(rows, q.limit);
-      return { ...p, data: p.data.filter((c) => mine.some((l) => appliesTo(c as any, l))) };
+      if (me.role !== 'location_owner' && !q.location_id) return p;
+      // Chủ địa điểm chỉ thấy chiến dịch áp dụng cho địa điểm của mình; lọc theo địa điểm cũng dùng đúng quy tắc của cổng khách.
+      const places = await tx.rows<any>(
+        'SELECT id AS location_id, network_id, category, ward FROM locations WHERE ($1::uuid IS NULL OR owner_user_id = $1) AND ($2::uuid IS NULL OR id = $2) AND deleted_at IS NULL', [ownerOf(me), q.location_id ?? null]);
+      return { ...p, data: p.data.filter((c) => places.some((l) => appliesTo(c as any, l))) };
     });
   }
 
@@ -129,6 +132,17 @@ export class CampaignController {
   start(@Me() me: Actor, @Param('id', uuidParam) id: string) { return this.move(me, id, 'start', ['draft', 'paused', 'completed'], 'active'); }
   @Need('campaign:write') @Post(':id/pause') @HttpCode(200)
   pause(@Me() me: Actor, @Param('id', uuidParam) id: string) { return this.move(me, id, 'pause', ['active'], 'paused'); }
+
+  /** Đổi riêng mức ưu tiên, dùng ở danh sách chiến dịch của một địa điểm (FR-LOC-06). */
+  @Need('campaign:write') @Patch(':id/priority')
+  priority(@Me() me: Actor, @Param('id', uuidParam) id: string, @Body(valid(priorityBody)) b: z.infer<typeof priorityBody>) {
+    return thenRefreshPortal(inTenant(me, async (tx) => {
+      const before = await this.load(tx, id);
+      const c = await tx.one('UPDATE campaigns SET priority = $2, updated_at = now(), updated_by = $3 WHERE id = $1 RETURNING *', [id, b.priority, me.userId]);
+      await audit(tx, me, 'update', 'campaign', id, before, c);
+      return c;
+    }));
+  }
 
   @Need('campaign:write') @Post(':id/clone')
   clone(@Me() me: Actor, @Param('id', uuidParam) id: string) {

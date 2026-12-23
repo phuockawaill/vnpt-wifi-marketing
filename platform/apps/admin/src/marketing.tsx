@@ -1,8 +1,8 @@
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, download, Row } from './api';
-import { alertError, can, useLoad, User } from './pages';
+import { alertError, can, Share, useLoad, User } from './pages';
 import { Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, Notice, num, Page, Tag, useList } from './ui';
 
 type Props = { me: User };
@@ -97,7 +97,9 @@ function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () =
 }
 
 export function Campaigns({ me }: Props) {
-  const [state, setState] = useState('');
+  const [params] = useSearchParams();
+  const [state, setState] = useState(params.get('status') ?? '');
+  const [share, setShare] = useState<Row | null>(null);
   const list = useList('/campaigns', state && `&status=${state}`);
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
@@ -120,8 +122,9 @@ export function Campaigns({ me }: Props) {
           { label: 'Bấm', right: true, cell: (c) => <>{num(c.clicks)}<small>{pct(c.clicks, c.impressions)}</small></> },
           { label: 'KPI', cell: (c) => c.kpi_total || c.kpi_daily ? <>{kpi(c.clicks_today, c.kpi_daily, 'hôm nay')}{kpi(c.clicks, c.kpi_total, 'tổng')}</> : <span className="muted">Không giới hạn</span> },
         ]}
-        actions={write ? (c) => <>{c.status === 'active' ? <button className="link" onClick={() => act(c, 'pause')}>Tạm dừng</button> : <button className="link" onClick={() => act(c, 'start')}>Chạy</button>}
-          <button className="link" onClick={() => setEdit(c)}>Sửa</button><button className="link" onClick={() => act(c, 'clone')}>Nhân bản</button>{c.status !== 'active' && <button className="link" onClick={() => setRemove(c)}>Xóa</button>}</> : undefined} />
+        actions={me.role === 'location_owner' ? undefined : (c) => <>{write && (c.status === 'active' ? <button className="link" onClick={() => act(c, 'pause')}>Tạm dừng</button> : <button className="link" onClick={() => act(c, 'start')}>Chạy</button>)}<button className="link" onClick={() => setShare(c)}>Chia sẻ</button>
+          {write && <><button className="link" onClick={() => setEdit(c)}>Sửa</button><button className="link" onClick={() => act(c, 'clone')}>Nhân bản</button>{c.status !== 'active' && <button className="link" onClick={() => setRemove(c)}>Xóa</button>}</>}</>} />
+      {share && <Dialog title={`Chia sẻ báo cáo: ${share.name}`} onClose={() => setShare(null)}><Share kind="campaign" id={share.id} /></Dialog>}
       {edit && <Dialog title={edit.id ? 'Sửa chiến dịch' : 'Tạo chiến dịch'} onClose={() => setEdit(null)} wide><CampaignForm initial={edit} onDone={done} onClose={() => setEdit(null)} /></Dialog>}
       {remove && <Confirm title="Xóa chiến dịch" text={`Xóa "${remove.name}"? Số liệu đã có vẫn được giữ trong báo cáo.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/campaigns/${remove.id}`).then(done)} />}
     </Page>
@@ -181,7 +184,14 @@ export function PrintVouchers() {
   if (error || e2) return <Notice kind="error">{error || e2}</Notice>;
   if (!b || !codes) return <p className="muted">Đang tải…</p>;
   const usable = codes.data.filter((v) => v.state === 'unused');
-  return <Page title={`In phiếu: ${b.name}`} intro={`${num(usable.length)} mã chưa dùng. Chọn khổ A4 khi in, hoặc chọn lưu thành PDF.`} actions={<><button className="quiet" onClick={() => navigate('/vouchers')}>Quay lại</button><button onClick={() => window.print()}>In</button></>}>
+  const csv = () => {
+    const rows = [['Mã', 'Trạng thái', 'Số thiết bị đã dùng', 'Hết hạn'], ...codes.data.map((v) => [v.code, VOUCHER[v.state]![1], v.devices, fmtTime(v.expires_at)])];
+    // Dấu BOM để Excel đọc đúng tiếng Việt.
+    const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.join(',')).join('\r\n')], { type: 'text/csv' }));
+    Object.assign(document.createElement('a'), { href: url, download: 'voucher.csv' }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return <Page title={`In phiếu: ${b.name}`} intro={`${num(usable.length)} mã chưa dùng. Chọn khổ A4 khi in, hoặc chọn lưu thành PDF.`} actions={<><button className="quiet" onClick={() => navigate('/vouchers')}>Quay lại</button><button className="quiet" onClick={csv}>Tải CSV</button><button onClick={() => window.print()}>In</button></>}>
     <ul className="tickets">{usable.map((v) => <li key={v.id}><div><p>{b.ssid ? <>WiFi: <strong>{b.ssid}</strong></> : 'WiFi'}</p><p className="code">{v.code}</p><p>Dùng trong {span(b.duration_min)}{b.devices_per_code ? `, ${b.devices_per_code} thiết bị` : ''}</p></div>{qr && <img src={qr} alt="Mã QR để vào WiFi" />}</li>)}</ul>
   </Page>;
 }

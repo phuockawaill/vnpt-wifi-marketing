@@ -300,3 +300,67 @@ test('báo cáo quảng cáo khớp bảng sự kiện; nhà quảng cáo chỉ 
   assert.equal((await t.api('GET', `${P}/reports/export?from=${day()}&to=${day()}`)).body.subarray(0, 2).toString(), 'PK');
   await stop(k);
 });
+
+test('liên kết chia sẻ: chỉ số liệu tổng hợp, đúng bản đã chia sẻ, hết hạn và thu hồi được', async () => {
+  const c = await creative([{ type: 'text', text: 'Bản chia sẻ' }, click], 'Để chia sẻ');
+  const k = await campaign(c.id, { name: 'Chia sẻ số liệu', brand_user_id: brand.id });
+  const o = await open(); await view(o); await auth(o); await wait(1300);
+  const share = async (kind, id, api = t.api) => { const r = await api('POST', `${P}/shares`, { kind, id }); return r.status === 201 ? r.body.url.split('/').pop() : r.status; };
+  const read = (token) => s.call('GET', `/portal/v1/shared/${token}`);
+  const a = await share('campaign', k.id, brand);
+  const r = (await read(a)).body;
+  assert.deepEqual([r.name, r.views, r.clicks, r.devices, r.days.length], ['Chia sẻ số liệu', 1, 1, 1, 1]);
+  assert.deepEqual(Object.keys(r).sort(), ['clicks', 'days', 'devices', 'ends_on', 'expires_at', 'kind', 'kpi_total', 'name', 'starts_on', 'tenant_name', 'views']);
+  assert.equal(await share('campaign', k.id, owner), 403);
+  assert.equal(await share('campaign', k.id, other.api), 404);
+  assert.equal(await share('creative', c.id, brand), 404);
+  const d = await share('creative', c.id);
+  await t.api('PUT', `${P}/creatives/${c.id}`, { name: 'Để chia sẻ', document: { blocks: [{ type: 'text', text: 'Đang sửa dở' }, click] } });
+  assert.equal((await read(d)).body.document.blocks[0].text, 'Bản chia sẻ');
+  assert.ok(!JSON.stringify((await s.db.query('SELECT * FROM share_links')).rows).includes(a), 'chỉ lưu bản băm của mã');
+  assert.equal((await t.api('POST', `${P}/shares/revoke`, { kind: 'campaign', id: k.id })).body.count, 1);
+  assert.equal((await read(a)).status, 404);
+  await s.db.query(`UPDATE share_links SET expires_at = now() - interval '1 second'`);
+  assert.equal((await read(d)).status, 404);
+  assert.equal((await read('bịa')).status, 404);
+  await stop(k);
+});
+
+test('chiến dịch theo địa điểm: đúng nơi áp dụng, đổi ưu tiên có hiệu lực ngay', async () => {
+  const c1 = await creative([{ type: 'text', text: 'Một' }, click]), c2 = await creative([{ type: 'text', text: 'Hai' }, click]);
+  const a = await campaign(c1.id, { name: 'Một', priority: 9, targets: [{ type: 'category', target: 'market' }] });
+  const b = await campaign(c2.id, { name: 'Hai', priority: 3 });
+  const at = async (l, api = t.api) => (await api('GET', `${P}/campaigns?status=running&location_id=${l.id}`)).body.data.map((c) => c.name).sort();
+  assert.deepEqual(await at(loc), ['Hai', 'Một']);
+  assert.deepEqual(await at(loc2), ['Hai']);
+  assert.deepEqual(await at(loc2, owner), [], 'không xem được địa điểm của người khác');
+  assert.equal((await open()).creative.blocks[0].text, 'Một');
+  assert.equal((await t.api('PATCH', `${P}/campaigns/${b.id}/priority`, { priority: 10 })).status, 200);
+  assert.equal((await open()).creative.blocks[0].text, 'Hai');
+  assert.equal((await t.api('PATCH', `${P}/campaigns/${b.id}/priority`, { priority: 11 })).status, 422);
+  assert.equal((await t.api('PATCH', `${P}/campaigns/${b.id}/priority`, {})).status, 422);
+  assert.equal((await brand('PATCH', `${P}/campaigns/${b.id}/priority`, { priority: 1 })).status, 403);
+  await stop(a); await stop(b);
+});
+
+test('mục cần chú ý theo quyền; báo cáo lọc theo trang quảng cáo', async () => {
+  const list = async (api) => (await api('GET', `${P}/attention`)).body.data.map((x) => x.text);
+  const c = (await brand('POST', `${P}/creatives`, { name: 'Chờ', document: { blocks: [click] } })).body;
+  await brand('POST', `${P}/creatives/${c.id}/submit`);
+  assert.ok((await list(t.api)).includes('1 trang quảng cáo chờ duyệt'));
+  assert.ok(!(await list(brand)).some((x) => x.includes('chờ duyệt')));
+  await t.api('POST', `${P}/creatives/${c.id}/reject`, { reason: 'Sửa lại' });
+  assert.ok((await list(brand)).some((x) => x.includes('bị từ chối')));
+  assert.ok(!(await list(t.api)).some((x) => x.includes('chờ duyệt')));
+  await s.db.query(`UPDATE access_points SET last_seen_at = now() - interval '2 days'`);
+  assert.ok((await list(t.api)).some((x) => x.startsWith('2 AP')));
+  assert.ok((await list(owner)).some((x) => x.startsWith('1 AP')));
+  assert.deepEqual(await list(other.api), []);
+  const q = `${P}/reports/overview?from=${day()}&to=${day()}`;
+  const all = (await t.api('GET', q)).body;
+  const row = all.campaigns[0];
+  const id = (await s.db.query('SELECT creative_id FROM campaign_creatives WHERE campaign_id = $1', [row.id])).rows[0].creative_id;
+  const one = (await t.api('GET', `${q}&creative_id=${id}`)).body;
+  assert.ok(one.current.ad_views > 0 && one.current.ad_views < all.current.ad_views);
+  assert.ok(one.campaigns.every((k) => k.creative_name === row.creative_name));
+});

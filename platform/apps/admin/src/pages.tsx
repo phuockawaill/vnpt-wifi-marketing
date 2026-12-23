@@ -10,8 +10,9 @@ export const ROLES: Record<string, string> = { super_admin: 'Super Admin', tenan
 export function useLoad<T>(path: string) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { api<T>('GET', path).then(setData, (e) => setError(messageOf(e))); }, [path]);
-  return { data, error };
+  const [turn, setTurn] = useState(0);
+  useEffect(() => { api<T>('GET', path).then(setData, (e) => setError(messageOf(e))); }, [path, turn]);
+  return { data, error, reload: () => setTurn((n) => n + 1) };
 }
 
 // ---- Tenant và license (Super Admin)
@@ -175,6 +176,7 @@ export function Locations({ me }: Props) {
   const { data: categories } = useLoad<{ data: Row[] }>('/location-categories');
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
+  const [ads, setAds] = useState<Row | null>(null);
   const write = can(me, 'location:write');
   const names = Object.fromEntries((categories?.data ?? []).map((c) => [c.id, c.name]));
   const done = () => { setEdit(null); setRemove(null); list.reload(); };
@@ -200,11 +202,40 @@ export function Locations({ me }: Props) {
           { label: 'Loại', cell: (l) => names[l.category] }, { label: 'Wifi Network', cell: (l) => l.network_name },
           { label: 'Chủ địa điểm', cell: (l) => l.owner_name }, { label: 'AP', right: true, cell: (l) => num(l.ap_count) },
         ]}
-        actions={write ? (l) => <><button className="link" onClick={() => setEdit(l)}>Sửa</button><button className="link" onClick={() => setRemove(l)}>Xóa</button></> : undefined} />
+        actions={(l) => <><button className="link" onClick={() => setAds(l)}>Chiến dịch</button>{write && <><button className="link" onClick={() => setEdit(l)}>Sửa</button><button className="link" onClick={() => setRemove(l)}>Xóa</button></>}</>} />
+      {ads && <Dialog title={`Chiến dịch tại ${ads.name}`} onClose={() => setAds(null)} wide><LocationCampaigns me={me} location={ads} /></Dialog>}
       {edit && <Dialog title={edit.id ? 'Sửa địa điểm' : 'Thêm địa điểm'} onClose={() => setEdit(null)}><Form fields={fields} initial={edit} onCancel={() => setEdit(null)} submit={save} /></Dialog>}
       {remove && <Confirm title="Xóa địa điểm" text={`Xóa "${remove.name}"? Số liệu đã có vẫn được giữ.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/locations/${remove.id}`).then(done)} />}
     </Page>
   );
+}
+
+/** Chiến dịch đang chạy ở một địa điểm, xếp theo thứ tự cổng khách sẽ chọn. */
+function LocationCampaigns({ me, location }: { me: User; location: Row }) {
+  const { data, error, reload } = useLoad<{ data: Row[] }>(`/campaigns?limit=200&status=running&location_id=${location.id}`);
+  const [failed, setFailed] = useState('');
+  if (error) return <Notice kind="error">{error}</Notice>;
+  if (!data) return <p className="form muted">Đang tải…</p>;
+  const rows = [...data.data].sort((a, b) => b.priority - a.priority);
+  const set = (id: string, priority: number) => api('PATCH', `/campaigns/${id}/priority`, { priority }).then(() => { setFailed(''); reload(); }, (e) => setFailed(messageOf(e)));
+  if (!rows.length) return <p className="form muted">Không có chiến dịch nào đang chạy ở đây. Khách thấy trang kết nối mặc định.</p>;
+  return <div className="form"><p className="muted">Chiến dịch có mức ưu tiên cao nhất được chọn trước. Bằng nhau thì chia lượt. Đổi mức ưu tiên có tác dụng ở mọi nơi chiến dịch đó chạy.</p>
+    {failed && <Notice kind="error">{failed}</Notice>}
+    <div className="table"><table><thead><tr><th>Chiến dịch</th><th>Khung giờ</th><th>Ưu tiên</th></tr></thead><tbody>{rows.map((c) => <tr key={c.id}><td className="strong">{c.name}</td><td>{c.day_parts.length ? c.day_parts.map((p: Row) => `${p.from} đến ${p.to}`).join(', ') : 'Cả ngày'}</td>
+      <td>{can(me, 'campaign:write') ? <select aria-label={`Ưu tiên của ${c.name}`} value={c.priority} onChange={(e) => set(c.id, Number(e.target.value))}>{Array.from({ length: 10 }, (_, i) => <option key={i} value={10 - i}>{10 - i}</option>)}</select> : c.priority}</td></tr>)}</tbody></table></div></div>;
+}
+
+/** Tạo liên kết công khai có hạn. Mã trong liên kết chỉ hiện một lần nên phải chép ngay. */
+export function Share({ kind, id }: { kind: 'creative' | 'campaign'; id: string }) {
+  const [link, setLink] = useState<Row | null>(null);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const run = (work: Promise<void>) => { setError(''); setNote(''); work.catch((e) => setError(messageOf(e))); };
+  return <div className="form"><p>{kind === 'creative' ? 'Người có liên kết xem được trang này trong 7 ngày, đúng nội dung đã lưu lúc tạo liên kết, không cần đăng nhập.' : 'Người có liên kết xem được số liệu tổng hợp của chiến dịch này trong 30 ngày, không cần đăng nhập. Không có thông tin khách.'}</p>
+    {error && <Notice kind="error">{error}</Notice>}{note && <Notice kind="ok">{note}</Notice>}
+    {link && <><Copy text={link.url} /><p className="muted">Hãy chép ngay, liên kết không hiện lại lần nữa. Hết hạn {fmtTime(link.expires_at)}.</p></>}
+    <footer><button className="quiet" onClick={() => run(api('POST', '/shares/revoke', { kind, id }).then((r) => { setLink(null); setNote(r.count ? `Đã thu hồi ${r.count} liên kết.` : 'Không có liên kết nào còn hạn.'); }))}>Thu hồi mọi liên kết</button>
+      <button onClick={() => run(api('POST', '/shares', { kind, id }).then(setLink))}>Tạo liên kết</button></footer></div>;
 }
 
 // ---- AP
@@ -268,7 +299,7 @@ function Import({ onClose }: { onClose: () => void }) {
 
 // ---- Nhật ký
 const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
-  submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
+  share: 'Tạo liên kết chia sẻ', unshare: 'Thu hồi liên kết', submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
   revoke: 'Thu hồi', export: 'Xuất dữ liệu', view_personal: 'Xem thông tin cá nhân', withdraw: 'Khách rút đồng ý', self_delete: 'Khách tự xóa dữ liệu' };
 const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', access_point: 'AP',
   creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };

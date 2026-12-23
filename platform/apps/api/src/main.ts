@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { AccessPointController } from './access-points.js';
 import { AssetController } from './assets.js';
+import { AttentionController } from './attention.js';
 import { AuthController } from './auth.js';
 import { ensureFirstAdmin } from './bootstrap-admin.js';
 import { CampaignController } from './campaigns.js';
@@ -26,6 +27,7 @@ import { PortalController } from './portal.js';
 import { PrivacyController } from './privacy.js';
 import { ReportController } from './reports.js';
 import { SettingsController } from './settings.js';
+import { ShareController, SharedController } from './shares.js';
 import { TenantController } from './tenants.js';
 import { UserController } from './users.js';
 import { VoucherController } from './vouchers.js';
@@ -43,7 +45,7 @@ class RootController {
 @Module({
   controllers: [RootController, AuthController, TenantController, UserController, NetworkController, LocationController,
     AccessPointController, ReportController, PortalController, PrivacyController, AssetController, CreativeController, CampaignController,
-    GuestController, VoucherController, SettingsController],
+    GuestController, VoucherController, SettingsController, ShareController, SharedController, AttentionController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
 })
 class AppModule {}

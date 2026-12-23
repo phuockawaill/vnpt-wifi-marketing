@@ -1,0 +1,46 @@
+import { Controller, Get } from '@nestjs/common';
+import { creatorOf } from './assets.js';
+import { Actor, inTenant, Me, Need, permissionsOf } from './http.js';
+import { ownerOf } from './locations.js';
+
+interface Item { kind: 'creative' | 'campaign' | 'ap' | 'license'; text: string; to: string }
+
+/** Những việc cần người dùng để ý, tính ngay lúc mở trang nên luôn đúng hiện trạng và tự hết khi đã xử lý. */
+@Controller('api/v1')
+export class AttentionController {
+  @Need('self') @Get('attention')
+  list(@Me() me: Actor): Promise<{ data: Item[] }> {
+    const can = (p: string) => permissionsOf(me.role).includes(p);
+    return inTenant(me, async (tx, tenantId) => {
+      const out: Item[] = [];
+      const push = (kind: Item['kind'], to: string, n: number, text: string) => { if (n) out.push({ kind, to, text }); };
+      if (can('license:read')) {
+        const l = await tx.one(`SELECT l.expires_on - (now() AT TIME ZONE t.timezone)::date AS days FROM licenses l JOIN tenants t ON t.id = l.tenant_id WHERE l.tenant_id = $1`, [tenantId]);
+        if (l && l.days <= 30) out.push({ kind: 'license', to: '/', text: l.days < 0 ? 'License đã hết hạn' : l.days === 0 ? 'License hết hạn hôm nay' : `License còn ${l.days} ngày` });
+      }
+      if (can('creative:approve')) {
+        const { n } = (await tx.one(`SELECT count(*) AS n FROM creatives WHERE status = 'pending'`))!;
+        push('creative', '/creatives?status=pending', n, `${n} trang quảng cáo chờ duyệt`);
+      } else {
+        const { n } = (await tx.one(`SELECT count(*) AS n FROM creatives WHERE status = 'rejected' AND created_by = $1`, [creatorOf(me)]))!;
+        push('creative', '/creatives?status=rejected', n, `${n} trang quảng cáo của bạn bị từ chối, cần sửa`);
+      }
+      if (can('campaign:write')) {
+        const c = (await tx.one(
+          `SELECT count(*) FILTER (WHERE c.status = 'completed' AND c.updated_at > now() - interval '7 days') AS done,
+                  count(*) FILTER (WHERE c.status = 'active' AND c.ends_on - (now() AT TIME ZONE t.timezone)::date BETWEEN 0 AND 3) AS ending
+             FROM campaigns c JOIN tenants t ON t.id = c.tenant_id WHERE c.deleted_at IS NULL`))!;
+        push('campaign', '/campaigns?status=completed', c.done, `${c.done} chiến dịch đạt chỉ tiêu trong 7 ngày qua`);
+        push('campaign', '/campaigns?status=running', c.ending, `${c.ending} chiến dịch kết thúc trong 3 ngày tới`);
+      }
+      if (can('location:read')) {
+        // AP mới khai báo chưa có khách thì chưa coi là mất tín hiệu.
+        const { n } = (await tx.one(
+          `SELECT count(*) AS n FROM access_points a JOIN locations l ON l.id = a.location_id
+            WHERE a.deleted_at IS NULL AND a.last_seen_at < now() - interval '24 hours' AND ($1::uuid IS NULL OR l.owner_user_id = $1)`, [ownerOf(me)]))!;
+        push('ap', '/access-points', n, `${n} AP không có khách quá 24 giờ, cần kiểm tra`);
+      }
+      return { data: out };
+    });
+  }
+}

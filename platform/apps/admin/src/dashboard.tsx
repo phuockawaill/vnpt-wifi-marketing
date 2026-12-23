@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { api, download, Row } from './api';
 import { alertError, LicenseBanner, useLoad, User } from './pages';
 import { fmtDate, messageOf, Notice, num, Page } from './ui';
@@ -9,6 +10,7 @@ const ago = (n: number) => iso(new Date(Date.now() - n * DAY));
 const PRESETS: [string, () => [string, string]][] = [
   ['Hôm nay', () => [ago(0), ago(0)]], ['Hôm qua', () => [ago(1), ago(1)]], ['7 ngày', () => [ago(6), ago(0)]], ['14 ngày', () => [ago(13), ago(0)]], ['30 ngày', () => [ago(29), ago(0)]],
   ['Tháng này', () => [iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), ago(0)]],
+  ['Tháng trước', () => [iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)), iso(new Date(new Date().getFullYear(), new Date().getMonth(), 0))]], ['3 tháng', () => [iso(new Date(new Date().getFullYear(), new Date().getMonth() - 3, new Date().getDate())), ago(0)]],
 ];
 const rate = (r: Row) => (r.connections + r.errors ? r.connections / (r.connections + r.errors) : null);
 const pct = (x: number | null) => (x === null ? 'Chưa có' : `${(x * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`);
@@ -24,9 +26,11 @@ export function Dashboard({ me }: { me: User }) {
   const [range, setRange] = useState<[string, string]>(PRESETS[2]![1]());
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState('');
-  const [campaign, setCampaign] = useState('');
-  const { data: campaigns } = useLoad<{ data: Row[] }>('/campaigns?limit=200');
-  const query = `from=${range[0]}&to=${range[1]}${campaign && `&campaign_id=${campaign}`}`;
+  const [filter, setFilter] = useState<Record<string, string>>({});
+  const { data: todo } = useLoad<{ data: Row[] }>('/attention');
+  const query = `from=${range[0]}&to=${range[1]}${Object.entries(filter).map(([k, v]) => v && `&${k}=${v}`).join('')}`;
+  const pick = (key: string, value: string) => setFilter((f) => ({ ...f, [key]: value }));
+  const has = (x: string) => me.permissions.includes(x);
   useEffect(() => {
     let live = true;
     const load = () => api('GET', `/reports/overview?${query}`).then((d) => { if (live) { setData(d); setError(''); } }, (e) => live && setError(messageOf(e)));
@@ -38,12 +42,16 @@ export function Dashboard({ me }: { me: User }) {
   const p = data?.previous;
   return (
     <Page title="Tổng quan" actions={<button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button>}>
-      {me.permissions.includes('license:read') && <LicenseBanner />}
+      {has('license:read') && <LicenseBanner />}
+      {!!todo?.data.length && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{todo.data.map((x) => <Link key={x.text} to={x.to}>{x.text}</Link>)}</section>}
       <div className="filters">
         <div className="segments" role="group" aria-label="Khoảng ngày">{PRESETS.map(([label, get]) => { const r = get(); return <button key={label} type="button" aria-pressed={r[0] === range[0] && r[1] === range[1]} onClick={() => setRange(r)}>{label}</button>; })}</div>
         <label>Từ <input type="date" value={range[0]} max={range[1]} onChange={(e) => e.target.value && setRange([e.target.value, range[1]])} /></label>
         <label>đến <input type="date" value={range[1]} min={range[0]} onChange={(e) => e.target.value && setRange([range[0], e.target.value])} /></label>
-        {!!campaigns?.data.length && <label>Chiến dịch <select value={campaign} onChange={(e) => setCampaign(e.target.value)}><option value="">Tất cả</option>{campaigns.data.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
+        {has('location:read') && <Filter label="Địa điểm" source="/locations" name="location_id" pick={pick} />}
+        {has('network:read') && <Filter label="Wifi Network" source="/networks" name="network_id" pick={pick} />}
+        <Filter label="Chiến dịch" source="/campaigns" name="campaign_id" pick={pick} />
+        <Filter label="Trang quảng cáo" source="/creatives" name="creative_id" pick={pick} />
       </div>
       {error && <Notice kind="error">{error}</Notice>}
       {c && p && <>
@@ -75,6 +83,11 @@ export function Dashboard({ me }: { me: User }) {
       </>}
     </Page>
   );
+}
+
+function Filter({ label, source, name, pick }: { label: string; source: string; name: string; pick: (name: string, value: string) => void }) {
+  const { data } = useLoad<{ data: Row[] }>(`${source}?limit=200`);
+  return (data?.data.length ?? 0) > 1 ? <label>{label} <select onChange={(e) => pick(name, e.target.value)}><option value="">Tất cả</option>{data!.data.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label> : null;
 }
 
 /** Mốc trục tròn số: 1, 2, 5 × 10ⁿ. */

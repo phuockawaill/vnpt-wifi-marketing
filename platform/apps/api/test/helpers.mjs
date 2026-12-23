@@ -23,7 +23,10 @@ export async function start({ port, reset = true, env = {} }) {
   child.stderr.on('data', (d) => (log += d));
   for (let i = 0; ; i++) {
     if (await fetch(`${base}/healthz`).then((r) => r.ok, () => false)) break;
-    if (i > 100 || child.exitCode !== null) throw new Error(`Máy chủ không khởi động được:\n${log}`);
+    if (i > 100 || child.exitCode !== null) {
+      await db.end(); // còn kết nối thì tiến trình kiểm thử không tự thoát
+      throw new Error(`Máy chủ không khởi động được:\n${log}`);
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   // Ứng dụng luôn bật RLS; bài kiểm thử cần xem thẳng CSDL nên bật chế độ hệ thống cho kết nối này.

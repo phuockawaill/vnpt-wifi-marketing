@@ -8,7 +8,7 @@ import { ownerOf } from './locations.js';
 import { xlsx, XLSX_TYPE } from './xlsx.js';
 
 const date = z.iso.date('Ngày không hợp lệ');
-const reportQuery = z.object({ from: date, to: date, location_id: z.uuid().optional(), network_id: z.uuid().optional(), campaign_id: z.uuid().optional() })
+const reportQuery = z.object({ from: date, to: date, location_id: z.uuid().optional(), network_id: z.uuid().optional(), campaign_id: z.uuid().optional(), creative_id: z.uuid().optional() })
   .refine((q) => q.to >= q.from, { path: ['to'], message: 'Ngày kết thúc phải sau ngày bắt đầu' });
 type ReportQuery = z.infer<typeof reportQuery>;
 const auditQuery = listQuery.extend({ resource: z.string().max(50).optional() });
@@ -22,9 +22,10 @@ const WHERE = `e.ts >= ($2::date)::timestamp AT TIME ZONE $1 AND e.ts < ($3::dat
   AND ($4::uuid IS NULL OR e.location_id = $4) AND ($5::uuid IS NULL OR e.network_id = $5)
   AND ($6::uuid IS NULL OR e.location_id IN (SELECT id FROM locations WHERE owner_user_id = $6))
   AND ($7::uuid IS NULL OR e.campaign_id = $7)
-  AND ($8::uuid IS NULL OR e.campaign_id IN (SELECT id FROM campaigns WHERE brand_user_id = $8))`;
+  AND ($8::uuid IS NULL OR e.campaign_id IN (SELECT id FROM campaigns WHERE brand_user_id = $8))
+  AND ($9::uuid IS NULL OR e.creative_id = $9)`;
 const params = (me: Actor, tz: string, q: ReportQuery) => [tz, q.from, q.to, q.location_id ?? null, q.network_id ?? null, ownerOf(me),
-  q.campaign_id ?? null, me.role === 'brand' ? me.userId : null];
+  q.campaign_id ?? null, me.role === 'brand' ? me.userId : null, q.creative_id ?? null];
 
 async function totals(tx: Tx, p: unknown[]): Promise<Row> {
   return (await tx.one(

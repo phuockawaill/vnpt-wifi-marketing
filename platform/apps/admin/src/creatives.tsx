@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, Row } from './api';
-import { alertError, can, useLoad, User } from './pages';
+import { alertError, can, Share, useLoad, User } from './pages';
 import { Confirm, Dialog, fmtTime, Form, List, messageOf, Notice, num, Page, Tag, useList } from './ui';
 
 export const CREATIVE_STATUS: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = {
@@ -10,7 +10,8 @@ export const CREATIVE_STATUS: Record<string, ['' | 'ok' | 'warn' | 'bad', string
 const Status = ({ c }: { c: Row }) => { const [kind, text] = CREATIVE_STATUS[c.status]!; return <Tag kind={kind}>{text}</Tag>; };
 
 export function Creatives({ me }: { me: User }) {
-  const [status, setStatus] = useState('');
+  const [params] = useSearchParams();
+  const [status, setStatus] = useState(params.get('status') ?? '');
   const list = useList('/creatives', status && `&status=${status}`);
   const { data: templates } = useLoad<{ data: Row[] }>('/creatives/templates');
   const [creating, setCreating] = useState(false);
@@ -211,7 +212,7 @@ export function CreativeEditor({ me }: { me: User }) {
   const send = async (what: string) => { if (dirty) await save(); await api('POST', `/creatives/${id}/${what}`); };
   const canSend = dirty || c.status === 'draft' || c.status === 'rejected';
   return (
-    <Page title={c.name} actions={<><button className="quiet" onClick={() => (dirty ? setAsking('leave') : navigate('/creatives'))}>Quay lại</button>
+    <Page title={c.name} actions={<><button className="quiet" onClick={() => (dirty ? setAsking('leave') : navigate('/creatives'))}>Quay lại</button><button className="quiet" disabled={dirty} title={dirty ? 'Hãy lưu trước' : undefined} onClick={() => setAsking('share')}>Chia sẻ</button>
       {c.status === 'pending' && approver && !dirty ? <><button className="quiet" disabled={busy} onClick={() => setAsking('reject')}>Từ chối</button><button disabled={busy} onClick={() => run(() => send('approve'), 'Đã duyệt. Chiến dịch dùng trang này sẽ hiện bản mới.')}>Duyệt</button></>
         : <><button className="quiet" disabled={busy || !dirty} onClick={() => run(save, 'Đã lưu nháp.')}>Lưu nháp</button>
           {approver && mine ? <button disabled={busy || !canSend} onClick={() => run(() => send('approve'), 'Đã lưu và duyệt.')}>Lưu và duyệt</button>
@@ -232,6 +233,7 @@ export function CreativeEditor({ me }: { me: User }) {
         </div>
         <Preview doc={doc} />
       </div>
+      {asking === 'share' && <Dialog title="Chia sẻ bản xem trước" onClose={() => setAsking('')}><Share kind="creative" id={id!} /></Dialog>}
       {asking === 'reject' && <Dialog title="Từ chối trang" onClose={() => setAsking('')}><Form fields={[{ name: 'reason', label: 'Lý do', type: 'textarea', required: true, help: 'Người tạo trang sẽ đọc được.' }]} initial={{}} submitLabel="Từ chối" onCancel={() => setAsking('')} submit={(v) => api('POST', `/creatives/${id}/reject`, v).then(load).then(() => { setAsking(''); setNote({ kind: 'ok', text: 'Đã từ chối.' }); })} /></Dialog>}
       {asking === 'leave' && <Confirm title="Bỏ thay đổi chưa lưu?" text="Các thay đổi từ lần lưu gần nhất sẽ mất." action="Bỏ thay đổi" onClose={() => setAsking('')} run={async () => navigate('/creatives')} />}
     </Page>
