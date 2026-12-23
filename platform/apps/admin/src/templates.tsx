@@ -19,7 +19,7 @@ function Mini({ doc }: { doc: Row }) {
     if (b.type === 'connect') return line(k, doc.blocks.some((x: Row) => ['survey', 'otp', 'social', 'voucher'].includes(x.type)) ? 'go plain' : 'go', b.label);
     return b.type === 'link' ? <u key={k} style={{ fontSize: 8 }}>{b.label}</u> : null;
   };
-  return <div className="mini" aria-hidden="true" style={{ background: doc.background, color: doc.text, '--mini': doc.accent } as CSSProperties}>{doc.blocks.map(draw)}</div>;
+  return <div className="thumb" aria-hidden="true" style={{ background: doc.background, color: doc.text, '--mini': doc.accent } as CSSProperties}>{doc.blocks.map(draw)}</div>;
 }
 
 /** Đưa logo lên đầu và đổi màu nút theo thương hiệu của đơn vị. */
