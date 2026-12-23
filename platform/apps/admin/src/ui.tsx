@@ -42,6 +42,8 @@ export interface Field {
   unit?: string;
   half?: boolean;
   section?: string;
+  /** Ít dùng: nằm trong phần "Tùy chọn thêm", đóng sẵn. */
+  extra?: boolean;
 }
 export const read = (o: Row | undefined, path: string): any => path.split('.').reduce<any>((v, k) => v?.[k], o);
 function write(o: Row, path: string, value: unknown): Row {
@@ -71,8 +73,10 @@ function Picker({ id, field, value, label, onPick, invalid }: { id: string; fiel
   );
 }
 
-export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, children }: {
+export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, children, extraOpen = false }: {
   fields: Field[] | ((v: Row) => Field[]); initial: Row; submit: (v: Row) => Promise<unknown>; submitLabel?: string; onCancel?: () => void; children?: ReactNode;
+  /** Mở sẵn phần "Tùy chọn thêm", khi trong đó đã có giá trị. */
+  extraOpen?: boolean;
 }) {
   const [v, setV] = useState(initial);
   const [error, setError] = useState<ApiError | Error | null>(null);
@@ -80,6 +84,8 @@ export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, 
   const base = useId();
   const list = typeof fields === 'function' ? fields(v) : fields;
   const errors = error instanceof ApiError ? error.errors : [];
+  const [open, setOpen] = useState(extraOpen);
+  const extras = list.filter((f) => f.extra);
   const orphan = errors.filter((e) => !list.some((f) => f.name === e.field));
 
   async function onSubmit(e: FormEvent) {
@@ -94,14 +100,13 @@ export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, 
       }
       await submit(out);
     } catch (x) {
+      if (x instanceof ApiError && x.errors.some((e) => extras.some((f) => f.name === e.field))) setOpen(true);
       setError(x as Error);
     } finally {
       setBusy(false);
     }
   }
-  return (
-    <form onSubmit={onSubmit} className="form">
-      {list.map((f) => {
+  const draw = (f: Field) => {
         const id = `${base}-${f.name}`;
         const bad = errors.find((e) => e.field === f.name)?.message;
         const value = read(v, f.name) ?? '';
@@ -123,7 +128,11 @@ export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, 
             {(bad || f.help) && <p id={`${id}-d`} className={bad ? 'bad' : 'help'}>{bad ?? f.help}</p>}
           </div>,
         ];
-      })}
+  };
+  return (
+    <form onSubmit={onSubmit} className="form">
+      {list.filter((f) => !f.extra).map(draw)}
+      {extras.length > 0 && <details className="extra" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}><summary>Tùy chọn thêm</summary><div className="form inner">{extras.map(draw)}</div></details>}
       {children}
       {error && (!errors.length || orphan.length > 0) && <Notice kind="error">{orphan.length ? orphan.map((e) => e.message).join('. ') : error.message}</Notice>}
       <footer>{onCancel && <button type="button" className="quiet" onClick={onCancel}>Hủy</button>}<button disabled={busy}>{busy ? 'Đang lưu…' : submitLabel}</button></footer>
@@ -173,6 +182,21 @@ export function List({ list, columns, empty, search, actions }: {
       {list.cursor && <button type="button" className="quiet" onClick={list.more}>Tải thêm</button>}
     </>
   );
+}
+/** Các thao tác ít dùng của một dòng, gom vào một nút để dòng không bị chật. */
+export function More({ label, items }: { label: string; items: (false | [string, () => void])[] }) {
+  const id = useId();
+  const shown = items.filter((x) => x !== false);
+  const menu = useRef<HTMLDivElement>(null);
+  if (!shown.length) return null;
+  // Menu nằm ở lớp trên cùng nên không bị khung cuộn của bảng cắt mất; vị trí tính theo nút lúc mở.
+  const place = (button: HTMLElement) => {
+    const r = button.getBoundingClientRect();
+    const height = shown.length * 40 + 10;
+    Object.assign(menu.current!.style, { left: `${Math.max(8, r.right - 200)}px`, top: `${r.bottom + height > innerHeight ? Math.max(8, r.top - height) : r.bottom + 4}px` });
+  };
+  return <><button type="button" className="link" popoverTarget={id} aria-label={`Thao tác khác với ${label}`} onClick={(e) => place(e.currentTarget)}>Khác</button>
+    <div ref={menu} id={id} popover="auto" className="menu">{shown.map(([text, run]) => <button key={text} type="button" onClick={() => { menu.current!.hidePopover(); run(); }}>{text}</button>)}</div></>;
 }
 export function Page({ title, intro, actions, children }: { title: string; intro?: string; actions?: ReactNode; children: ReactNode }) {
   useEffect(() => { document.title = `${title} · WiFi Marketing`; }, [title]);

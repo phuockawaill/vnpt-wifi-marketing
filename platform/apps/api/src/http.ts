@@ -68,26 +68,28 @@ export type Role = 'super_admin' | 'tenant_admin' | 'location_owner' | 'brand';
 const MARKETING = ['creative:read', 'creative:write', 'creative:approve', 'campaign:read', 'campaign:write', 'voucher:read', 'voucher:write',
   'guest:read', 'guest:write', 'guest:export', 'settings:read', 'settings:write'] as const;
 const PERMISSIONS: Record<Role, readonly string[]> = {
-  super_admin: ['care:write', 'integration:write', 'tenant:read', 'tenant:write', 'license:read', 'license:write', 'user:read', 'user:write',
-    'network:read', 'network:write', 'location:read', 'location:write', 'report:read', 'audit:read', ...MARKETING],
+  // Chỉ phần quản trị hệ thống. Muốn làm việc của một đơn vị thì phải chọn đơn vị đó, xem AuthGuard.
+  super_admin: ['system:read', 'tenant:read', 'tenant:write', 'license:write', 'user:read', 'user:write', 'audit:read'],
   tenant_admin: ['care:write', 'integration:write', 'license:read', 'user:read', 'user:write', 'network:read', 'network:write',
     'location:read', 'location:write', 'report:read', 'audit:read', ...MARKETING],
   location_owner: ['location:read', 'report:read', 'creative:read', 'creative:write', 'campaign:read', 'voucher:read', 'voucher:write', 'guest:read'],
   brand: ['report:read', 'creative:read', 'creative:write', 'campaign:read'],
 };
-export type Permission = (typeof PERMISSIONS)['super_admin'][number];
 
 const PUBLIC = 'public';
 const PERMISSION = 'permission';
 export const Public = () => SetMetadata(PUBLIC, true);
 /** Quyền cần có. Endpoint không khai báo gì sẽ bị từ chối; 'self' = chỉ cần đăng nhập. */
-export const Need = (p: Permission | 'self') => SetMetadata(PERMISSION, p);
+export const Need = (p: string) => SetMetadata(PERMISSION, p);
 
 export interface Actor {
   userId: string;
   sessionId: string;
   name: string;
+  /** Vai trò đang dùng cho yêu cầu này. Super Admin đã chọn đơn vị thì là tenant_admin của đơn vị đó. */
   role: Role;
+  /** Tài khoản thuộc nền tảng (Super Admin), dù đang làm việc trong đơn vị nào. */
+  platform: boolean;
   /** Tenant đang thao tác. Super Admin chọn bằng header X-Tenant-Id. */
   tenantId: string | null;
   ip: string;
@@ -127,7 +129,7 @@ export class AuthGuard implements CanActivate {
     this.perKey.take(k.id, res);
     const writes = req.method !== 'GET' && req.method !== 'HEAD';
     if (!need || !k.scopes.includes(need) || (writes && !need.endsWith(':write'))) throw FORBIDDEN();
-    req.actor = { userId: k.id, sessionId: '', name: `Khóa API: ${k.name}`, role: 'tenant_admin', tenantId: k.tenant_id, ...client };
+    req.actor = { userId: k.id, sessionId: '', name: `Khóa API: ${k.name}`, role: 'tenant_admin', platform: false, tenantId: k.tenant_id, ...client };
     return true;
   }
 
@@ -154,16 +156,23 @@ export class AuthGuard implements CanActivate {
           AND (u.tenant_id IS NULL OR (t.status = 'active' AND t.deleted_at IS NULL))`, [claims.sid]));
     if (!u) throw NOT_SIGNED_IN();
 
+    // Hai khu tách biệt: chưa chọn đơn vị thì Super Admin chỉ có quyền hệ thống, đã chọn thì chỉ có quyền của quản trị đơn vị.
+    // Vai trò đi theo từng yêu cầu chứ không theo phiên, nên hai thẻ trình duyệt mở hai đơn vị không ghi nhầm vào nhau.
     let tenantId: string | null = u.tenant_id;
-    if (u.role === 'super_admin' && req.headers['x-tenant-id']) {
+    let role: Role = u.role;
+    const platform = role === 'super_admin';
+    if (platform && req.headers['x-tenant-id']) {
       const id = z.uuid().safeParse(req.headers['x-tenant-id']);
-      if (!id.success) throw new Problem(400, 'BAD_TENANT', 'X-Tenant-Id không hợp lệ');
+      if (!id.success || !await asSystem((tx) => tx.one('SELECT 1 FROM tenants WHERE id = $1 AND deleted_at IS NULL', [id.data]))) {
+        throw new Problem(400, 'BAD_TENANT', 'Đơn vị đang chọn không còn tồn tại');
+      }
       tenantId = id.data;
+      role = 'tenant_admin';
     }
-    req.actor = { userId: u.id, sessionId: claims.sid!, name: u.full_name, role: u.role, tenantId, ...clientOf(req) };
+    req.actor = { userId: u.id, sessionId: claims.sid!, name: u.full_name, role, platform, tenantId, ...clientOf(req) };
 
     if (need === 'self') return true;
-    if (!need || !PERMISSIONS[u.role as Role].includes(need)) throw FORBIDDEN();
+    if (!need || !PERMISSIONS[role].includes(need)) throw FORBIDDEN();
     return true;
   }
 }

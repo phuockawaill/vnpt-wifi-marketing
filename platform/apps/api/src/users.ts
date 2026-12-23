@@ -28,7 +28,7 @@ const COLUMNS = `u.id, u.tenant_id, u.email, u.username, u.full_name, u.phone, u
 /** Tenant của tài khoản được tạo: null (nền tảng) chỉ khi Super Admin không chọn tenant. */
 function targetTenant(me: Actor, role: string) {
   if (role === 'super_admin') {
-    if (me.role !== 'super_admin') throw new Problem(403, 'FORBIDDEN', 'Bạn không tạo được tài khoản Super Admin');
+    if (me.role !== 'super_admin') throw new Problem(403, 'FORBIDDEN', me.platform ? 'Hãy chuyển sang khu Quản trị hệ thống để tạo Super Admin' : 'Bạn không tạo được tài khoản Super Admin');
     return null;
   }
   if (!me.tenantId) throw new Problem(400, 'TENANT_REQUIRED', 'Hãy chọn tenant trước');

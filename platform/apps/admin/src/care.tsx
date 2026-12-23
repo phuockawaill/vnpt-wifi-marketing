@@ -26,7 +26,7 @@ export function Care() {
   const done = () => { setEdit(null); setSend(null); setRemove(null); setCancel(null); list.reload(); };
   return (
     <Page title="Gửi tin cho khách" intro="Gửi SMS hoặc Zalo cho khách đồng ý nhận ưu đãi. Tin chỉ đi từ 7 đến 22 giờ, mỗi khách tối đa 3 tin trong 24 giờ."
-      actions={<><Link className="button quiet" to="/guests">Về danh sách khách</Link><button onClick={() => setEdit({ channel: 'sms', body: '' })}>Soạn tin</button></>}>
+      actions={<><button onClick={() => setEdit({ channel: 'sms', body: '' })}>Soạn tin</button></>}>
       <List list={list} search="Tìm theo tên" empty="Chưa có tin nào." columns={[
         { label: 'Tin', cell: (m) => <><span className="strong">{m.name}</span><small>{m.body}</small></> },
         { label: 'Gửi tới', cell: (m) => <>{m.segment_name || 'Mọi khách đồng ý'}<small>qua {CHANNEL[m.channel]}</small></> },

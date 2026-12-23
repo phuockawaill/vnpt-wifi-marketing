@@ -2,7 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, Row } from './api';
 import { alertError, can, Share, useLoad, User } from './pages';
-import { Confirm, Dialog, fmtTime, Form, List, messageOf, Notice, num, Page, Tag, useList } from './ui';
+import { Confirm, Dialog, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
 export const CREATIVE_STATUS: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = {
   draft: ['', 'Nháp'], pending: ['warn', 'Chờ duyệt'], approved: ['ok', 'Đã duyệt'], rejected: ['bad', 'Bị từ chối'], archived: ['', 'Lưu trữ'],
@@ -30,7 +30,8 @@ export function Creatives({ me }: { me: User }) {
           { label: 'Sửa lần cuối', cell: (c) => fmtTime(c.updated_at) },
         ]}
         actions={(c) => <>{can(me, 'creative:approve') && c.status === 'pending' && <button className="link" onClick={() => navigate(`/creatives/${c.id}`)}>Xem và duyệt</button>}
-          <button className="link" onClick={() => act(c, 'clone')}>Nhân bản</button>{c.status !== 'archived' && <button className="link" onClick={() => act(c, 'archive')}>Lưu trữ</button>}</>} />
+          {(c.status !== 'pending' || !can(me, 'creative:approve')) && <button className="link" onClick={() => navigate(`/creatives/${c.id}`)}>Mở</button>}
+          <More label={c.name} items={[['Nhân bản', () => act(c, 'clone')], c.status !== 'archived' && ['Lưu trữ', () => act(c, 'archive')]]} /></>} />
       {creating && <Dialog title="Tạo trang quảng cáo" onClose={() => setCreating(false)}>
         <Form fields={[{ name: 'name', label: 'Tên trang', required: true, help: 'Chỉ dùng trong trang quản trị, khách không thấy.' }, { name: 'template', label: 'Mẫu', type: 'select', required: true, options: templates!.data.map((t) => ({ value: t.id, label: t.name })) }]}
           initial={{ template: templates!.data[0]!.id }} submitLabel="Tạo" onCancel={() => setCreating(false)}

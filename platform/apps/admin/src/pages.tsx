@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api, download, Row } from './api';
-import { Column, Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, Notice, num, Page, Tag, useList } from './ui';
+import { Column, Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
-export interface User { id: string; full_name: string; role: string; permissions: string[]; tenant_id: string | null; tenant_name: string | null; email: string }
+export interface User { id: string; full_name: string; role: string; platform: boolean; permissions: string[]; tenant_id: string | null; tenant_name: string | null; email: string }
 type Props = { me: User };
 export const can = (me: User, p: string) => me.permissions.includes(p);
-export const ROLES: Record<string, string> = { super_admin: 'Super Admin', tenant_admin: 'Quản trị đơn vị', location_owner: 'Chủ địa điểm', brand: 'Nhà quảng cáo' };
+export const ROLES: Record<string, string> = { super_admin: 'Quản trị hệ thống', tenant_admin: 'Quản trị đơn vị', location_owner: 'Chủ địa điểm', brand: 'Nhà quảng cáo' };
 
 export function useLoad<T>(path: string) {
   const [data, setData] = useState<T | null>(null);
@@ -27,23 +27,23 @@ const tenantFields = (creating: boolean): Field[] => [
   { name: 'locale', label: 'Ngôn ngữ', type: 'select', required: true, half: true, options: [{ value: 'vi', label: 'Tiếng Việt' }, { value: 'en', label: 'English' }] },
   ...(creating ? [] : [{ name: 'status', label: 'Trạng thái', type: 'select' as const, required: true, options: [{ value: 'active', label: 'Hoạt động' }, { value: 'suspended', label: 'Tạm ngưng: người dùng của đơn vị không đăng nhập được' }] }]),
 ];
-export function Tenants({ onChoose, onChanged }: Props & { onChoose: (id: string) => void; onChanged: () => void }) {
+export function Tenants({ onChoose, onChanged }: { onChoose: (id: string) => void; onChanged: () => void }) {
   const list = useList('/tenants');
   const [edit, setEdit] = useState<Row | null>(null);
   const [license, setLicense] = useState<Row | null>(null);
   const done = () => { setEdit(null); setLicense(null); list.reload(); onChanged(); };
   const today = new Date().toISOString().slice(0, 10);
   return (
-    <Page title="Đơn vị thuê" intro="Mỗi đơn vị có dữ liệu riêng, tách biệt với đơn vị khác." actions={<button onClick={() => setEdit({ timezone: 'Asia/Ho_Chi_Minh', locale: 'vi' })}>Thêm đơn vị</button>}>
+    <Page title="Đơn vị và license" intro="Mỗi đơn vị có dữ liệu riêng, tách biệt với đơn vị khác." actions={<button onClick={() => setEdit({ timezone: 'Asia/Ho_Chi_Minh', locale: 'vi' })}>Thêm đơn vị</button>}>
       <List list={list} search="Tìm theo tên hoặc mã" empty="Chưa có đơn vị nào. Thêm đơn vị đầu tiên, rồi cấp license để đơn vị đó khai báo được AP."
         columns={[
-          { label: 'Tên', cell: (t) => <><button className="link strong" onClick={() => onChoose(t.id)}>{t.name}</button><small>{t.code}</small></> },
+          { label: 'Tên', cell: (t) => <><span className="strong">{t.name}</span><small>{t.code}</small></> },
           { label: 'Đầu mối', cell: (t) => <>{t.contact_name}<small>{t.contact_phone}</small></> },
           { label: 'AP đã dùng', right: true, cell: (t) => t.max_aps === null ? <Tag kind="bad">Chưa có license</Tag> : `${num(t.used_aps)} / ${num(t.max_aps)}` },
           { label: 'Hết hạn', cell: (t) => fmtDate(t.expires_on) },
           { label: 'Trạng thái', cell: (t) => t.status === 'active' ? <Tag kind="ok">Hoạt động</Tag> : <Tag kind="bad">Tạm ngưng</Tag> },
         ]}
-        actions={(t) => <><button className="link" onClick={() => setLicense(t)}>License</button><button className="link" onClick={() => setEdit(t)}>Sửa</button></>} />
+        actions={(t) => <><button className="link" onClick={() => onChoose(t.id)}>Vào làm việc</button><More label={t.name} items={[['Cấp license', () => setLicense(t)], ['Sửa thông tin', () => setEdit(t)]]} /></>} />
       {edit && <Dialog title={edit.id ? 'Sửa đơn vị' : 'Thêm đơn vị'} onClose={() => setEdit(null)}>
         <Form fields={tenantFields(!edit.id)} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/tenants${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
       {license && <Dialog title={`License của ${license.name}`} onClose={() => setLicense(null)}>
@@ -71,12 +71,12 @@ export function LicenseSummary() {
 }
 
 // ---- Người dùng
-export function Users({ me, tenant }: Props & { tenant: string }) {
+export function Users({ me }: Props) {
   const list = useList('/users');
   const [edit, setEdit] = useState<Row | null>(null);
   const [password, setPassword] = useState<Row | null>(null);
   const [off, setOff] = useState<Row | null>(null);
-  const platform = !tenant;
+  const platform = me.role === 'super_admin';
   const roles = platform ? ['super_admin'] : ['tenant_admin', 'location_owner', 'brand'];
   const done = () => { setEdit(null); setPassword(null); list.reload(); };
   const pass: Field = { name: 'password', label: 'Mật khẩu', type: 'password', required: true, help: 'Ít nhất 10 ký tự, có chữ và số.' };
@@ -90,8 +90,8 @@ export function Users({ me, tenant }: Props & { tenant: string }) {
     ...(creating || platform ? [] : [{ name: 'report_every', label: 'Gửi báo cáo qua email', type: 'select' as const, required: true, options: REPORT_EVERY, help: 'Người này nhận phần số liệu mà họ xem được khi đăng nhập.' }]),
   ];
   return (
-    <Page title={platform ? 'Tài khoản Super Admin' : 'Người dùng'} intro={platform ? 'Người vận hành nền tảng, thấy mọi đơn vị.' : 'Chủ địa điểm chỉ xem được địa điểm được gán cho mình.'}
-      actions={<button onClick={() => setEdit({ role: roles[0] })}>Thêm người dùng</button>}>
+    <Page title={platform ? 'Quản trị viên hệ thống' : 'Người dùng'} intro={platform ? 'Người quản lý mọi đơn vị thuê. Người dùng của từng đơn vị nằm trong khu Vận hành đơn vị.' : 'Chủ địa điểm chỉ xem được địa điểm được gán cho mình.'}
+      actions={<button onClick={() => setEdit({ role: roles[0] })}>{platform ? 'Thêm quản trị viên' : 'Thêm người dùng'}</button>}>
       <List list={list} search="Tìm theo tên, email" empty="Chưa có người dùng nào."
         columns={[
           { label: 'Họ tên', cell: (u) => <><span className="strong">{u.full_name}</span><small>{u.username}</small></> },
@@ -100,7 +100,7 @@ export function Users({ me, tenant }: Props & { tenant: string }) {
           { label: 'Trạng thái', cell: (u) => <>{u.status === 'locked' ? <Tag kind="bad">Đã khóa</Tag> : u.paused ? <Tag kind="warn">Tạm khóa 15 phút</Tag> : <Tag kind="ok">Hoạt động</Tag>}{u.totp_on && <small>Có hai lớp</small>}</> },
           { label: 'Đăng nhập gần nhất', cell: (u) => fmtTime(u.last_login_at) || 'Chưa đăng nhập' },
         ]}
-        actions={(u) => <>{u.id !== me.id && <button className="link" onClick={() => setPassword(u)}>Đặt mật khẩu</button>}{u.id !== me.id && u.totp_on && <button className="link" onClick={() => setOff(u)}>Tắt hai lớp</button>}<button className="link" onClick={() => setEdit(u)}>Sửa</button></>} />
+        actions={(u) => <><button className="link" onClick={() => setEdit(u)}>Sửa</button><More label={u.full_name} items={[u.id !== me.id && ['Đặt mật khẩu', () => setPassword(u)], u.id !== me.id && u.totp_on && ['Tắt hai lớp', () => setOff(u)]]} /></>} />
       {edit && <Dialog title={edit.id ? 'Sửa người dùng' : 'Thêm người dùng'} onClose={() => setEdit(null)}>
         <Form fields={fields(!edit.id)} initial={{ ...edit, report_every: edit.report_every || 'off' }} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/users${edit.id ? `/${edit.id}` : ''}`, { ...v, report_every: v.report_every === 'off' ? '' : v.report_every }).then(done)} /></Dialog>}
       {password && <Dialog title={`Đặt mật khẩu cho ${password.full_name}`} onClose={() => setPassword(null)}>
@@ -305,18 +305,20 @@ function Import({ onClose }: { onClose: () => void }) {
 }
 
 // ---- Nhật ký
-const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_code_failed: 'Nhập sai mã hai lớp', login_recovery: 'Đăng nhập bằng mã dự phòng', two_factor_on: 'Bật đăng nhập hai lớp', two_factor_off: 'Tắt đăng nhập hai lớp', two_factor_reset: 'Tắt hai lớp cho người khác', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
+const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_code_failed: 'Nhập sai mã hai lớp', login_recovery: 'Đăng nhập bằng mã dự phòng', two_factor_on: 'Bật đăng nhập hai lớp', two_factor_off: 'Tắt đăng nhập hai lớp', two_factor_reset: 'Tắt hai lớp cho người khác', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', enter: 'Quản trị hệ thống vào làm việc', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
   pick_winner: 'Kết thúc thử nghiệm A/B', share: 'Tạo liên kết chia sẻ', unshare: 'Thu hồi liên kết', submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
   send: 'Gửi tin', cancel: 'Hủy gửi tin', stop_messages: 'Khách từ chối nhận tin', revoke: 'Thu hồi', export: 'Xuất dữ liệu', view_personal: 'Xem thông tin cá nhân', withdraw: 'Khách rút đồng ý', self_delete: 'Khách tự xóa dữ liệu' };
 const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', access_point: 'AP',
   segment: 'Nhóm khách', care_message: 'Tin chăm sóc khách', api_key: 'Khóa API', webhook: 'Webhook', creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };
-export function Audit() {
+export function Audit({ me }: Props) {
+  const platform = me.role === 'super_admin';
+  const resources = Object.entries(RESOURCES).filter(([k]) => !platform || ['tenant', 'license', 'user'].includes(k));
   const [resource, setResource] = useState('');
   const list = useList('/audit-logs', resource && `&resource=${resource}`);
   const [detail, setDetail] = useState<Row | null>(null);
   return (
-    <Page title="Nhật ký" intro="Mọi thao tác đều được ghi lại và không sửa hay xóa được.">
-      <label className="inline">Đối tượng <select value={resource} onChange={(e) => setResource(e.target.value)}><option value="">Tất cả</option>{Object.entries(RESOURCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+    <Page title={platform ? 'Nhật ký hệ thống' : 'Nhật ký'} intro={platform ? 'Thao tác với đơn vị, license và tài khoản quản trị. Việc bên trong từng đơn vị nằm ở nhật ký của đơn vị đó.' : 'Mọi thao tác đều được ghi lại và không sửa hay xóa được.'}>
+      <label className="inline">Đối tượng <select value={resource} onChange={(e) => setResource(e.target.value)}><option value="">Tất cả</option>{resources.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       <List list={list} empty="Chưa có thao tác nào." columns={[
         { label: 'Thời gian', cell: (a) => fmtTime(a.at) }, { label: 'Người thực hiện', cell: (a) => a.actor_name }, { label: 'Thao tác', cell: (a) => ACTIONS[a.action] ?? a.action },
         { label: 'Đối tượng', cell: (a) => <>{RESOURCES[a.resource]}<small>{a.after?.name ?? a.before?.name ?? a.after?.full_name ?? a.after?.code ?? a.after?.reason ?? ''}</small></> }, { label: 'IP', cell: (a) => a.ip },

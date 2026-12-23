@@ -46,6 +46,20 @@ function ReportMail() {
   </>;
 }
 
+const STEPS: [string, string, string, string][] = [
+  ['network', '/networks', 'Khai báo Wifi Network', 'Hãng thiết bị và cổng khách'], ['location', '/locations', 'Thêm địa điểm', 'Nơi đặt WiFi'], ['ap', '/access-points', 'Thêm thiết bị phát', 'Cần địa chỉ MAC trên nhãn'],
+  ['creative', '/creatives', 'Tạo và duyệt trang quảng cáo', 'Trang khách thấy trước khi vào mạng'], ['campaign', '/campaigns', 'Chạy chiến dịch', 'Chọn trang nào hiện ở đâu'], ['guest', '/networks', 'Kết nối thử bằng điện thoại', 'Bấm Hướng dẫn ở Wifi Network để cấu hình thiết bị'],
+];
+/** Dẫn đơn vị mới đi từng bước. Tự ẩn khi đã có khách đầu tiên và đủ các bước. */
+function Start() {
+  const { data } = useLoad<Record<string, boolean>>('/setup');
+  const next = data && STEPS.find(([key]) => !data[key]);
+  if (!data || !next) return null;
+  return <section className="panel start" aria-labelledby="start"><div className="row"><h2 id="start">Bắt đầu</h2><span className="muted">Xong {STEPS.filter(([key]) => data[key]).length} trên {STEPS.length} bước</span></div>
+    <ol>{STEPS.map(([key, to, label, help]) => <li key={key} className={data[key] ? 'done' : key === next[0] ? 'next' : ''}><span className="dot" aria-hidden="true">{data[key] ? '✓' : ''}</span>
+      <div><Link to={to}>{label}</Link><small>{data[key] ? 'Đã xong' : help}</small></div></li>)}</ol></section>;
+}
+
 export function Dashboard({ me }: { me: User }) {
   const [range, setRange] = useState<[string, string]>(PRESETS[2]![1]());
   const [data, setData] = useState<Row | null>(null);
@@ -69,6 +83,7 @@ export function Dashboard({ me }: { me: User }) {
     <Page title="Tổng quan" actions={<><button className="quiet" onClick={() => setMail(true)}>Nhận qua email</button><button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button></>}>
       {mail && <Dialog title="Nhận báo cáo qua email" onClose={() => setMail(false)} wide><ReportMail /></Dialog>}
       {has('license:read') && <LicenseBanner />}
+      {has('network:write') && <Start />}
       {!!todo?.data.length && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{todo.data.map((x) => <Link key={x.text} to={x.to}>{x.text}</Link>)}</section>}
       <div className="filters">
         <div className="segments" role="group" aria-label="Khoảng ngày">{PRESETS.map(([label, get]) => { const r = get(); return <button key={label} type="button" aria-pressed={r[0] === range[0] && r[1] === range[1]} onClick={() => setRange(r)}>{label}</button>; })}</div>

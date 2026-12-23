@@ -8,6 +8,18 @@ interface Item { kind: 'creative' | 'campaign' | 'ap' | 'license'; text: string;
 /** Những việc cần người dùng để ý, tính ngay lúc mở trang nên luôn đúng hiện trạng và tự hết khi đã xử lý. */
 @Controller('api/v1')
 export class AttentionController {
+  /** Các bước để một đơn vị mới chạy được quảng cáo đầu tiên. */
+  @Need('network:write') @Get('setup')
+  setup(@Me() me: Actor) {
+    return inTenant(me, (tx) => tx.one(
+      `SELECT EXISTS (SELECT 1 FROM networks WHERE deleted_at IS NULL) AS network,
+              EXISTS (SELECT 1 FROM locations WHERE deleted_at IS NULL) AS location,
+              EXISTS (SELECT 1 FROM access_points WHERE deleted_at IS NULL) AS ap,
+              EXISTS (SELECT 1 FROM creatives WHERE approved_version_id IS NOT NULL AND status <> 'archived') AS creative,
+              EXISTS (SELECT 1 FROM campaigns WHERE deleted_at IS NULL AND status IN ('active', 'completed')) AS campaign,
+              EXISTS (SELECT 1 FROM events WHERE type = 'auth_success') AS guest`));
+  }
+
   @Need('self') @Get('attention')
   list(@Me() me: Actor): Promise<{ data: Item[] }> {
     const can = (p: string) => permissionsOf(me.role).includes(p);

@@ -26,6 +26,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 
 - Đơn vị thuê tách biệt dữ liệu ngay trong cơ sở dữ liệu (Row-Level Security), license theo số AP.
 - Đăng nhập, đăng nhập hai lớp bằng ứng dụng xác thực (tùy chọn theo tài khoản, có mã dự phòng), khóa tạm khi sai 5 lần, quên mật khẩu, năm vai trò, nhật ký không sửa xóa được.
+- Hai khu tách biệt cho Super Admin: Quản trị hệ thống (đơn vị, license, quản trị viên, nhật ký hệ thống) và Vận hành đơn vị (đúng quyền của quản trị đơn vị đang chọn). Máy chủ xét quyền theo khu ở từng yêu cầu; mỗi lần vào một đơn vị được ghi vào nhật ký của đơn vị đó.
 - Wifi Network, địa điểm, AP, nhập AP từ Excel hoặc CSV, xuất Excel.
 - Trang quảng cáo dựng theo khối (văn bản, ảnh, slide, video, đếm ngược, liên kết, khảo sát, OTP, voucher), xem trước, phiên bản, gửi duyệt và duyệt.
 - Chiến dịch theo nơi, ngày, khung giờ, đối tượng, chỉ tiêu lượt bấm, tần suất và mức ưu tiên. Thay đổi có hiệu lực ngay ở cổng khách.

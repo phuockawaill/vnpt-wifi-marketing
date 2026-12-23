@@ -11,6 +11,7 @@ let tenantId = sessionStorage.getItem('tenant') ?? '';
 let onSignedOut = () => {};
 export const setSignedOut = (fn: () => void) => { onSignedOut = fn; };
 export const getTenant = () => tenantId;
+/** Chọn đơn vị cho mọi yêu cầu sau đó. Rỗng là khu quản trị hệ thống. Máy chủ tự suy ra quyền từ lựa chọn này. */
 export function setTenant(id: string) {
   tenantId = id;
   if (id) sessionStorage.setItem('tenant', id);
@@ -70,4 +71,5 @@ export async function logout(everywhere = false) {
   await api('POST', everywhere ? '/auth/logout-all' : '/auth/logout').catch(() => {});
   token = '';
   setTenant('');
+  sessionStorage.removeItem('last-tenant');
 }

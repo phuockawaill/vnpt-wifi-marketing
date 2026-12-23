@@ -35,6 +35,7 @@ import { CareController, StopController } from './care.js';
 import { SegmentController } from './segments.js';
 import { ApiKeyController } from './api-keys.js';
 import { WebhookController } from './webhooks.js';
+import { SystemController } from './system.js';
 import { TenantController } from './tenants.js';
 import { UserController } from './users.js';
 import { WifidogController } from './wifidog.js';
@@ -51,7 +52,7 @@ class RootController {
 }
 
 @Module({
-  controllers: [RootController, AuthController, TwoFactorController, TenantController, UserController, NetworkController, LocationController,
+  controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, NetworkController, LocationController,
     AccessPointController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
     GuestController, VoucherController, SettingsController, ShareController, SharedController, AttentionController,
     SocialController, CareController, StopController, SegmentController, ReportMailController, ApiKeyController, WebhookController],

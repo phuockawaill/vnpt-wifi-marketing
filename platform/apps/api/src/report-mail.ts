@@ -98,7 +98,7 @@ export class ReportMailController {
   private readonly tests = new RateLimit(5, 3600_000);
   private async reader(me: Actor): Promise<Reader & { email: string; timezone: string; report_every: string }> {
     const u = await asSystem((tx) => tx.one(
-      `SELECT u.id, u.role, u.email, u.report_every, t.id AS tenant_id, t.name AS tenant_name, t.timezone
+      `SELECT u.id, CASE WHEN u.tenant_id IS NULL THEN 'tenant_admin' ELSE u.role END AS role, u.email, u.report_every, t.id AS tenant_id, t.name AS tenant_name, t.timezone
          FROM users u JOIN tenants t ON t.id = coalesce(u.tenant_id, $2::uuid) WHERE u.id = $1`, [me.userId, me.tenantId]));
     if (!u) throw new Problem(400, 'TENANT_REQUIRED', 'Hãy chọn tenant trước');
     return u as any;
@@ -109,13 +109,13 @@ export class ReportMailController {
     const u = await this.reader(me);
     const { from, to } = lastPeriod(q.period, u.timezone);
     const m = await compose(u, q.period, from, to);
-    return { report_every: u.report_every, email: u.email, mail_ready: mailReady, can_subscribe: me.role !== 'super_admin', subject: m.subject, html: m.html };
+    return { report_every: u.report_every, email: u.email, mail_ready: mailReady, can_subscribe: !me.platform, subject: m.subject, html: m.html };
   }
 
   @Need('self') @Put()
   set(@Me() me: Actor, @Body(valid(body)) b: z.infer<typeof body>) {
     // Super Admin không thuộc đơn vị nào nên không có số liệu của riêng mình để gửi.
-    if (me.role === 'super_admin') throw new Problem(403, 'FORBIDDEN', 'Báo cáo định kỳ chỉ gửi cho tài khoản của đơn vị');
+    if (me.platform) throw new Problem(403, 'FORBIDDEN', 'Báo cáo định kỳ chỉ gửi cho tài khoản của đơn vị');
     return asSystem(async (tx) => {
       const before = (await tx.one('SELECT report_every FROM users WHERE id = $1 FOR UPDATE', [me.userId])) as Row;
       await setReportEvery(tx, me.userId, b.report_every);

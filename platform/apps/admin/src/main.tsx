@@ -7,6 +7,7 @@ import { Dashboard } from './dashboard';
 import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from './marketing';
 import { Care } from './care';
 import { Integrations } from './integrations';
+import { SystemHome } from './system';
 import { AccessPoints, Audit, Locations, Networks, ROLES, Tenants, User, Users } from './pages';
 import { TwoFactor } from './two-factor';
 import { Dialog, Form, messageOf, Notice } from './ui';
@@ -34,63 +35,83 @@ function Reset() {
     <a href="/admin/">Về trang đăng nhập</a></Gate>;
 }
 
-function Shell({ me, onSignOut }: { me: User; onSignOut: () => void }) {
-  const isSuper = me.role === 'super_admin';
-  const [tenant, choose] = useState(isSuper ? getTenant() : me.tenant_id!);
+/** Các mục của từng khu, gom theo việc. Mục nào thiếu quyền thì không hiện và không có đường dẫn. */
+const SYSTEM_MENU: [string, [string, string, string][]][] = [
+  ['', [['/', 'Tổng quan hệ thống', 'system:read']]],
+  ['Quản lý', [['/tenants', 'Đơn vị và license', 'tenant:read'], ['/users', 'Quản trị viên', 'user:read'], ['/audit', 'Nhật ký hệ thống', 'audit:read']]],
+];
+const UNIT_MENU: [string, [string, string, string][]][] = [
+  ['', [['/', 'Tổng quan', 'report:read']]],
+  ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
+  ['Khách hàng', [['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write']]],
+  ['Điểm phát WiFi', [['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
+  ['Cài đặt', [['/users', 'Người dùng', 'user:read'], ['/settings', 'Cấu hình', 'settings:read'], ['/integrations', 'Kết nối phần mềm', 'integration:write'], ['/audit', 'Nhật ký', 'audit:read']]],
+];
+
+function Shell({ me, onSwitch, onSignOut }: { me: User; onSwitch: (tenant: string) => Promise<void>; onSignOut: () => void }) {
+  const system = me.role === 'super_admin';
   const [tenants, setTenants] = useState<Row[]>([]);
   const [account, setAccount] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
-  const loadTenants = useCallback(() => { if (isSuper) api<{ data: Row[] }>('GET', '/tenants?limit=200').then((r) => setTenants(r.data), (e) => setError(messageOf(e))); }, [isSuper]);
+  const loadTenants = useCallback(() => { if (me.platform) api<{ data: Row[] }>('GET', '/me/units').then((r) => setTenants(r.data), (e) => setError(messageOf(e))); }, [me.platform]);
   useEffect(loadTenants, [loadTenants]);
   useEffect(() => {
     const on = (e: Event) => setError((e as CustomEvent).detail);
     window.addEventListener('app-error', on);
     return () => window.removeEventListener('app-error', on);
   }, []);
-  const pick = (id: string) => { setTenant(id); choose(id); navigate(id ? '/' : '/tenants'); };
-  const has = (p: string) => me.permissions.includes(p);
-  const inTenant = !!tenant;
-  const links: [string, string, boolean][] = [
-    ['/tenants', 'Đơn vị thuê', isSuper],
-    ['/', 'Tổng quan', inTenant && has('report:read')],
-    ['/campaigns', 'Chiến dịch', inTenant && has('campaign:read')], ['/creatives', 'Trang quảng cáo', inTenant && has('creative:read')],
-    ['/vouchers', 'Voucher', inTenant && has('voucher:read')], ['/guests', 'Khách', inTenant && has('guest:read')],
-    ['/locations', 'Địa điểm', inTenant && has('location:read')],
-    ['/access-points', 'Thiết bị phát (AP)', inTenant && has('location:read')], ['/networks', 'Wifi Network', inTenant && has('network:read')],
-    ['/users', inTenant ? 'Người dùng' : 'Tài khoản Super Admin', has('user:read')], ['/audit', 'Nhật ký', inTenant && has('audit:read')],
-    ['/integrations', 'Kết nối phần mềm', inTenant && has('integration:write')], ['/settings', 'Cấu hình', inTenant && has('settings:read')],
-  ];
-  const shown = links.filter((l) => l[2]);
-  const pages: Record<string, ReactNode> = {
-    '/': <Dashboard me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />, '/guests': <Guests me={me} />, '/settings': <Settings />, '/integrations': <Integrations />,
-    '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />, '/networks': <Networks me={me} />,
-    '/users': <Users me={me} tenant={tenant} />, '/audit': <Audit />, '/tenants': <Tenants me={me} onChoose={pick} onChanged={loadTenants} />,
+  const go = (id: string) => { onSwitch(id).then(() => navigate('/'), (e) => setError(messageOf(e))); };
+  /** Về đơn vị vừa làm việc; chưa có thì mở danh sách để chọn. */
+  const toUnit = () => {
+    const last = sessionStorage.getItem('last-tenant');
+    const unit = tenants.find((t) => t.id === last) ?? (tenants.length === 1 ? tenants[0] : undefined);
+    if (unit) go(unit.id);
+    else { setMenu(false); navigate('/tenants'); }
   };
+  const has = (p: string) => me.permissions.includes(p);
+  const groups = (system ? SYSTEM_MENU : UNIT_MENU).map(([title, links]) => [title, links.filter((l) => has(l[2]))] as const).filter(([, links]) => links.length);
+  const pages: Record<string, ReactNode> = system
+    ? { '/': <SystemHome onChoose={go} />, '/tenants': <Tenants onChoose={go} onChanged={loadTenants} />, '/users': <Users me={me} />, '/audit': <Audit me={me} /> }
+    : {
+      '/': <Dashboard me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
+      '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
+      '/networks': <Networks me={me} />, '/users': <Users me={me} />, '/settings': <Settings />, '/integrations': <Integrations />, '/audit': <Audit me={me} />,
+    };
+  const shown = groups.flatMap(([, links]) => links);
   return (
-    <div className="shell">
-      <nav aria-label="Chính">
-        <div className="brand"><Mark />WiFi Marketing</div>
-        {isSuper ? <label className="tenant">Đơn vị đang xem<select value={tenant} onChange={(e) => pick(e.target.value)}><option value="">Toàn nền tảng</option>{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-          : <p className="tenant">{me.tenant_name}</p>}
-        <ul>{shown.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'}>{label}</NavLink></li>)}</ul>
+    <div className={`shell${system ? ' system' : ''}`}>
+      <nav aria-label="Chính" className={menu ? 'open' : ''}>
+        <div className="brand"><Mark /><span>WiFi Marketing</span><button type="button" className="quiet toggle" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? 'Đóng' : 'Menu'}</button></div>
+        {me.platform && <div className="areas" role="group" aria-label="Vai trò đang dùng">
+          <button type="button" aria-pressed={system} onClick={() => system || go('')}>Hệ thống</button><button type="button" aria-pressed={!system} onClick={() => system && toUnit()}>Đơn vị</button></div>}
+        {system ? <p className="tenant">Quản lý đơn vị, license và quản trị viên</p>
+          : me.platform ? <label className="tenant">Đơn vị đang làm việc<select value={me.tenant_id!} onChange={(e) => go(e.target.value)}>{!tenants.some((t) => t.id === me.tenant_id) && <option value={me.tenant_id!}>{me.tenant_name}</option>}{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+            : <p className="tenant">{me.tenant_name}</p>}
+        <div className="links">{groups.map(([title, links]) => <section key={title}>{title && <h2>{title}</h2>}
+          <ul>{links.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'} onClick={() => setMenu(false)}>{label}</NavLink></li>)}</ul></section>)}</div>
         <button className="me" onClick={() => setAccount(true)}><span>{me.full_name}</span><small>{ROLES[me.role]}</small></button>
       </nav>
       <main>
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
-        {/* key: đổi đơn vị thì dựng lại trang, không giữ dữ liệu của đơn vị trước trên màn hình. */}
-        <Routes key={tenant}>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
-              {inTenant && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}{inTenant && has('care:write') && <Route path="/care" element={<Care />} />}{inTenant && has('guest:read') && <Route path="/segments" element={<Segments me={me} />} />}{inTenant && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}<Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
+        <Routes>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
+          {!system && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}
+          {!system && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}
+          <Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
       </main>
-      {account && <Account me={me} onClose={() => setAccount(false)} onSignOut={onSignOut} />}
+      {account && <Account me={me} onSwitch={system ? toUnit : () => go('')} onClose={() => setAccount(false)} onSignOut={onSignOut} />}
     </div>
   );
 }
-function Account({ me, onClose, onSignOut }: { me: User; onClose: () => void; onSignOut: () => void }) {
+function Account({ me, onSwitch, onClose, onSignOut }: { me: User; onSwitch: () => void; onClose: () => void; onSignOut: () => void }) {
   const [done, setDone] = useState(false);
   return <Dialog title="Tài khoản của bạn" onClose={onClose}>
     <div className="form"><p>{me.full_name}<br /><span className="muted">{me.email}</span></p>
-      <div className="buttons"><button className="quiet" onClick={() => logout().then(onSignOut)}>Đăng xuất</button><button className="quiet" onClick={() => logout(true).then(onSignOut)}>Đăng xuất mọi thiết bị</button></div><h3>Đổi mật khẩu</h3></div>
+      <div className="buttons"><button className="quiet" onClick={() => logout().then(onSignOut)}>Đăng xuất</button><button className="quiet" onClick={() => logout(true).then(onSignOut)}>Đăng xuất mọi thiết bị</button></div>
+      {me.platform && <><h3>Vai trò đang dùng</h3><p><span className="strong">{ROLES[me.role]}</span><small>{me.role === 'super_admin' ? 'Quản lý đơn vị, license và quản trị viên. Không xem được khách và chiến dịch của đơn vị.' : `Làm việc trong ${me.tenant_name} với đúng quyền của quản trị đơn vị. Việc chuyển vai trò được ghi vào nhật ký của đơn vị.`}</small></p>
+        <div className="buttons"><button className="quiet" onClick={() => { onClose(); onSwitch(); }}>{me.role === 'super_admin' ? 'Chuyển sang vận hành đơn vị' : 'Chuyển về quản trị hệ thống'}</button></div></>}
+      <h3>Đổi mật khẩu</h3></div>
     {done ? <div className="form"><Notice kind="ok">Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất.</Notice></div>
       : <Form fields={[{ name: 'current', label: 'Mật khẩu hiện tại', type: 'password', required: true }, { name: 'password', label: 'Mật khẩu mới', type: 'password', required: true, help: 'Ít nhất 10 ký tự, có chữ và số.' }]} initial={{}} submitLabel="Đổi mật khẩu" submit={(v) => api('POST', '/me/password', v).then(() => setDone(true))} />}
     <TwoFactor />
@@ -100,7 +121,25 @@ function Account({ me, onClose, onSignOut }: { me: User; onClose: () => void; on
 function App() {
   const [me, setMe] = useState<User | null | undefined>(undefined);
   const [error, setError] = useState('');
-  const load = useCallback(() => api<User>('GET', '/me').then(setMe), []);
+  const load = useCallback(() => api<User>('GET', '/me').catch((e) => {
+    // Đơn vị chọn lần trước đã bị xóa thì về khu quản trị hệ thống.
+    if (!(e instanceof ApiError) || e.code !== 'BAD_TENANT') throw e;
+    setTenant('');
+    return api<User>('GET', '/me');
+  }).then(setMe), []);
+  const change = useCallback(async (tenant: string) => {
+    const before = getTenant();
+    setTenant(tenant);
+    try {
+      if (tenant) await api('POST', '/me/enter');
+      const next = await api<User>('GET', '/me');
+      if (tenant) sessionStorage.setItem('last-tenant', tenant);
+      setMe(next);
+    } catch (e) {
+      setTenant(before);
+      throw e;
+    }
+  }, []);
   const start = useCallback(() => {
     setError('');
     refresh().then((ok) => (ok ? load() : setMe(null))).catch((e) => setError(messageOf(e)));
@@ -108,7 +147,8 @@ function App() {
   useEffect(() => { setSignedOut(() => setMe(null)); start(); }, [start]);
   if (error) return <Gate title="WiFi Marketing"><Notice kind="error">{error}</Notice><button onClick={start}>Thử lại</button></Gate>;
   if (me === undefined) return null;
-  return me ? <Shell key={me.id} me={me} onSignOut={() => setMe(null)} /> : <Login onDone={() => { load().catch((e) => setError(messageOf(e))); }} />;
+  // key: đổi khu hay đổi đơn vị thì dựng lại từ đầu, không giữ dữ liệu cũ trên màn hình.
+  return me ? <Shell key={`${me.id}/${me.tenant_id}`} me={me} onSwitch={change} onSignOut={() => setMe(null)} /> : <Login onDone={() => { load().catch((e) => setError(messageOf(e))); }} />;
 }
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter basename="/admin"><Routes><Route path="/reset" element={<Reset />} /><Route path="*" element={<App />} /></Routes></BrowserRouter>,
