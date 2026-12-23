@@ -77,14 +77,16 @@ export const ruijieCloud: ControllerAdapter = {
   walledGarden: () => [],
   setupSteps: (portalUrl) => [
     'Ở đây, tạo địa điểm và khai báo AP bằng địa chỉ MAC ghi trên tem của AP.',
+    'Trên Ruijie Cloud, xem firmware của AP. RG-AP720-L cần bản 11.1(9)B1P30: bản B1P14 không nhận cấu hình trang chào ngoài, Config Status báo Synchronize Failed. Nâng ở Maintenance, Upgrade; AP mất sóng vài phút.',
     'Trên cloud.ruijienetworks.com, mở dự án có AP, vào Device Config, Wireless, SSID. Tạo SSID cho khách, để mở, không đặt mật khẩu.',
     'Vào Auth & Accounts, Authentication, Captive Portal, bấm Add Captive Portal. Đặt tên bất kỳ, Policy Mode chọn External, chọn đúng SSID vừa tạo. Nếu có mục Authentication Device thì chọn Ruijie Enterprise AP.',
     `Ô Portal Server URL nhập ${portalUrl}. Ô Portal IP nhập một địa chỉ IP ở trên.`,
-    'Nếu đang dùng giao diện cũ của Ruijie Cloud: vào Configuration, Wireless, Basic, sửa SSID, chọn xác thực External Portal rồi điền hai ô trên ngay trong đó.',
+    'Nếu đang dùng giao diện cũ của Ruijie Cloud (ngừng từ 01/01/2027): vào Configuration, Wireless, Basic, sửa SSID, chọn xác thực External Portal rồi điền hai ô trên ngay trong đó.',
     'Tắt Seamless Online nếu muốn khách xem trang chào mỗi lần kết nối lại.',
     'Vào Auth & Accounts, Authentication, Allowlist, thêm tên miền ở trên vào danh sách được vào trước khi xác thực.',
     'Vào Device Config, General, CLI Config Task, thêm bộ lệnh gồm hai dòng: config t, rồi ip dns snooping enable. Thiếu lệnh này thì AP có thể không nhận ra tên miền đã cho phép.',
     'Giới hạn tốc độ đặt trong Ruijie Cloud, ở mục SSID. Thời gian phiên và dung lượng thì phần mềm này điều khiển.',
+    'Chờ Config Status của AP báo Synchronized.',
     'Cho điện thoại vào WiFi, bấm kết nối, rồi bấm Kiểm tra ở danh sách Wifi Network. Nếu báo AP chưa hỏi xác nhận: AP gọi máy chủ qua HTTP cổng 80, nên máy chủ phải trả lời được ở cổng đó mà không chuyển sang HTTPS.',
   ],
 };
