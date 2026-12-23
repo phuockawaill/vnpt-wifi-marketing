@@ -15,6 +15,10 @@ const schema = z.object({
   WEBHOOK_ALLOW_PRIVATE: bool,
   SMTP_URL: z.string().default(''),
   MAIL_FROM: z.string().default('WiFi Marketing <no-reply@localhost>'),
+  // Nơi nhận cảnh báo khi hệ thống lỗi, cách nhau bằng dấu phẩy. Xem monitor.ts.
+  ALERT_EMAILS: z.string().default(''),
+  ZALO_BOT_TOKEN: z.string().default(''),
+  ZALO_CHAT_IDS: z.string().default(''),
   INITIAL_ADMIN_EMAIL: z.string().default(''),
   INITIAL_ADMIN_PASSWORD: z.string().default(''),
   // Có giá trị thì nạp dữ liệu giả ở lần chạy đầu. Chỉ dùng cho bản xem thử.

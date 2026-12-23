@@ -1,0 +1,15 @@
+# HTTPS do Caddy tự xin và gia hạn chứng chỉ.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:8080
+}
+
+# AP Ruijie có thể gọi /wifidog/ qua HTTP cổng 80 và không đi theo chuyển hướng. Mọi đường dẫn khác chuyển sang HTTPS.
+http://{$DOMAIN} {
+	handle /wifidog/* {
+		reverse_proxy app:8080
+	}
+	handle {
+		redir https://{host}{uri} permanent
+	}
+}

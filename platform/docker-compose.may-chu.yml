@@ -1,0 +1,84 @@
+# Chạy thật trên một máy chủ Linux. Dùng qua may-chu/wifi.sh, xem may-chu/HUONG-DAN.md.
+name: wifi-may-chu
+
+x-chung: &chung
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  db:
+    <<: *chung
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Chạy may-chu/wifi.sh cai-dat trước}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Chạy may-chu/wifi.sh cai-dat trước}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wifi -d wifi"]
+      interval: 5s
+      retries: 20
+
+  app:
+    <<: *chung
+    build: .
+    image: wifi-marketing-app
+    depends_on:
+      db: { condition: service_healthy }
+    env_file: .env
+    environment: &moi-truong-app
+      DATABASE_URL: postgresql://wifi:${APP_DB_PASSWORD}@db:5432/wifi
+      PUBLIC_URL: https://${DOMAIN:?Chạy may-chu/wifi.sh cai-dat trước}
+      PORT: 8080
+      TRUST_PROXY: 1
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  caddy:
+    <<: *chung
+    image: caddy:2-alpine
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./may-chu:/etc/caddy:ro
+      - caddy:/data
+
+  sao-luu:
+    <<: *chung
+    image: postgres:16
+    init: true
+    entrypoint: ["bash", "/may-chu/sao-luu.sh"]
+    command: ["lich"]
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGPASSWORD: ${DB_ADMIN_PASSWORD}
+      BACKUP_PASSWORD: ${BACKUP_PASSWORD:?Chạy may-chu/wifi.sh cai-dat trước}
+    volumes:
+      - ./may-chu:/may-chu:ro
+      - ./sao-luu:/sao-luu
+
+  canh-bao:
+    <<: *chung
+    image: wifi-marketing-app
+    pull_policy: never
+    init: true
+    command: ["node", "dist/monitor.js"]
+    depends_on: [app]
+    env_file: .env
+    environment: *moi-truong-app
+    volumes:
+      - ./sao-luu:/sao-luu:ro
+
+volumes:
+  db:
+  caddy:

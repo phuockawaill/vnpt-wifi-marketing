@@ -65,9 +65,13 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Chỉ trang quảng cáo cần duyệt; chiến dịch do quản trị đơn vị tạo nên không có bước duyệt riêng.
 - Bộ đếm chỉ tiêu nằm trong bộ nhớ và được tính lại từ sự kiện khi khởi động, nên chỉ chạy một bản sao của ứng dụng.
 
+## Chạy thật
+
+Một lệnh dựng máy chủ Ubuntu hoặc Debian có HTTPS, sao lưu mỗi đêm kèm khôi phục thử, và cảnh báo qua email hoặc Zalo: xem [may-chu/HUONG-DAN.md](may-chu/HUONG-DAN.md).
+
 ## Cấu hình
 
-Xem `.env.example`. Khi chạy thật:
+Xem `.env.example`. Khi tự dựng theo cách khác:
 
 - AP Ruijie gọi máy chủ qua HTTP cổng 80 (`/wifidog/<mã mạng>/auth`), nên proxy đứng trước phải cho đường dẫn `/wifidog/` chạy cả HTTP, không chuyển hướng sang HTTPS.
 - `PUBLIC_URL` phải là địa chỉ HTTPS mà điện thoại khách mở được.
