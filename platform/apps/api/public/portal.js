@@ -154,6 +154,7 @@
       busy(false);
       // Trang này sẽ được mở lại sau khi thiết bị trả lời, nên nhớ nơi cần tới.
       if (r.mode === 'browser_get') { save({ go: r.redirect_url, again: location.search, pixel: pixelLeft() }); location.href = r.url; return; }
+      if (r.mode === 'browser_post') save({ go: r.redirect_url, again: location.search });
       pixelConnected(pixelLeft());
       if (r.mode === 'browser_post') return submit(r);
       say(T.done);

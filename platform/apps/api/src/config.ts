@@ -13,6 +13,10 @@ const schema = z.object({
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
   // Chỉ để thử trên máy của người lập trình: cho webhook gọi http và địa chỉ mạng nội bộ.
   WEBHOOK_ALLOW_PRIVATE: bool,
+  // Bật khi thiết bị điều khiển WiFi nằm cùng mạng nội bộ hoặc VPN với máy chủ. Tắt thì chỉ gọi địa chỉ công khai.
+  DEVICE_ALLOW_PRIVATE: bool,
+  // Cổng UDP xác thực RADIUS, cổng kế tiếp nhận accounting. 0 = tắt; nơi chỉ cho HTTP như Render thì phải tắt.
+  RADIUS_PORT: z.coerce.number().int().min(0).max(65534).default(0),
   SMTP_URL: z.string().default(''),
   MAIL_FROM: z.string().default('WiFi Marketing <no-reply@localhost>'),
   // Nơi nhận cảnh báo khi hệ thống lỗi, cách nhau bằng dấu phẩy. Xem monitor.ts.

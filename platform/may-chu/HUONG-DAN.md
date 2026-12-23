@@ -8,7 +8,7 @@ Hướng dẫn này dựng phần mềm trên một máy chủ riêng, có HTTPS
 | --- | --- |
 | Máy chủ ảo tại Việt Nam | Ubuntu 24.04, 2 vCPU, 4 GB RAM, ổ từ 20 GB, có địa chỉ IP công khai |
 | Tên miền | Ví dụ `wifi.donvi.vn`. Tạo bản ghi **A** trỏ về địa chỉ IP của máy chủ |
-| Cổng mạng | Mở TCP 22, 80, 443 trong tường lửa ở trang quản lý của nhà cung cấp |
+| Cổng mạng | Mở TCP 22, 80, 443 trong tường lửa ở trang quản lý của nhà cung cấp. Mở thêm UDP 1812, 1813 nếu dùng MikroTik, Aruba, Cisco, Ruckus, Cambium, Fortinet hoặc CoovaChilli; nên chỉ cho phép địa chỉ IP của các điểm WiFi |
 | Tài khoản gửi thư (SMTP) | Để nhận cảnh báo và gửi báo cáo. Có thể bổ sung sau |
 
 Cổng 80 bắt buộc phải mở: AP Ruijie có thể gọi máy chủ qua HTTP, và HTTPS cũng cần cổng này để xin chứng chỉ.

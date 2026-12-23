@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { adapters, AuthResult, Grant, RedirectContext } from './adapters/index.js';
+import { noteCall } from './adapters/heard.js';
 import { activeCampaigns, choose, clockAt, counters } from './ads.js';
 import { isHttps } from './config.js';
 import { CreativeDocument, find, Method, methodsOf, waitOf } from './creative-doc.js';
@@ -92,7 +93,7 @@ async function authorize(n: Row, s: Session): Promise<AuthResult> {
   const cfg = fullConfig(n);
   let last: AuthResult = { ok: false, errorCode: 'UNREACHABLE' };
   for (let attempt = 0; attempt < 2; attempt++) {
-    const signal = AbortSignal.timeout(AUTHORIZE_MS);
+    const signal = AbortSignal.timeout(adapter.timeoutMs ?? AUTHORIZE_MS);
     try {
       last = await adapter.authorize(cfg, s.ctx, s.grant, signal, s.key);
       if (last.ok) return last;
@@ -202,6 +203,7 @@ export class PortalController {
     if (!n || !adapter) throw new Problem(404, 'NETWORK_NOT_FOUND', 'Không tìm thấy mạng WiFi này');
 
     const ctx = adapter.parseRedirect(b.query);
+    if (ctx.clientMac && !adapter.portalPath) noteCall(b.network_key, 'login', '');
     let gid = String(req.cookies?.[GID] ?? '');
     if (!/^[\w-]{43}$/.test(gid)) gid = newToken();
     res.cookie(GID, gid, { httpOnly: true, secure: isHttps, sameSite: 'lax', maxAge: 365 * 86_400_000 });

@@ -1,9 +1,10 @@
 import { Controller, Get } from '@nestjs/common';
 import { creatorOf } from './assets.js';
 import { Actor, inTenant, Me, Need, permissionsOf } from './http.js';
+import { FAILURES_TO_WARN } from './health.js';
 import { ownerOf } from './locations.js';
 
-interface Item { kind: 'creative' | 'campaign' | 'ap' | 'license'; text: string; to: string }
+interface Item { kind: 'creative' | 'campaign' | 'ap' | 'license' | 'network'; text: string; to: string }
 
 /** Những việc cần người dùng để ý, tính ngay lúc mở trang nên luôn đúng hiện trạng và tự hết khi đã xử lý. */
 @Controller('api/v1')
@@ -45,11 +46,16 @@ export class AttentionController {
         push('campaign', '/campaigns?status=completed', c.done, `${c.done} chiến dịch đạt chỉ tiêu trong 7 ngày qua`);
         push('campaign', '/campaigns?status=running', c.ending, `${c.ending} chiến dịch kết thúc trong 3 ngày tới`);
       }
+      if (can('network:write')) {
+        const { n } = (await tx.one('SELECT count(*) AS n FROM networks WHERE deleted_at IS NULL AND check_failures >= $1', [FAILURES_TO_WARN]))!;
+        push('network', '/networks', n, `${n} Wifi Network mất kết nối tới thiết bị điều khiển`);
+      }
       if (can('location:read')) {
         // AP mới khai báo chưa có khách thì chưa coi là mất tín hiệu.
         const { n } = (await tx.one(
           `SELECT count(*) AS n FROM access_points a JOIN locations l ON l.id = a.location_id
-            WHERE a.deleted_at IS NULL AND a.last_seen_at < now() - interval '24 hours' AND ($1::uuid IS NULL OR l.owner_user_id = $1)`, [ownerOf(me)]))!;
+            WHERE a.deleted_at IS NULL AND a.last_seen_at < now() - interval '24 hours'
+              AND NOT (coalesce(a.reported_online, false) AND a.reported_at > now() - interval '30 minutes') AND ($1::uuid IS NULL OR l.owner_user_id = $1)`, [ownerOf(me)]))!;
         push('ap', '/access-points', n, `${n} AP không có khách quá 24 giờ, cần kiểm tra`);
       }
       return { data: out };

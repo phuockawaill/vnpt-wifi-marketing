@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 import { portalTokenKey } from '../crypto.js';
 import { httpUrl, normalizeMac } from '../util.js';
+import { ago, heard, sinceStart } from './heard.js';
 import type { ControllerAdapter } from './types.js';
 
 /**
@@ -32,25 +33,11 @@ export function tokenAllows(networkKey: string, rawMac: unknown, token: unknown,
   return body.readUInt32BE(0) * 1000 > now && (!quota || usedBytes < quota);
 }
 
-/** Lần gần nhất thiết bị gọi tới từng địa chỉ, để người cài đặt biết đang vướng ở bước nào. */
-interface Seen { login?: number; auth?: number; ping?: number; device?: string }
-const seen = new Map<string, Seen>();
-const startedAt = Date.now();
-export function noteCall(networkKey: string, call: 'login' | 'auth' | 'ping', device: string) {
-  if (!seen.has(networkKey) && seen.size > 5000) seen.delete(seen.keys().next().value!);
-  const s = seen.get(networkKey) ?? {};
-  s[call] = Date.now();
-  if (device) s.device = device.slice(0, 80);
-  seen.set(networkKey, s);
-}
-const ago = (t: number) => {
-  const m = Math.round((Date.now() - t) / 60_000);
-  return m < 1 ? 'vừa xong' : m < 60 ? `${m} phút trước` : `${Math.round(m / 60)} giờ trước`;
-};
-
 export const ruijieCloud: ControllerAdapter = {
   id: 'ruijie-cloud',
   displayName: 'Ruijie Cloud (AP doanh nghiệp, chuẩn WiFiDog)',
+  tested: 'partial',
+  limits: { time: true, speed: false, quota: true },
   portalPath: 'wifidog',
   configFields: [],
   parseRedirect: (q) => {
@@ -67,8 +54,8 @@ export const ruijieCloud: ControllerAdapter = {
     return { ok: true, mode: 'browser_get', url: `${ctx.loginUrl}?token=${issueToken(networkKey, ctx.clientMac, grant.durationMin, grant.quotaMb)}` };
   },
   async verify(_cfg, _signal, networkKey) {
-    const s = seen.get(networkKey);
-    if (!s) return { ok: false, message: `Chưa có AP nào gọi tới, tính từ khi máy chủ khởi động (${ago(startedAt)}). Hãy cho một điện thoại vào WiFi rồi kiểm tra lại` };
+    const s = heard(networkKey);
+    if (!s) return { ok: false, message: `Chưa có AP nào gọi tới, tính từ khi máy chủ khởi động (${sinceStart()}). Hãy cho một điện thoại vào WiFi rồi kiểm tra lại` };
     const who = s.device ? ` Thiết bị: ${s.device}.` : '';
     if (s.auth) return { ok: true, message: `Đang hoạt động. AP hỏi xác nhận khách: ${ago(s.auth)}.${who}` };
     if (s.login) return { ok: false, message: `Khách đã thấy trang chào (${ago(s.login)}) nhưng AP chưa hỏi xác nhận, nên chưa mở mạng.${who} Xem bước cuối trong Hướng dẫn` };
@@ -89,4 +76,23 @@ export const ruijieCloud: ControllerAdapter = {
     'Chờ Config Status của AP báo Synchronized.',
     'Cho điện thoại vào WiFi, bấm kết nối, rồi bấm Kiểm tra ở danh sách Wifi Network. Nếu báo AP chưa hỏi xác nhận: AP gọi máy chủ qua HTTP cổng 80, nên máy chủ phải trả lời được ở cổng đó mà không chuyển sang HTTPS.',
   ],
+};
+
+/** Router chạy phần mềm WiFiDog gốc hoặc bản tương thích. Cùng cách gọi với Ruijie, chỉ khác chỗ khai báo. */
+export const wifidog: ControllerAdapter = {
+  ...ruijieCloud,
+  id: 'wifidog',
+  displayName: 'OpenWrt và router theo chuẩn WiFiDog',
+  tested: 'simulated',
+  setupSteps: (portalUrl) => {
+    const u = new URL(portalUrl);
+    return [
+      'Ở đây, tạo địa điểm và khai báo router bằng địa chỉ MAC của nó.',
+      'Trên router, đặt GatewayID bằng đúng địa chỉ MAC đó, viết liền không dấu, để phần mềm biết khách đang ở địa điểm nào.',
+      `Trong wifidog.conf, phần AuthServer: Hostname ${u.hostname}, SSLAvailable ${u.protocol === 'https:' ? 'yes' : 'no'}, Path ${u.pathname}/`,
+      'Giữ nguyên các đoạn đường dẫn mặc định: login/, auth/, ping/, portal/, gw_message.php.',
+      'Thêm các tên miền ở trên vào FirewallRuleSet global để khách mở được trang chào.',
+      'Khởi động lại WiFiDog, cho điện thoại vào WiFi rồi bấm Kiểm tra ở danh sách Wifi Network.',
+    ];
+  },
 };

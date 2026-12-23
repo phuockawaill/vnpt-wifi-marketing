@@ -34,6 +34,9 @@ services:
       PUBLIC_URL: https://${DOMAIN:?Chạy may-chu/wifi.sh cai-dat trước}
       PORT: 8080
       TRUST_PROXY: 1
+      RADIUS_PORT: 1812
+    # RADIUS cho AP và router của các hãng cần. Gói tin sai khóa chung bị bỏ qua, không trả lời.
+    ports: ["1812-1813:1812-1813/udp"]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 10s

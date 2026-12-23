@@ -38,6 +38,22 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Nút "Vì sao chưa hiện?" ở từng chiến dịch: nêu lý do khách chưa thấy (bản nháp, lịch, KPI, trang chưa duyệt, địa điểm chưa có AP, chiến dịch ưu tiên cao hơn, đối tượng, license) theo đúng quy tắc của cổng khách, kèm chỗ sửa.
 - Báo cáo kết nối và quảng cáo (xem, bấm, CTR), theo giờ, địa điểm, chiến dịch, cách kết nối; xuất Excel.
 - Kết nối AP Ruijie quản lý bằng Ruijie Cloud theo chuẩn WiFiDog (viết theo RG-AP720-L): thời gian phiên, dung lượng, ngắt khách khi hết hạn. Tốc độ đặt trên Ruijie Cloud. Chưa thử trên thiết bị thật.
+- Chọn hãng thiết bị khi thêm Wifi Network, mỗi hãng ghi rõ đã thử tới đâu:
+
+  | Hãng | Cách mở mạng | Phần mềm đặt được | Đã thử |
+  | --- | --- | --- | --- |
+  | Ruijie Cloud | WiFiDog | thời gian, dung lượng | AP thật đã nhận cấu hình, chưa có điện thoại nào thử |
+  | UniFi | API, gọi thẳng hoặc qua đám mây UniFi | thời gian, tốc độ, dung lượng | giả lập |
+  | TP-Link Omada | API hotspot | thời gian, tốc độ, dung lượng (bản cũ chỉ thời gian) | giả lập |
+  | Cisco Meraki | click-through | thời gian | giả lập |
+  | MikroTik | RADIUS, hoặc API RouterOS 7 (không đặt được tốc độ) | thời gian, tốc độ, dung lượng | giả lập |
+  | CoovaChilli, OpenWrt | RADIUS | thời gian, tốc độ, dung lượng | giả lập |
+  | Aruba, Cisco Catalyst 9800, Ruckus, Cambium, Fortinet | RADIUS | thời gian | giả lập |
+  | Router chuẩn WiFiDog | WiFiDog | thời gian, dung lượng | giả lập |
+
+  "Giả lập" là thử với máy giả viết theo tài liệu của hãng. RADIUS được thử bằng `radclient` của FreeRADIUS.
+- Máy chủ RADIUS đi kèm (xác thực và accounting, PAP và CHAP), mỗi mạng một khóa chung riêng. Bật bằng `RADIUS_PORT`; không chạy được trên Render vì ở đó chỉ có HTTP.
+- UniFi, Meraki: lấy danh sách AP từ thiết bị điều khiển. UniFi, Omada, Meraki, MikroTik (API): kiểm tra kết nối 5 phút một lần, hỏng ba lần liên tiếp thì báo ở mục Cần chú ý.
 - Liên kết công khai có hạn: xem trước trang quảng cáo (7 ngày), số liệu tổng hợp của chiến dịch (30 ngày), thu hồi được.
 - Nhóm khách đã lưu: một bộ điều kiện dùng để lọc, xuất danh sách và nhắm chiến dịch.
 - Báo cáo tuần, tháng gửi qua email cho từng người theo đúng phạm vi họ được xem, kèm file Excel (cần `SMTP_URL`).
@@ -50,7 +66,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 
 ## Đang giả lập
 
-- Thiết bị WiFi: ngoài Ruijie Cloud còn có thiết bị giả lập để chạy thử. UniFi, MikroTik mỗi hãng sẽ là một file trong `apps/api/src/adapters`.
+- Thiết bị WiFi: có một thiết bị giả lập để chạy thử. Cách nối các hãng nằm trong `apps/api/src/adapters`.
 - Google, Facebook, Zalo: khách tự gõ tên trên một trang thử, không qua tài khoản thật, nên ai cũng nhận là người khác được. Nối thật là thêm một mục vào `apps/api/src/social-providers.ts`, cần ứng dụng đăng ký với từng nhà cung cấp và mở các tên miền của họ trong danh sách cho phép của thiết bị WiFi.
 - Tin chăm sóc khách: chạy đủ các bước nhưng không tin nào tới khách. Trước khi gửi thật cần tên định danh (brandname) và cách từ chối bằng tin nhắn trả lời theo yêu cầu của nhà cung cấp.
 - Tin OTP: mã hiện ngay trên màn hình, không gửi SMS hay Zalo thật. Nhà cung cấp mới được thêm vào `apps/api/src/messaging.ts`. Không bật kênh giả lập cho khách thật, vì ai cũng đọc được mã.
@@ -59,7 +75,8 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 
 - Trang quảng cáo HTML tải lên.
 - Bản đồ địa điểm.
-- RADIUS, ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
+- API quản lý của Ruijie Cloud (lấy danh sách AP, trạng thái): chưa có tài liệu công khai, cần Ruijie cấp.
+- Ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
 - Redis, ClickHouse, tài liệu OpenAPI, giao diện quản trị tiếng Anh.
 
 ## Khác với SRS
@@ -80,6 +97,8 @@ Xem `.env.example`. Khi tự dựng theo cách khác:
 - AP Ruijie gọi máy chủ qua HTTP cổng 80 (`/wifidog/<mã mạng>/auth`), nên proxy đứng trước phải cho đường dẫn `/wifidog/` chạy cả HTTP, không chuyển hướng sang HTTPS.
 - `PUBLIC_URL` phải là địa chỉ HTTPS mà điện thoại khách mở được.
 - `TRUST_PROXY` là số lớp proxy đứng trước, ví dụ 1 khi có Nginx. Sai số này thì giới hạn truy cập tính nhầm IP.
+- `RADIUS_PORT=1812` bật RADIUS, dùng cả cổng kế tiếp cho accounting. Mở hai cổng UDP này cho AP và router.
+- Phần mềm chỉ gọi thiết bị ở địa chỉ công khai. Thiết bị nằm cùng mạng nội bộ hoặc VPN với máy chủ thì đặt `DEVICE_ALLOW_PRIVATE=1`; đừng bật khi nhiều đơn vị không quen nhau dùng chung máy chủ.
 - Sao lưu `MASTER_KEY`. Mất khóa này thì không giải mã được mật khẩu thiết bị đã lưu.
 - Chưa có `SMTP_URL` thì không gửi được thư nào: thư quên mật khẩu chỉ được ghi vào nhật ký máy chủ, báo cáo định kỳ không gửi. Dạng: `smtps://tai-khoan:mat-khau@smtp.nha-cung-cap.vn:465`. Gói miễn phí của Render chặn cổng 25, 465, 587, nên ở đó cần nhà cung cấp có cổng 2525 hoặc nâng gói.
 - Chỉ chạy một bản sao của ứng dụng, vì bộ đếm giới hạn truy cập nằm trong bộ nhớ.

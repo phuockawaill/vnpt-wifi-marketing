@@ -122,12 +122,48 @@ const sessionFields = (prefix: string, overrides: boolean): Field[] => [
 ];
 const landing: Field = { name: 'landing_url', label: 'Trang mở sau khi kết nối', help: 'Để trống thì khách quay lại trang đang mở dở.' };
 
+const TESTED: Record<string, { kind: 'ok' | 'warn' | undefined; label: string }> = {
+  device: { kind: 'ok', label: 'Đã chạy trên máy thật' }, partial: { kind: 'warn', label: 'Máy thật đã nhận cấu hình' }, simulated: { kind: undefined, label: 'Mới thử giả lập' },
+};
+const controls = (l: Row) => `Phần mềm đặt được ${[l.time && 'thời gian', l.speed && 'tốc độ', l.quota && 'dung lượng'].filter(Boolean).join(', ')}`;
+
+/** Chọn hãng, thấy ngay hãng nào đã thử tới đâu và cần gì. */
+function VendorPicker({ list, value, onPick }: { list: Row[]; value: string; onPick: (id: string) => void }) {
+  const [open, setOpen] = useState(!value);
+  const shown = open ? list : list.filter((a) => a.id === value);
+  return <><div className="vendors">{shown.map((a) => <label key={a.id} className={a.id === value ? 'on' : ''}>
+    <input type="radio" name="vendor" checked={a.id === value} onChange={() => { onPick(a.id); setOpen(false); }} />
+    <span><span className="strong">{a.name}</span><Tag kind={TESTED[a.tested]?.kind}>{TESTED[a.tested]?.label}</Tag>
+      <small>{controls(a.limits)}.{a.can_list && ' Lấy được danh sách AP.'}{a.radius && (a.radius_on ? ' Dùng RADIUS.' : ' Cần RADIUS: máy chủ này chưa bật, chỉ khai báo trước được.')}</small></span></label>)}</div>
+    {!open && <button type="button" className="link" onClick={() => setOpen(true)}>Chọn hãng khác</button>}</>;
+}
+
+/** Lấy AP từ thiết bị điều khiển và thêm vào một địa điểm. */
+function DeviceImport({ network, onDone, onClose }: { network: Row; onDone: (message: string) => void; onClose: () => void }) {
+  const { data, error } = useLoad<{ data: Row[] }>(`/networks/${network.id}/devices`);
+  if (error) return <div className="form"><Notice kind="error">{error}</Notice></div>;
+  if (!data) return <p className="form muted">Đang hỏi thiết bị…</p>;
+  const free = data.data.filter((d) => !d.declared);
+  if (!free.length) return <p className="form muted">{data.data.length ? `Thiết bị có ${num(data.data.length)} AP, tất cả đã được khai báo.` : 'Thiết bị chưa quản lý AP nào.'}</p>;
+  const pick = (chosen: string[], set: (v: unknown) => void) => <div className="checks">
+    <label><input type="checkbox" checked={chosen.length === free.length} onChange={(e) => set(e.target.checked ? free.map((d) => d.mac) : [])} /> Chọn tất cả {num(free.length)} AP chưa khai báo</label>
+    {free.map((d) => <label key={d.mac}><input type="checkbox" checked={chosen.includes(d.mac)} onChange={(e) => set(e.target.checked ? [...chosen, d.mac] : chosen.filter((m) => m !== d.mac))} />
+      <span>{d.name || d.mac} <span className="muted">{[d.model, d.mac, d.online === false && 'đang mất kết nối'].filter(Boolean).join(', ')}</span></span></label>)}</div>;
+  return <Form initial={{ macs: free.map((d) => d.mac) }} submitLabel="Thêm vào địa điểm" onCancel={onClose}
+    fields={[{ name: 'location_id', label: 'Địa điểm', type: 'picker', source: '/locations', labelFrom: 'location_name', required: true, filter: (l) => l.network_id === network.id, help: 'Mỗi lần thêm cho một địa điểm. Có nhiều địa điểm thì chọn từng nhóm AP.' },
+      { name: 'macs', label: 'AP', type: 'custom', required: true, render: (v, set) => pick(v ?? [], set) }]}
+    submit={(v) => api('POST', '/access-points/from-devices', { location_id: v.location_id, devices: free.filter((d) => v.macs.includes(d.mac)).map((d) => ({ mac: d.mac, name: d.name, model: d.model })) })
+      .then((r) => onDone(`Đã thêm ${num(r.imported)} AP vào ${v.location_name}.`))} />;
+}
+
 export function Networks({ me }: Props) {
   const list = useList('/networks');
   const { data: adapters } = useLoad<{ data: Row[] }>('/adapters');
   const [edit, setEdit] = useState<Row | null>(null);
   const [guide, setGuide] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
+  const [importing, setImporting] = useState<Row | null>(null);
+  const [note, setNote] = useState('');
   const [verify, setVerify] = useState<Record<string, { ok?: boolean; message: string }>>({});
   const write = can(me, 'network:write');
   const names = Object.fromEntries((adapters?.data ?? []).map((a) => [a.id, a.name]));
@@ -139,8 +175,8 @@ export function Networks({ me }: Props) {
   };
   const fields = (v: Row): Field[] => [
     { name: 'name', label: 'Tên', required: true },
-    ...(edit?.id ? [] : [{ name: 'vendor', label: 'Hãng thiết bị', type: 'select' as const, required: true, options: adapters!.data.map((a) => ({ value: a.id, label: a.name })), help: 'UniFi và MikroTik chưa có.' }]),
-    ...((adapters!.data.find((a) => a.id === v.vendor)?.fields ?? []) as Row[]).map((f): Field => ({
+    ...(edit?.id ? [] : [{ name: 'vendor', label: 'Hãng thiết bị', type: 'custom' as const, required: true, render: (x: string, set: (v: unknown) => void) => <VendorPicker list={adapters!.data} value={x} onPick={set} /> }]),
+    ...((adapters!.data.find((a) => a.id === v.vendor)?.fields ?? []) as Row[]).filter((f) => !f.when || f.when.in.includes(v.config?.[f.when.key])).map((f): Field => ({
       name: `config.${f.key}`, label: f.label, required: f.required, options: f.options,
       type: f.secret ? 'password' : f.type === 'select' ? 'select' : 'text',
       help: f.secret && edit?.saved_secrets?.includes(f.key) ? 'Đã lưu. Để trống nếu không đổi.' : f.help,
@@ -149,27 +185,42 @@ export function Networks({ me }: Props) {
   ];
   return (
     <Page title="Wifi Network" intro="Nhóm địa điểm dùng chung một thiết bị điều khiển và một cổng khách."
-      actions={write && <button disabled={!adapters} onClick={() => setEdit({ vendor: adapters!.data[0]?.id, session_defaults: { duration_min: 60, down_kbps: 0, up_kbps: 0, quota_mb: 0, returning_days: 0 } })}>Thêm Wifi Network</button>}>
+      actions={write && <button disabled={!adapters} onClick={() => setEdit({ vendor: '', session_defaults: { duration_min: 60, down_kbps: 0, up_kbps: 0, quota_mb: 0, returning_days: 0 } })}>Thêm Wifi Network</button>}>
+      {note && <Notice kind="ok">{note}</Notice>}
       <List list={list} search="Tìm theo tên" empty="Chưa có Wifi Network nào. Thêm một mạng để bắt đầu khai báo địa điểm."
         columns={[
           { label: 'Tên', cell: (n) => <><span className="strong">{n.name}</span><small>{n.note}</small></> },
-          { label: 'Hãng', cell: (n) => names[n.vendor] ?? n.vendor },
+          { label: 'Hãng', cell: (n) => <>{names[n.vendor] ?? n.vendor}<small>{TESTED[n.tested]?.label}</small></> },
           { label: 'Mỗi phiên', right: true, cell: (n) => `${num(n.session_defaults.duration_min)} phút` },
           { label: 'Địa điểm', right: true, cell: (n) => num(n.location_count) },
-          { label: 'Kết nối thiết bị', cell: (n) => { const r = verify[n.id]; return r ? r.ok === undefined ? r.message : <Tag kind={r.ok ? 'ok' : 'bad'}>{r.message}</Tag> : write && <button className="link" onClick={() => test(n)}>Kiểm tra</button>; } },
+          { label: 'Kết nối thiết bị', cell: (n) => { const r = verify[n.id]; const again = write && <button className="link" onClick={() => test(n)}>Kiểm tra</button>;
+            if (r) return r.ok === undefined ? r.message : <div className="verdict"><Tag kind={r.ok ? 'ok' : 'bad'}>{r.ok ? 'Tốt' : 'Chưa được'}</Tag> {again}<small>{r.message}</small></div>;
+            return n.down ? <div className="verdict"><Tag kind="bad">Mất kết nối</Tag> {again}<small>{n.check_message}. Kiểm tra gần nhất {fmtTime(n.checked_at)}</small></div> : n.checked_at && !n.check_failures ? <div className="verdict"><Tag kind="ok">Đang nối</Tag> {again}</div> : again; } },
         ]}
         actions={(n) => <><button className="link" onClick={() => api('GET', `/networks/${n.id}/setup-guide`).then((g) => setGuide({ ...g, name: n.name }), (e) => alertError(e))}>Hướng dẫn</button>
-          {write && <><button className="link" onClick={() => setEdit(n)}>Sửa</button><button className="link" onClick={() => setRemove(n)}>Xóa</button></>}</>} />
-      {edit && adapters && <Dialog title={edit.id ? 'Sửa Wifi Network' : 'Thêm Wifi Network'} onClose={() => setEdit(null)}>
+          {write && <><button className="link" onClick={() => setEdit(n)}>Sửa</button><More label={n.name} items={[n.can_list && ['Lấy AP từ thiết bị', () => setImporting(n)], ['Xóa', () => setRemove(n)]]} /></>}</>} />
+      {edit && adapters && <Dialog title={edit.id ? 'Sửa Wifi Network' : 'Thêm Wifi Network'} onClose={() => setEdit(null)} wide={!edit.id}>
         <Form fields={fields} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/networks${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
       {guide && <Dialog title={`Cấu hình thiết bị cho ${guide.name}`} onClose={() => setGuide(null)} wide><div className="form guide">
+        {guide.tested === 'simulated' && <Notice kind="warn">Cách nối này viết theo tài liệu của hãng và mới thử với thiết bị giả lập. Hãy thử trên một AP hoặc một SSID riêng trước khi dùng cho khách.</Notice>}
+        <p className="muted">{controls(guide.limits)}{guide.limits.speed && guide.limits.quota ? '.' : '. Phần còn lại đặt trên thiết bị.'}</p>
         <h3>Địa chỉ cổng khách</h3><Copy text={guide.portal_url} />
         {guide.portal_ips?.length > 0 && <><h3>Địa chỉ IP của cổng khách</h3><Copy text={guide.portal_ips.join('\n')} /></>}
+        {guide.radius && <><h3>Máy chủ RADIUS</h3>{guide.radius.on
+          ? <Copy text={`Địa chỉ: ${guide.radius.host}\nCổng xác thực (UDP): ${guide.radius.auth_port}\nCổng accounting (UDP): ${guide.radius.acct_port}\nKhóa chung: ${guide.radius.secret}`} />
+          : <Notice kind="warn">Máy chủ này chưa bật RADIUS nên khách chưa vào mạng được bằng cách này. Nơi chạy thử miễn phí chỉ cho HTTP; cần chạy phần mềm trên máy chủ riêng.</Notice>}</>}
+        {guide.files.map((f: Row) => <div key={f.name}><h3>File {f.name}</h3><button type="button" className="quiet" onClick={() => saveText(f.name, f.content)}>Tải {f.name}</button></div>)}
         <h3>Tên miền cho phép trước khi đăng nhập</h3><Copy text={guide.walled_garden.join('\n')} />
         <h3>Các bước</h3><ol>{guide.steps.map((s: string) => <li key={s}>{s}</li>)}</ol></div></Dialog>}
+      {importing && <Dialog title={`AP của ${importing.name}`} onClose={() => setImporting(null)} wide><DeviceImport network={importing} onClose={() => setImporting(null)} onDone={(m) => { setImporting(null); setNote(m); list.reload(); }} /></Dialog>}
       {remove && <Confirm title="Xóa Wifi Network" text={`Xóa "${remove.name}"? Cổng khách của mạng này sẽ ngừng hoạt động.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/networks/${remove.id}`).then(done)} />}
     </Page>
   );
+}
+function saveText(name: string, content: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/html' }));
+  Object.assign(document.createElement('a'), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export const alertError = (e: unknown) => window.dispatchEvent(new CustomEvent('app-error', { detail: messageOf(e) }));
 export function Copy({ text }: { text: string }) {
@@ -263,6 +314,7 @@ export function AccessPoints({ me }: Props) {
         columns={[
           { label: 'Tên', cell: (a) => <><span className="strong">{a.name}</span><small>{a.model}</small></> }, { label: 'Địa điểm', cell: (a) => a.location_name }, macs,
           { label: 'Khách gần nhất', cell: (a) => a.last_seen_at ? <>{active(a) ? <Tag kind="ok">Trong 24 giờ</Tag> : <Tag kind="warn">Quá 24 giờ</Tag>}<small>{fmtTime(a.last_seen_at)}</small></> : <Tag>Chưa có khách</Tag> },
+          { label: 'Thiết bị báo', cell: (a) => a.reported_at ? <>{a.reported_online ? <Tag kind="ok">Đang bật</Tag> : <Tag kind="bad">Mất kết nối</Tag>}<small>{fmtTime(a.reported_at)}</small></> : <span className="muted">Không có</span> },
         ]}
         actions={write ? (a) => <><button className="link" onClick={() => setEdit(a)}>Sửa</button><button className="link" onClick={() => setRemove(a)}>Xóa</button></> : undefined} />
       {edit && <Dialog title={edit.id ? 'Sửa AP' : 'Thêm AP'} onClose={() => setEdit(null)}>

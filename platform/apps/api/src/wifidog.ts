@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { noteCall, tokenAllows } from './adapters/ruijie-cloud.js';
+import { noteCall } from './adapters/heard.js';
+import { tokenAllows } from './adapters/ruijie-cloud.js';
 import { Public } from './http.js';
 import { findNetwork } from './portal-cache.js';
 

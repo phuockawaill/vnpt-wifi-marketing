@@ -4,12 +4,14 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { AdapterConfig, adapters, ControllerAdapter } from './adapters/index.js';
 import { config } from './config.js';
+import { FAILURES_TO_WARN } from './health.js';
 import { open, seal, uuid7 } from './crypto.js';
-import { Row, Tx } from './db.js';
+import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, ListQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { thenRefreshPortal } from './portal-cache.js';
+import { radiusSecret } from './radius.js';
 import { landingUrl, sessionParams } from './session-params.js';
-import { httpUrl } from './util.js';
+import { httpUrl, normalizeMac } from './util.js';
 
 const base = {
   name: z.string().trim().min(1, 'Hãy nhập tên').max(200),
@@ -27,20 +29,22 @@ export function readSecrets(n: Row): AdapterConfig {
 export const fullConfig = (n: Row): AdapterConfig => ({ ...n.config, ...readSecrets(n) });
 
 /** Tách tham số theo khai báo của adapter thành phần thường và phần bí mật. Bí mật để trống = giữ giá trị cũ. */
-function splitConfig(a: ControllerAdapter, input: AdapterConfig, oldSecrets: AdapterConfig) {
+function splitConfig(a: ControllerAdapter, input: AdapterConfig, oldSecrets: AdapterConfig, moved = false) {
   const plain: AdapterConfig = {};
   const secrets: AdapterConfig = {};
   const errors: { field: string; message: string }[] = [];
   for (const f of a.configFields) {
+    if (f.when && !f.when.in.includes(input[f.when.key] ?? '')) continue;
     const v = (input[f.key] ?? '').trim() || (f.secret ? oldSecrets[f.key] ?? '' : '');
     const field = `config.${f.key}`;
     if (!v) {
-      if (f.required) errors.push({ field, message: `Hãy nhập ${f.label}` });
+      if (f.required) errors.push({ field, message: moved && f.secret ? `Địa chỉ thiết bị đã đổi, hãy nhập lại ${f.label}` : `Hãy nhập ${f.label}` });
       continue;
     }
     if (f.type === 'url' && !httpUrl(v)) errors.push({ field, message: 'Địa chỉ phải bắt đầu bằng http:// hoặc https://' });
     if (f.type === 'number' && !/^\d+$/.test(v)) errors.push({ field, message: 'Phải là số' });
     if (f.options && !f.options.some((o) => o.value === v)) errors.push({ field, message: 'Giá trị không hợp lệ' });
+    if (f.key === 'ap_mac' && !normalizeMac(v)) errors.push({ field, message: 'MAC không hợp lệ, ví dụ đúng: AA:BB:CC:DD:EE:FF' });
     (f.secret ? secrets : plain)[f.key] = v;
   }
   if (errors.length) throw new Problem(422, 'VALIDATION', 'Dữ liệu chưa hợp lệ', errors);
@@ -55,7 +59,8 @@ function adapterOf(vendor: string) {
 const portalUrl = (n: Row) => `${config.PUBLIC_URL}/${adapters.get(n.vendor)?.portalPath ?? 'p'}/${n.network_key}`;
 function show(n: Row) {
   const { secrets_enc, ...rest } = n;
-  return { ...rest, saved_secrets: Object.keys(readSecrets(n)), portal_url: portalUrl(n) };
+  const a = adapters.get(n.vendor);
+  return { ...rest, tested: a?.tested, can_list: !!a?.devices, down: n.check_failures >= FAILURES_TO_WARN, saved_secrets: Object.keys(readSecrets(n)), portal_url: portalUrl(n) };
 }
 
 @Controller('api/v1')
@@ -68,7 +73,11 @@ export class NetworkController {
 
   @Need('network:read') @Get('adapters')
   adapters() {
-    return { data: [...adapters.values()].map((a) => ({ id: a.id, name: a.displayName, fields: a.configFields })) };
+    return { data: [...adapters.values()].map((a) => ({
+      id: a.id, name: a.displayName, fields: a.configFields, tested: a.tested, limits: a.limits,
+      // Hãng có hai cách nối thì chỉ báo cần RADIUS khi không còn cách nào khác.
+      radius: !!a.radius?.({ via: 'api' }), can_list: !!a.devices, radius_on: config.RADIUS_PORT > 0,
+    })) };
   }
 
   @Need('network:read') @Get('networks')
@@ -102,9 +111,11 @@ export class NetworkController {
     return thenRefreshPortal(inTenant(me, async (tx) => {
       const before = await this.load(tx, id, 'FOR UPDATE');
       const old = readSecrets(before);
-      const { plain, secrets } = splitConfig(adapterOf(before.vendor), b.config, old);
+      // Đổi địa chỉ thiết bị thì phải nhập lại mật khẩu, để mật khẩu đã lưu không bị gửi tới một máy khác.
+      const moved = (b.config.url ?? '').trim() !== (before.config.url ?? '') && Object.keys(old).length > 0 && !!before.config.url;
+      const { plain, secrets } = splitConfig(adapterOf(before.vendor), b.config, moved ? {} : old, moved);
       const n = await tx.one(
-        `UPDATE networks SET name=$2, config=$3, secrets_enc=$4, session_defaults=$5, landing_url=$6, note=$7, updated_at=now(), updated_by=$8
+        `UPDATE networks SET name=$2, config=$3, secrets_enc=$4, session_defaults=$5, landing_url=$6, note=$7, check_failures=0, check_message='', checked_at=NULL, updated_at=now(), updated_by=$8
           WHERE id=$1 RETURNING *`,
         [id, b.name, plain, seal('secrets', JSON.stringify(secrets), id), b.session_defaults, b.landing_url, b.note, me.userId]);
       const changed = Object.keys(secrets).filter((k) => secrets[k] !== old[k]);
@@ -129,10 +140,29 @@ export class NetworkController {
   async verify(@Me() me: Actor, @Param('id', uuidParam) id: string) {
     const n = await inTenant(me, (tx) => this.load(tx, id));
     try {
-      return await adapterOf(n.vendor).verify(fullConfig(n), AbortSignal.timeout(10_000), n.network_key);
+      const r = await adapterOf(n.vendor).verify(fullConfig(n), AbortSignal.timeout(10_000), n.network_key);
+      if (r.ok && n.check_failures) await inTenant(me, (tx) => tx.count(`UPDATE networks SET check_failures = 0, check_message = '', checked_at = now() WHERE id = $1`, [id]));
+      return r;
     } catch (e) {
       return { ok: false, message: `Không kết nối được tới thiết bị: ${(e as Error).message}` };
     }
+  }
+
+  /** Danh sách AP mà thiết bị điều khiển đang quản lý, kèm AP nào đã khai báo rồi. */
+  @Need('network:write') @Get('networks/:id/devices')
+  async devices(@Me() me: Actor, @Param('id', uuidParam) id: string) {
+    const n = await inTenant(me, (tx) => this.load(tx, id));
+    const a = adapterOf(n.vendor);
+    if (!a.devices) throw new Problem(409, 'NOT_SUPPORTED', 'Hãng này không có API để lấy danh sách AP. Hãy thêm từng AP hoặc nhập từ file.');
+    let list;
+    try {
+      list = (await a.devices(fullConfig(n), AbortSignal.timeout(20_000))).filter((d) => d.mac);
+    } catch (e) {
+      throw new Problem(502, 'DEVICE_ERROR', `Không lấy được danh sách AP: ${(e as Error).message}`);
+    }
+    // MAC là duy nhất trên toàn hệ thống nên phải tra cả các đơn vị khác; chỉ báo là đã dùng, không nói của ai.
+    const used = new Set((await asSystem((tx) => tx.rows('SELECT upper(mac::text) AS mac FROM ap_macs WHERE mac = ANY($1::macaddr[])', [list.map((d) => d.mac)]))).map((m) => m.mac));
+    return { data: list.map((d) => ({ ...d, declared: used.has(d.mac) })) };
   }
 
   @Need('network:read') @Get('networks/:id/setup-guide')
@@ -140,8 +170,12 @@ export class NetworkController {
     const n = await inTenant(me, (tx) => this.load(tx, id));
     const a = adapterOf(n.vendor);
     const host = new URL(config.PUBLIC_URL).hostname;
+    const cfg = fullConfig(n);
+    const radius = !!a.radius?.(cfg);
     return {
-      portal_url: portalUrl(n), portal_ips: a.portalPath ? await resolve4(host).catch(() => []) : [], steps: a.setupSteps(portalUrl(n)),
+      portal_url: portalUrl(n), portal_ips: a.portalPath || radius ? await resolve4(host).catch(() => []) : [], steps: a.setupSteps(portalUrl(n), cfg),
+      tested: a.tested, limits: a.limits, files: a.files?.(portalUrl(n), cfg) ?? [],
+      radius: radius ? { on: config.RADIUS_PORT > 0, host, auth_port: config.RADIUS_PORT, acct_port: config.RADIUS_PORT + 1, secret: config.RADIUS_PORT ? radiusSecret(n.network_key) : '' } : null,
       walled_garden: [host, ...a.walledGarden()],
     };
   }

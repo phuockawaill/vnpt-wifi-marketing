@@ -136,7 +136,7 @@ test('webhook voucher được dùng: chỉ báo lần đầu của mỗi thiế
 
 test('webhook không gọi được vào mạng nội bộ khi chạy thật', async () => {
   const { stdout } = await new Promise((resolve, reject) => import('node:child_process').then(({ execFile }) => execFile(process.execPath, ['--input-type=module', '-e', `
-    const { isPublicAddress: f } = await import(${JSON.stringify(new URL('../dist/webhooks.js', import.meta.url).href)});
+    const { isPublicAddress: f } = await import(${JSON.stringify(new URL('../dist/safe-net.js', import.meta.url).href)});
     console.log(JSON.stringify(['127.0.0.1','10.1.2.3','169.254.169.254','172.20.0.1','192.168.1.1','100.100.0.1','::1','fd00::1','fe80::1','::ffff:10.0.0.1','2002:a00:1::','64:ff9b::a00:1','8.8.8.8','2606:4700::1111'].map(f)));
     process.exit();`], { env: { PATH: process.env.PATH, DATABASE_URL: process.env.TEST_DATABASE_URL, MASTER_KEY: Buffer.alloc(32, 7).toString('base64'), PUBLIC_URL: 'http://x.test' } }, (e, stdout) => (e ? reject(e) : resolve({ stdout })))));
   assert.deepEqual(JSON.parse(stdout), [...Array(12).fill(false), true, true]);

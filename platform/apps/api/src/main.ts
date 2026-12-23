@@ -26,6 +26,7 @@ import { LocationController } from './locations.js';
 import { NetworkController } from './networks.js';
 import { PortalController } from './portal.js';
 import { PrivacyController } from './privacy.js';
+import { startRadius } from './radius.js';
 import { ReportController } from './reports.js';
 import { SettingsController } from './settings.js';
 import { ShareController, SharedController } from './shares.js';
@@ -103,6 +104,7 @@ if (existsSync(admin)) {
 
 await app.listen(config.PORT);
 const stopJobs = startJobs();
+const stopRadius = startRadius();
 console.log(`WiFi Marketing đang chạy: ${config.PUBLIC_URL}/admin/`);
 
 let stopping = false;
@@ -111,6 +113,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     if (stopping) return;
     stopping = true;
     stopJobs();
+    stopRadius();
     await app.close();
     await events.stop(); // ghi nốt sự kiện còn trong hàng đợi
     await pool.end();

@@ -35,6 +35,10 @@ const body = z.object({ location_id: z.uuid('Hãy chọn địa điểm'), ...fi
 type Ap = z.infer<typeof body>;
 const importRow = z.object({ location: z.string().trim().min(1, 'Hãy nhập tên địa điểm'), ...fields }).superRefine(checkMacs);
 const query = listQuery.extend({ location_id: z.uuid().optional() });
+const deviceBody = z.object({
+  location_id: z.uuid('Hãy chọn địa điểm'),
+  devices: z.array(z.object({ mac, name: text(200), model: text(100) })).min(1, 'Hãy chọn ít nhất một AP').max(2000),
+});
 const importQuery = z.object({ mode: z.enum(['check', 'skip', 'strict']) });
 
 const SELECT = `
@@ -184,6 +188,22 @@ export class AccessPointController {
       const a = await this.load(tx, id!);
       await audit(tx, me, 'create', 'access_point', id!, null, a);
       return a;
+    }));
+  }
+
+  /** Thêm các AP chọn từ danh sách của thiết bị điều khiển vào một địa điểm. */
+  @Need('location:write') @Post('from-devices')
+  addDevices(@Me() me: Actor, @Body(valid(deviceBody)) b: z.infer<typeof deviceBody>) {
+    return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
+      await this.checkLocation(tx, b.location_id);
+      const wanted = new Map(b.devices.flatMap((d) => (d.mac ? [[d.mac, d] as const] : [])));
+      for (const m of await asSystem((sys) => sys.rows('SELECT upper(mac::text) AS mac FROM ap_macs WHERE mac = ANY($1::macaddr[])', [[...wanted.keys()]]))) wanted.delete(m.mac);
+      if (wanted.size) {
+        await reserveAps(tx, tenantId, wanted.size);
+        await insertAps(tx, me, tenantId, [...wanted].map(([m, d]) => ({ locationId: b.location_id, ap: { name: d.name || m, model: d.model, note: '', mac_lan: m, mac_24: null, mac_5: null } })));
+        await audit(tx, me, 'import', 'access_point', null, null, { imported: wanted.size, skipped: b.devices.length - wanted.size });
+      }
+      return { imported: wanted.size, skipped: b.devices.length - wanted.size };
     }));
   }
 

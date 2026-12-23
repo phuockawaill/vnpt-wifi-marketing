@@ -5,6 +5,8 @@ import type { ControllerAdapter } from './types.js';
 export const simulator: ControllerAdapter = {
   id: 'simulator',
   displayName: 'Thiết bị giả lập (để thử)',
+  tested: 'simulated',
+  limits: { time: true, speed: true, quota: true },
   configFields: [
     {
       key: 'behavior', label: 'Khi khách bấm kết nối', type: 'select', required: true,
