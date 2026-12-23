@@ -45,7 +45,7 @@ export const mikrotik: ControllerAdapter = {
     if (!u || !ctx.clientMac || !loginHost(u.hostname, cfg.login_host)) return { ok: false, errorCode: 'NOT_FROM_DEVICE' };
     // Dùng đường dẫn thay cho form: router thường chỉ có HTTP, và trình duyệt cảnh báo khi trang HTTPS gửi form sang HTTP.
     const open = (a: { username: string; password: string }): Extract<AuthResult, { ok: true }> => {
-      u.search = String(new URLSearchParams({ ...a, dst: connectedUrl(networkKey) }));
+      u.search = String(new URLSearchParams({ ...a, dst: connectedUrl(networkKey, ctx) }));
       return { ok: true, mode: 'browser_get', url: u.href };
     };
     if (!viaApi(cfg)) return handOver(ctx, grant, networkKey, open);

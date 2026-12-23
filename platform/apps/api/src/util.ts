@@ -26,3 +26,7 @@ export function parseUserAgent(ua: string) {
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ESC[c]!);
+
+/** Logo của đơn vị ở đầu trang công khai; chưa có thì dùng hình sóng WiFi. */
+export const brandMark = (logo?: string | null) => (logo ? `<img class="logo" src="/media/${logo}/480" alt="">`
+  : '<svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 19a26 26 0 0 1 36 0M12.5 26a17 17 0 0 1 23 0M19 33a8 8 0 0 1 10 0"/><circle cx="24" cy="39" r="2.6"/></svg>');

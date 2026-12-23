@@ -50,7 +50,7 @@ export const aruba = make({
   form(ctx, a, cfg, key) {
     const { switchip = '', ...rest } = ctx.vendor ?? {};
     if (!ARUBA_HOSTS.includes(switchip.toLowerCase()) && !loginHost(switchip, cfg.login_host)) return null;
-    return post(`https://${switchip}/cgi-bin/login`, { user: a.username, password: a.password, cmd: 'authenticate', ...rest, url: connectedUrl(key) });
+    return post(`https://${switchip}/cgi-bin/login`, { user: a.username, password: a.password, cmd: 'authenticate', ...rest, url: connectedUrl(key, ctx) });
   },
   setupSteps: (url) => [DECLARE, RADIUS,
     'Tạo mạng WiFi kiểu Guest. Splash page type chọn External, loại RADIUS Authentication.',
@@ -68,7 +68,7 @@ export const ruckus = make({
   }),
   form(ctx, a, cfg, key) {
     const sip = ctx.vendor?.sip ?? '';
-    return loginHost(sip, cfg.login_host) ? post(`http://${sip}:9997/${cfg.kind === 'smartzone' ? 'SubscriberPortal/hotspotlogin' : 'login'}`, { ...a, url: connectedUrl(key) }) : null;
+    return loginHost(sip, cfg.login_host) ? post(`http://${sip}:9997/${cfg.kind === 'smartzone' ? 'SubscriberPortal/hotspotlogin' : 'login'}`, { ...a, url: connectedUrl(key, ctx) }) : null;
   },
   setupSteps: (url) => [DECLARE, RADIUS,
     `Tạo Hotspot Service (WISPr). Login Page chọn External và nhập ${url}. Start Page chọn chuyển tới ${back(url)}`,
@@ -118,7 +118,7 @@ export const cisco = make({
   }),
   form(ctx, a, cfg, key) {
     const u = ctx.loginUrl ? new URL(ctx.loginUrl) : null;
-    return u && u.pathname === '/login.html' && loginHost(u.hostname, cfg.login_host) ? post(u.href, { buttonClicked: '4', err_flag: '0', ...a, redirectUrl: connectedUrl(key) }) : null;
+    return u && u.pathname === '/login.html' && loginHost(u.hostname, cfg.login_host) ? post(u.href, { buttonClicked: '4', err_flag: '0', ...a, redirectUrl: connectedUrl(key, ctx) }) : null;
   },
   setupSteps: (url) => [DECLARE, RADIUS,
     `Trong Web Auth, tạo parameter map kiểu webauth: Redirect for login nhập ${url}, Portal IPv4 Address nhập một địa chỉ IP của cổng khách.`,
@@ -146,7 +146,7 @@ export const coova = make({
     const v = ctx.vendor ?? {};
     const port = Number(v.uamport);
     if (!loginHost(v.uamip ?? '', cfg.login_host) || !Number.isInteger(port) || port < 1 || port > 65535 || !/^([0-9a-f]{2}){16,64}$/i.test(v.challenge ?? '')) return null;
-    return { ok: true, mode: 'browser_get', url: `http://${v.uamip}:${port}/logon?${new URLSearchParams({ username: a.username, password: uamPassword(a.password, v.challenge!, cfg.uam_secret ?? ''), userurl: connectedUrl(key) })}` };
+    return { ok: true, mode: 'browser_get', url: `http://${v.uamip}:${port}/logon?${new URLSearchParams({ username: a.username, password: uamPassword(a.password, v.challenge!, cfg.uam_secret ?? ''), userurl: connectedUrl(key, ctx) })}` };
   },
   setupSteps: (url) => ['Ở đây, tạo địa điểm và khai báo router bằng địa chỉ MAC của cổng phát WiFi cho khách.',
     'Trong cấu hình CoovaChilli, đặt HS_RADIUS là địa chỉ RADIUS ở trên, HS_RADSECRET là khóa chung ở trên.',

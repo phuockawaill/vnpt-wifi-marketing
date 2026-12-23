@@ -1,11 +1,12 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { creatorOf } from './assets.js';
-import { assetsOf, CreativeDocument, creativeDocument, find, TEMPLATES } from './creative-doc.js';
+import { assetsOf, CreativeDocument, creativeDocument, find, INDUSTRIES, TEMPLATES } from './creative-doc.js';
 import { uuid7 } from './crypto.js';
 import { Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { thenRefreshPortal } from './portal-cache.js';
+import { settingsOf } from './settings.js';
 import { SOCIAL_NAMES } from './social-providers.js';
 
 const FIRST_LOAD_MAX = 1.5 * 1024 * 1024;
@@ -70,8 +71,17 @@ export class CreativeController {
     return after;
   }
 
+  /** Người soạn trang không có quyền xem Cấu hình, nhưng cần logo và màu để áp vào mẫu. */
+  @Need('creative:read') @Get('brand')
+  brand(@Me() me: Actor) {
+    return inTenant(me, async (tx, id) => {
+      const s = settingsOf((await tx.one('SELECT settings FROM tenants WHERE id = $1', [id]))!.settings);
+      return { brand_name: s.brand_name, brand_logo: s.brand_logo, brand_accent: s.brand_accent };
+    });
+  }
+
   @Need('creative:read') @Get('templates')
-  templates() { return { data: TEMPLATES }; }
+  templates() { return { data: TEMPLATES, industries: Object.entries(INDUSTRIES).map(([id, name]) => ({ id, name })) }; }
 
   @Need('creative:read') @Get()
   list(@Me() me: Actor, @Query(valid(query)) q: z.infer<typeof query>) {

@@ -48,6 +48,10 @@ Máy chủ mới bắt đầu trống, không có dữ liệu mẫu.
 
 Tin OTP, tin chăm sóc khách và đăng nhập Google, Facebook, Zalo còn giả lập. Không bật các mục này cho khách thật.
 
+### Tên miền riêng cho từng đơn vị
+
+Vào **Cấu hình**, mục **Tên miền riêng**, nhập tên miền rồi tạo bản ghi CNAME theo hướng dẫn trên màn hình. Bấm **Kiểm tra**: máy chủ tự xin chứng chỉ HTTPS và chuyển cổng khách sang tên miền đó. Địa chỉ cũ vẫn chạy.
+
 ## 4. Lệnh thường dùng
 
 Chạy trong `/root/wifi-marketing`, dạng `bash may-chu/wifi.sh LỆNH`:

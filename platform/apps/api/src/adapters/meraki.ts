@@ -33,7 +33,7 @@ export const meraki: ControllerAdapter = {
   async authorize(_cfg, ctx, grant, _signal, networkKey) {
     if (!ctx.loginUrl) return { ok: false, errorCode: 'NOT_FROM_DEVICE' };
     const u = new URL(ctx.loginUrl);
-    u.searchParams.set('continue_url', connectedUrl(networkKey));
+    u.searchParams.set('continue_url', connectedUrl(networkKey, ctx));
     u.searchParams.set('duration', String(Math.min(MAX_S, grant.durationMin * 60)));
     return { ok: true, mode: 'browser_get', url: u.href };
   },

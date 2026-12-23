@@ -3,6 +3,7 @@ import { completeCampaigns } from './campaigns.js';
 import { asSystem } from './db.js';
 import { eraseInactive } from './guests.js';
 import { checkDevices } from './health.js';
+import { recheckDomains } from './domains.js';
 import { sendMail } from './mail.js';
 import { sendReports } from './report-mail.js';
 import { deliverWebhooks } from './webhooks.js';
@@ -47,7 +48,7 @@ const cleanUp = () => asSystem(async (tx) => {
 });
 
 export function startJobs() {
-  const run = () => Promise.all([remindLicenses(), cleanUp(), eraseInactive(), sendReports()]).catch((e) => console.error('Việc định kỳ lỗi:', e.message));
+  const run = () => Promise.all([remindLicenses(), cleanUp(), eraseInactive(), sendReports(), recheckDomains()]).catch((e) => console.error('Việc định kỳ lỗi:', e.message));
   void run();
   const timer = setInterval(run, 3600_000);
   const minute = setInterval(() => completeCampaigns().catch((e) => console.error('Chưa cập nhật được chiến dịch đạt KPI:', e.message)), 60_000);

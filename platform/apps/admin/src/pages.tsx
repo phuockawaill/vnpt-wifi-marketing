@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, download, Row } from './api';
 import { Column, Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
-export interface User { id: string; full_name: string; role: string; platform: boolean; permissions: string[]; tenant_id: string | null; tenant_name: string | null; email: string }
+export interface User { id: string; full_name: string; role: string; platform: boolean; permissions: string[]; tenant_id: string | null; tenant_name: string | null; email: string; brand_name?: string | null; brand_logo?: string | null }
 type Props = { me: User };
 export const can = (me: User, p: string) => me.permissions.includes(p);
 export const ROLES: Record<string, string> = { super_admin: 'Quản trị hệ thống', tenant_admin: 'Quản trị đơn vị', location_owner: 'Chủ địa điểm', brand: 'Nhà quảng cáo' };

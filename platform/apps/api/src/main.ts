@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { AccessPointController } from './access-points.js';
 import { AssetController } from './assets.js';
+import { DomainController, DomainPublicController } from './domains.js';
 import { AttentionController } from './attention.js';
 import { AuthController } from './auth.js';
 import { TwoFactorController } from './two-factor.js';
@@ -55,7 +56,7 @@ class RootController {
 @Module({
   controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, NetworkController, LocationController,
     AccessPointController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
-    GuestController, VoucherController, SettingsController, ShareController, SharedController, AttentionController,
+    GuestController, VoucherController, DomainController, DomainPublicController, SettingsController, ShareController, SharedController, AttentionController,
     SocialController, CareController, StopController, SegmentController, ReportMailController, ApiKeyController, WebhookController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
 })

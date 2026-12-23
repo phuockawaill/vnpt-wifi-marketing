@@ -55,3 +55,4 @@ dl { display: grid; gap: 2px; } dt { margin-top: 10px; font-size: 14px; color: v
 .figures { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; } .figures dd { font-size: 26px; font-weight: 700; }
 table { width: 100%; border-collapse: collapse; font-size: 16px; font-variant-numeric: tabular-nums; } th, td { padding: 8px 4px; text-align: right; border-bottom: 1px solid #c3cfdc; } th:first-child, td:first-child { text-align: left; } th { font-size: 14px; color: var(--soft); }
 #logins { display: grid; gap: 10px; } #logins[hidden] { display: none; }
+.logo { max-width: 220px; max-height: 110px; } .document .logo { justify-self: start; max-height: 72px; }

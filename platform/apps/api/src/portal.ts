@@ -7,6 +7,7 @@ import { noteCall } from './adapters/heard.js';
 import { activeCampaigns, choose, clockAt, counters } from './ads.js';
 import { isHttps } from './config.js';
 import { CreativeDocument, find, Method, methodsOf, waitOf } from './creative-doc.js';
+import { baseOf } from './domains.js';
 import { hashDevice, newToken, open, seal, uuid7 } from './crypto.js';
 import { asSystem, asTenant, Row } from './db.js';
 import { events, PortalEvent } from './events.js';
@@ -21,7 +22,7 @@ import { SessionParams } from './session-params.js';
 import { settingsOf } from './settings.js';
 import { readTicket, startLogin } from './social.js';
 import { SOCIAL } from './social-providers.js';
-import { escapeHtml, httpUrl, parseUserAgent } from './util.js';
+import { brandMark, escapeHtml, httpUrl, parseUserAgent } from './util.js';
 import { redeem } from './vouchers.js';
 
 const SESSION_MS = 15 * 60_000;
@@ -157,6 +158,13 @@ async function usesPixels(key: string): Promise<boolean> {
   return Promise.race([work(), new Promise<boolean>((r) => { timer = setTimeout(r, ADS_MS, false); })]).catch(() => false).finally(() => clearTimeout(timer));
 }
 
+/** Đọc chậm hay lỗi thì dùng hình mặc định, trang chào không được chờ. */
+async function brandOf(key: string) {
+  let timer: NodeJS.Timeout | undefined;
+  const work = findNetwork(key).then((n) => (n ? settingsOf(n.tenant_settings) : null));
+  return Promise.race([work, new Promise<null>((r) => { timer = setTimeout(r, ADS_MS, null); })]).catch(() => null).finally(() => clearTimeout(timer));
+}
+
 @Public()
 @Controller()
 export class PortalController {
@@ -167,6 +175,7 @@ export class PortalController {
 
   @Get('p/:key')
   async page(@Param('key') key: string, @Res() res: Response) {
+    const brand = await brandOf(key);
     if (await usesPixels(key)) res.setHeader('Content-Security-Policy', `${res.getHeader('Content-Security-Policy')}; connect-src 'self' https:`);
     res.setHeader('Cache-Control', 'no-store');
     res.type('html').send(`<!doctype html>
@@ -179,10 +188,10 @@ export class PortalController {
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/portal.css">
 </head>
-<body data-network="${escapeHtml(key)}">
+<body data-network="${escapeHtml(key)}"${brand ? ` style="--accent:${brand.brand_accent}"` : ''}>
 <main id="creative" hidden></main>
 <main id="plain">
-  <svg class="mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 19a26 26 0 0 1 36 0M12.5 26a17 17 0 0 1 23 0M19 33a8 8 0 0 1 10 0"/><circle cx="24" cy="39" r="2.6"/></svg>
+  ${brandMark(brand?.brand_logo)}
   <h1 id="title">WiFi</h1>
   <p id="message" role="status" aria-live="polite"></p>
   <button id="connect" type="button" hidden></button>
@@ -203,6 +212,7 @@ export class PortalController {
     if (!n || !adapter) throw new Problem(404, 'NETWORK_NOT_FOUND', 'Không tìm thấy mạng WiFi này');
 
     const ctx = adapter.parseRedirect(b.query);
+    if (n.domain && req.hostname === n.domain) ctx.base = baseOf(n);
     if (ctx.clientMac && !adapter.portalPath) noteCall(b.network_key, 'login', '');
     let gid = String(req.cookies?.[GID] ?? '');
     if (!/^[\w-]{43}$/.test(gid)) gid = newToken();

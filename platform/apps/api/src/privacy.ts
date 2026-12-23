@@ -10,7 +10,7 @@ import { findNetwork } from './portal-cache.js';
 import { settingsOf } from './settings.js';
 import { readTicket, startLogin } from './social.js';
 import { SOCIAL, SOCIAL_NAMES } from './social-providers.js';
-import { escapeHtml } from './util.js';
+import { brandMark, escapeHtml } from './util.js';
 
 const TOKEN_MS = 15 * 60_000;
 const otpBody = z.object({ phone: z.string().max(20), channel: z.enum(['sms', 'zalo']) });
@@ -48,8 +48,9 @@ export class PrivacyController {
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/portal.css">
 </head>
-<body class="page" data-network="${escapeHtml(key)}">
+<body class="page" data-network="${escapeHtml(key)}" style="--accent:${s.brand_accent}">
 <main class="document">
+  ${s.brand_logo ? brandMark(s.brand_logo) : ''}
   <h1>Dữ liệu của bạn</h1>
   <p class="soft">${escapeHtml(n.tenant_name)}</p>
   <section>

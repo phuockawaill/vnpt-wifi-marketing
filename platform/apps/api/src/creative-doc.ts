@@ -23,7 +23,7 @@ const question = z.object({
 }).refine((q) => !['single', 'multi'].includes(q.type) || q.options.length >= 2, { path: ['options'], message: 'Câu hỏi chọn cần ít nhất 2 lựa chọn' });
 
 const block = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('image'), asset_id: z.uuid('Hãy chọn ảnh'), alt: z.string().max(200).default(''), ...style }),
+  z.object({ type: z.literal('image'), asset_id: z.uuid('Hãy chọn ảnh'), alt: z.string().max(200).default(''), width: z.number().int().min(20).max(100).default(100), ...style }),
   z.object({ type: z.literal('slides'), asset_ids: z.array(z.uuid()).min(2, 'Cần ít nhất 2 ảnh').max(6), seconds: z.number().int().min(2).max(15).default(4), ...style }),
   z.object({ type: z.literal('text'), text: z.string().trim().min(1, 'Hãy nhập nội dung').max(2000), bold: z.boolean().default(false), ...style }),
   z.object({ type: z.literal('video'), asset_id: z.uuid('Hãy chọn video'), poster_id: z.uuid().nullable().default(null), wait_s: z.number().int().min(0).max(60).default(5), ...style }),
@@ -66,25 +66,70 @@ export const waitOf = (d: CreativeDocument) => Math.max(0, ...d.blocks.map((b) =
 export const find = <T extends Block['type']>(d: CreativeDocument, type: T) => d.blocks.find((b): b is Extract<Block, { type: T }> => b.type === type);
 
 const text = (t: string, more = {}) => ({ type: 'text', text: t, ...more });
-/** Mẫu dựng sẵn, không cần ảnh để dùng được ngay. */
-export const TEMPLATES = [
-  { id: 'simple', name: 'Lời chào và nút kết nối', document: { blocks: [text('Chào mừng quý khách', { size: 'xl', bold: true }), text('Truy cập Internet miễn phí.'), { type: 'connect' }] } },
-  { id: 'government', name: 'Cơ quan nhà nước: thông báo và khảo sát hài lòng', document: { accent: '#a3201c', blocks: [
-    text('Kính chào quý công dân', { size: 'l', bold: true }),
-    { type: 'survey', title: 'Mời đánh giá chất lượng phục vụ', purpose: 'Cải thiện chất lượng phục vụ', questions: [
-      { key: 'hai_long', label: 'Mức độ hài lòng của ông/bà?', type: 'single', options: ['Rất hài lòng', 'Hài lòng', 'Chưa hài lòng'], required: true },
-      { key: 'gop_y', label: 'Góp ý thêm', type: 'text' }] },
-    { type: 'connect', label: 'Bỏ qua, kết nối ngay' }] } },
-  { id: 'shop', name: 'Cửa hàng: ưu đãi có đếm ngược', document: { background: '#fff8ec', accent: '#b4400b', blocks: [
-    text('Ưu đãi hôm nay', { size: 'xl', bold: true }), text('Đưa màn hình này cho nhân viên để được giảm giá.'),
-    { type: 'countdown', until: '2030-12-31T21:00:00+07:00', text: 'Kết thúc sau' }, { type: 'connect' }] } },
-  { id: 'hotel', name: 'Khách sạn: nhập voucher', document: { background: '#f4f7f3', accent: '#1f5f4a', blocks: [
-    text('WiFi dành cho khách lưu trú', { size: 'l', bold: true }), text('Nhập mã trên phiếu nhận tại quầy lễ tân.'), { type: 'voucher', label: 'Kết nối' }] } },
-  { id: 'otp', name: 'Đăng nhập bằng số điện thoại', document: { blocks: [
+const single = (key: string, q: string, options: string[], required = true) => ({ key, label: q, type: 'single', options, required });
+const open = (key: string, q: string, field = '') => ({ key, label: q, type: 'text', field });
+const skip = { type: 'connect', label: 'Bỏ qua, kết nối ngay' };
+const SATISFIED = ['Rất hài lòng', 'Hài lòng', 'Chưa hài lòng'];
+
+export const INDUSTRIES = {
+  general: 'Dùng chung', cafe: 'Cà phê, nhà hàng', hotel: 'Khách sạn, lưu trú', hospital: 'Bệnh viện, phòng khám', government: 'Cơ quan nhà nước',
+  shop: 'Cửa hàng, siêu thị', school: 'Trường học', travel: 'Du lịch, sự kiện', beauty: 'Làm đẹp, thể thao',
+} as const;
+/** Mẫu dựng sẵn, không cần ảnh để dùng được ngay. Câu chữ là gợi ý để đơn vị sửa, không hứa thay một ưu đãi cụ thể nào. */
+export const TEMPLATES = ([
+  { id: 'simple', industry: 'general', name: 'Lời chào và nút kết nối', document: { blocks: [text('Chào mừng quý khách', { size: 'xl', bold: true }), text('Truy cập Internet miễn phí.'), { type: 'connect' }] } },
+  { id: 'otp', industry: 'general', name: 'Đăng nhập bằng số điện thoại', document: { blocks: [
     text('Kết nối WiFi miễn phí', { size: 'l', bold: true }), { type: 'otp', purpose: 'Xác thực khách và gửi thông tin ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Kết nối không cần số điện thoại' }] } },
-  { id: 'vinaphone', name: 'Miễn phí cho thuê bao Vinaphone', document: { accent: '#0066b3', blocks: [
+  { id: 'vinaphone', industry: 'general', name: 'Miễn phí cho thuê bao Vinaphone', document: { accent: '#0066b3', blocks: [
     text('WiFi miễn phí cho thuê bao Vinaphone', { size: 'l', bold: true }), text('Nhập số Vinaphone của bạn để nhận mã.'),
     { type: 'otp', carrier: 'vinaphone', purpose: 'Xác nhận thuê bao Vinaphone để cho truy cập miễn phí' }] } },
-  { id: 'social', name: 'Đăng nhập bằng mạng xã hội', document: { blocks: [
+  { id: 'social', industry: 'general', name: 'Đăng nhập bằng mạng xã hội', document: { blocks: [
     text('Kết nối WiFi miễn phí', { size: 'l', bold: true }), { type: 'social', providers: ['google', 'facebook', 'zalo'], purpose: 'Nhận ra khách quay lại và gửi thông tin ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Kết nối không cần đăng nhập' }] } },
-].map((t) => ({ ...t, document: creativeDocument.parse(t.document) }));
+
+  { id: 'cafe-menu', industry: 'cafe', name: 'Món mới và thực đơn', document: { background: '#fbf3e7', text: '#3a2416', accent: '#8a4b1f', blocks: [
+    text('Hôm nay uống gì?', { size: 'xl', bold: true }), text('Ghi tên món mới của quán ở đây.', { size: 'l' }), { type: 'connect', label: 'Vào WiFi và xem thực đơn' }] } },
+  { id: 'cafe-review', industry: 'cafe', name: 'Hỏi ý kiến sau bữa ăn', document: { background: '#fff8f0', text: '#3a2416', accent: '#b4400b', blocks: [
+    text('Món ăn hôm nay thế nào?', { size: 'l', bold: true }),
+    { type: 'survey', purpose: 'Cải thiện món ăn và phục vụ', questions: [single('mon_an', 'Món ăn, đồ uống', ['Rất ngon', 'Vừa miệng', 'Cần cải thiện']), single('phuc_vu', 'Phục vụ', SATISFIED), open('gop_y', 'Góp ý cho quán')] }, skip] } },
+  { id: 'cafe-member', industry: 'cafe', name: 'Mời làm khách thân thiết', document: { background: '#2b1d14', text: '#fdf1e3', accent: '#b45a14', blocks: [
+    text('Khách thân thiết của quán', { size: 'l', bold: true }), text('Để lại số điện thoại để nhận ưu đãi dành riêng cho bạn.'),
+    { type: 'otp', purpose: 'Xác thực khách thân thiết và gửi ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Vào WiFi, để sau' }] } },
+
+  { id: 'hotel', industry: 'hotel', name: 'Nhập mã tại quầy lễ tân', document: { background: '#f4f7f3', accent: '#1f5f4a', blocks: [
+    text('WiFi dành cho khách lưu trú', { size: 'l', bold: true }), text('Nhập mã trên phiếu nhận tại quầy lễ tân.'), { type: 'voucher', label: 'Kết nối' }] } },
+  { id: 'hotel-welcome', industry: 'hotel', name: 'Chào khách và dịch vụ', document: { background: '#f6f1e7', text: '#23313a', accent: '#7a5a1e', blocks: [
+    text('Kính chào quý khách', { size: 'xl', bold: true }), text('Lễ tân: gọi số 0\nBữa sáng: ghi giờ phục vụ\nTrả phòng: ghi giờ trả phòng', { align: 'left' }), { type: 'connect' }] } },
+  { id: 'hotel-review', industry: 'hotel', name: 'Đánh giá kỳ nghỉ', document: { background: '#eef4f7', text: '#173042', accent: '#1d5f86', blocks: [
+    text('Kỳ nghỉ của quý khách', { size: 'l', bold: true }),
+    { type: 'survey', purpose: 'Cải thiện dịch vụ lưu trú', questions: [single('phong', 'Phòng nghỉ', SATISFIED), single('nhan_vien', 'Nhân viên', SATISFIED), open('gop_y', 'Điều quý khách muốn chúng tôi làm tốt hơn')] }, skip] } },
+
+  { id: 'hospital', industry: 'hospital', name: 'Hướng dẫn người bệnh', document: { background: '#eef7f7', text: '#12363b', accent: '#0b6b74', blocks: [
+    text('Chào mừng đến khám bệnh', { size: 'l', bold: true }), text('1. Lấy số tại quầy tiếp đón\n2. Chờ gọi số ở phòng khám\n3. Nhận thuốc và thanh toán', { align: 'left' }), { type: 'connect', label: 'Kết nối WiFi' }] } },
+  { id: 'hospital-review', industry: 'hospital', name: 'Khảo sát hài lòng người bệnh', document: { background: '#f3f9fb', text: '#12363b', accent: '#0b5f8a', blocks: [
+    text('Ý kiến của người bệnh và người nhà', { size: 'l', bold: true }),
+    { type: 'survey', purpose: 'Cải thiện chất lượng khám chữa bệnh', questions: [single('thoi_gian', 'Thời gian chờ', ['Nhanh', 'Chấp nhận được', 'Quá lâu']), single('thai_do', 'Thái độ phục vụ', SATISFIED), open('gop_y', 'Góp ý thêm')] }, skip] } },
+
+  { id: 'government', industry: 'government', name: 'Khảo sát hài lòng của công dân', document: { accent: '#a3201c', blocks: [
+    text('Kính chào quý công dân', { size: 'l', bold: true }),
+    { type: 'survey', title: 'Mời đánh giá chất lượng phục vụ', purpose: 'Cải thiện chất lượng phục vụ', questions: [single('hai_long', 'Mức độ hài lòng của ông/bà?', SATISFIED), open('gop_y', 'Góp ý thêm')] }, skip] } },
+  { id: 'government-notice', industry: 'government', name: 'Thông báo và dịch vụ công trực tuyến', document: { background: '#fffaf2', text: '#3b1512', accent: '#a3201c', blocks: [
+    text('Trung tâm Phục vụ hành chính công', { size: 'l', bold: true }), text('Ông/bà có thể nộp hồ sơ và theo dõi kết quả trực tuyến.'),
+    { type: 'link', label: 'Cổng Dịch vụ công quốc gia', url: 'https://dichvucong.gov.vn' }, { type: 'connect', label: 'Kết nối WiFi miễn phí' }] } },
+
+  { id: 'shop', industry: 'shop', name: 'Ưu đãi có đếm ngược', document: { background: '#fff8ec', accent: '#b4400b', blocks: [
+    text('Ưu đãi hôm nay', { size: 'xl', bold: true }), text('Đưa màn hình này cho nhân viên để nhận ưu đãi.'),
+    { type: 'countdown', until: '2030-12-31T21:00:00+07:00', text: 'Kết thúc sau' }, { type: 'connect' }] } },
+  { id: 'shop-interest', industry: 'shop', name: 'Hỏi nhu cầu mua sắm', document: { background: '#f3f1fb', text: '#271d4a', accent: '#5a3fb0', blocks: [
+    text('Bạn đang tìm gì hôm nay?', { size: 'l', bold: true }),
+    { type: 'survey', purpose: 'Giới thiệu hàng hóa phù hợp', ask_gender: true, questions: [{ key: 'nhom_hang', label: 'Nhóm hàng quan tâm', type: 'multi', options: ['Thực phẩm', 'Gia dụng', 'Thời trang', 'Điện tử'], required: true }, open('ten', 'Tên của bạn', 'display_name')] }, skip] } },
+
+  { id: 'school', industry: 'school', name: 'Thông báo của nhà trường', document: { background: '#eef4ff', text: '#15294d', accent: '#1f4fa3', blocks: [
+    text('Chào mừng đến trường', { size: 'xl', bold: true }), text('Ghi thông báo dành cho học sinh, sinh viên và phụ huynh ở đây.'), { type: 'connect', label: 'Kết nối WiFi' }] } },
+  { id: 'travel', industry: 'travel', name: 'Chào du khách', document: { background: '#e9f6ef', text: '#12382a', accent: '#13684a', blocks: [
+    text('Chào mừng du khách', { size: 'xl', bold: true }), text('Welcome!', { size: 'l' }), text('Ghi giờ mở cửa và số điện thoại hỗ trợ ở đây.'), { type: 'connect', label: 'Kết nối WiFi / Connect' }] } },
+  { id: 'event', industry: 'travel', name: 'Sự kiện, hội nghị', document: { background: '#14213d', text: '#f7f4ea', accent: '#a85a00', blocks: [
+    text('Tên sự kiện', { size: 'xl', bold: true }), { type: 'countdown', until: '2030-12-31T08:00:00+07:00', text: 'Khai mạc sau' }, text('Ghi địa điểm và chương trình ở đây.'), { type: 'connect', label: 'Vào WiFi sự kiện' }] } },
+  { id: 'beauty', industry: 'beauty', name: 'Đặt lịch và tư vấn', document: { background: '#fdf1f4', text: '#4a1f30', accent: '#a83262', blocks: [
+    text('Dành thời gian cho bạn', { size: 'l', bold: true }),
+    { type: 'survey', purpose: 'Tư vấn dịch vụ phù hợp', questions: [{ key: 'dich_vu', label: 'Dịch vụ bạn quan tâm', type: 'multi', options: ['Chăm sóc da', 'Tóc', 'Móng', 'Thể hình'], required: true }, open('ten', 'Tên của bạn', 'display_name')] }, skip] } },
+] as { id: string; industry: keyof typeof INDUSTRIES; name: string; document: object }[]).map((t) => ({ ...t, document: creativeDocument.parse(t.document) }));

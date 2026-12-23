@@ -53,7 +53,7 @@ export async function thenRefreshPortal<T>(work: Promise<T>): Promise<T> {
 }
 
 export const findNetwork = (key: string) => portalCache.get(`n:${key}`, () => asSystem((tx) => tx.one(
-  `SELECT n.*, t.name AS tenant_name, t.timezone, t.settings AS tenant_settings,
+  `SELECT n.*, t.name AS tenant_name, t.timezone, t.settings AS tenant_settings, CASE WHEN t.domain_ok_at IS NOT NULL THEN t.domain END AS domain,
           coalesce((SELECT l.expires_on + ${GRACE_DAYS} >= (now() AT TIME ZONE t.timezone)::date FROM licenses l WHERE l.tenant_id = t.id), false) AS licensed,
           (SELECT max(version) FROM privacy_policies p WHERE p.tenant_id = t.id) AS policy_version
      FROM networks n JOIN tenants t ON t.id = n.tenant_id

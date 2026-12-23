@@ -4,7 +4,7 @@ import { Actor, inTenant, Me, Need, permissionsOf } from './http.js';
 import { FAILURES_TO_WARN } from './health.js';
 import { ownerOf } from './locations.js';
 
-interface Item { kind: 'creative' | 'campaign' | 'ap' | 'license' | 'network'; text: string; to: string }
+interface Item { kind: 'creative' | 'campaign' | 'ap' | 'license' | 'network' | 'domain'; text: string; to: string }
 
 /** Những việc cần người dùng để ý, tính ngay lúc mở trang nên luôn đúng hiện trạng và tự hết khi đã xử lý. */
 @Controller('api/v1')
@@ -45,6 +45,10 @@ export class AttentionController {
              FROM campaigns c JOIN tenants t ON t.id = c.tenant_id WHERE c.deleted_at IS NULL`))!;
         push('campaign', '/campaigns?status=completed', c.done, `${c.done} chiến dịch đạt chỉ tiêu trong 7 ngày qua`);
         push('campaign', '/campaigns?status=running', c.ending, `${c.ending} chiến dịch kết thúc trong 3 ngày tới`);
+      }
+      if (can('settings:write')) {
+        const t = await tx.one(`SELECT domain FROM tenants WHERE id = $1 AND domain_ok_at IS NOT NULL AND domain_error <> ''`, [tenantId]);
+        if (t) push('domain', '/settings', 1, `Tên miền ${t.domain} không mở được`);
       }
       if (can('network:write')) {
         const { n } = (await tx.one('SELECT count(*) AS n FROM networks WHERE deleted_at IS NULL AND check_failures >= $1', [FAILURES_TO_WARN]))!;

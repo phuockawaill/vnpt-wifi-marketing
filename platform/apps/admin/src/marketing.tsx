@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { Brand, Domain } from './brand';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, download, Row } from './api';
@@ -330,18 +331,18 @@ function Guest({ id, onRemoved }: { id: string; onRemoved: () => void }) {
 }
 
 // ---- Cấu hình
-export function Settings() {
+export function Settings({ onBrand }: { onBrand: () => void }) {
   const { data, error } = useLoad<Row>('/settings');
   const [saved, setSaved] = useState(false);
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!data) return <p className="muted">Đang tải…</p>;
   const logins = [{ value: 'off', label: 'Tắt' }, ...data.social_channels.map((c: Row) => ({ value: c.id, label: c.name }))];
   const channels = [{ value: 'off', label: 'Tắt' }, ...data.channels.map((c: Row) => ({ value: c.id, label: c.name }))];
-  return <Page title="Cấu hình">{saved && <Notice kind="ok">Đã lưu.</Notice>}<div className="panel narrow"><Form initial={data} fields={[
+  return <Page title="Cấu hình"><Brand settings={data} onSaved={onBrand} /><Domain />{saved && <Notice kind="ok">Đã lưu.</Notice>}<section className="panel narrow"><h2>Dữ liệu khách và kênh gửi tin</h2><Form initial={data} fields={[
     { name: 'policy', label: 'Chính sách dữ liệu', type: 'textarea', help: `Khách đọc trước khi đồng ý chia sẻ thông tin. ${data.policy_version ? `Đang dùng bản ${data.policy_version}. ` : 'Chưa có chính sách nên chưa dùng được khảo sát và OTP. '}Sửa nội dung sẽ tạo bản mới, bản cũ vẫn được giữ.` },
     { name: 'privacy_contact', label: 'Liên hệ về dữ liệu cá nhân', help: 'Email hoặc số điện thoại hiện trên trang chính sách.' },
     { name: 'retention_months', label: 'Giữ hồ sơ khách không quay lại', type: 'number', required: true, unit: 'tháng', half: true, help: 'Quá thời hạn này hồ sơ tự xóa.' },
     { name: 'otp_sms', label: 'Gửi qua SMS', type: 'select', required: true, options: channels, section: 'SMS và Zalo: mã xác thực, tin chăm sóc khách' }, { name: 'otp_zalo', label: 'Gửi qua Zalo', type: 'select', required: true, options: channels },
     ...['google', 'facebook', 'zalo'].map((k, i): Field => ({ name: `social_${k}`, label: SOURCE[k]!, type: 'select', required: true, options: logins, ...(i ? {} : { section: 'Khách đăng nhập WiFi bằng mạng xã hội', help: 'Chỉ bật giả lập để thử. Khách thật cần ứng dụng đăng ký với từng nhà cung cấp.' }) })),
-  ]} submit={({ channels: _a, social_channels: _d, policy_version: _b, policy_at: _c, ...v }) => { setSaved(false); return api('PUT', '/settings', v).then(() => setSaved(true)); }} /></div></Page>;
+  ]} submit={({ channels: _a, social_channels: _d, policy_version: _b, policy_at: _c, ...v }) => { setSaved(false); return api('PUT', '/settings', v).then(() => setSaved(true)); }} /></section></Page>;
 }

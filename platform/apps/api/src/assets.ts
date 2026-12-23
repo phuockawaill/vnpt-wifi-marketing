@@ -81,6 +81,7 @@ export class AssetController {
       if (await tx.one('SELECT 1 FROM creative_versions WHERE document::text LIKE $1 LIMIT 1', [`%${id}%`])) {
         throw new Problem(409, 'ASSET_IN_USE', 'File đang được dùng trong một trang quảng cáo');
       }
+      if (await tx.one(`SELECT 1 FROM tenants WHERE id = $1 AND settings->>'brand_logo' = $2`, [a.tenant_id, id])) throw new Problem(409, 'ASSET_IN_USE', 'Ảnh đang là logo của đơn vị');
       await tx.count('UPDATE assets SET deleted_at = now() WHERE id = $1', [id]);
       await tx.count('DELETE FROM asset_files WHERE asset_id = $1', [id]);
       await audit(tx, me, 'delete', 'asset', id, a);

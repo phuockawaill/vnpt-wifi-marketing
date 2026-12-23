@@ -62,6 +62,9 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Gửi tin SMS, Zalo cho khách theo nhóm (đang giả lập): chỉ tới khách còn đồng ý nhận ưu đãi, nhãn [QC], liên kết từ chối, từ 7 đến 22 giờ, tối đa 3 tin mỗi khách trong 24 giờ theo Nghị định 91/2020/NĐ-CP, hẹn giờ, hủy, xem kết quả từng người.
 - Thử nghiệm A/B giữa các trang của một chiến dịch: mỗi thiết bị chỉ thấy một trang, giữ nguyên tỉ lệ hoặc tự dồn cho trang có tỉ lệ bấm cao hơn. Mỗi trang cần 100 thiết bị xem thì mới kết luận hay dồn; chế độ tự dồn luôn giữ 10% khách chia đều. Chọn trang tốt hơn bằng một nút.
 - Pixel của bên thứ ba cho từng chiến dịch (lượt xem, lượt bấm; biến `{campaign_id}`, `{location_id}`, `{ts}`). Để trống là tắt. Chỉ gọi khi khách đánh dấu cho phép đúng đối tác đó (Điều 28 Luật Bảo vệ dữ liệu cá nhân 2025), lưu bằng chứng, bỏ dấu là rút lại. Pixel chạy từ trình duyệt của khách, thường tới nơi sau khi đã có mạng; muốn đếm lượt xem trước khi kết nối thì thêm tên miền của đối tác vào danh sách cho phép của thiết bị WiFi. Với thiết bị nhận form đăng nhập từ trình duyệt thì bắt buộc phải thêm. Đối tác ở nước ngoài: bộ phận pháp chế cần xem nghĩa vụ khi chuyển dữ liệu xuyên biên giới.
+- Thư viện mẫu trang chào theo ngành (cà phê, khách sạn, bệnh viện, cơ quan nhà nước, cửa hàng, trường học, du lịch, làm đẹp). Nút "Xem trên điện thoại" hiện mã QR mở trang đang soạn, có hạn 7 ngày.
+- Thương hiệu từng đơn vị: tên, logo, màu chính hiện ở trang chào, trang dữ liệu của khách và trang quản trị.
+- Tên miền riêng cho cổng khách của từng đơn vị (Cấu hình). Chỉ dùng sau khi phần mềm tự mở thử tên miền và thấy đúng máy chủ này; kiểm lại mỗi giờ, hỏng thì báo ở Cần chú ý. Bộ cài máy chủ tự xin chứng chỉ; trên Render phải thêm tên miền trong Custom Domains trước.
 - Mục Cần chú ý ở trang tổng quan; xem và đổi ưu tiên chiến dịch theo địa điểm.
 
 ## Đang giả lập

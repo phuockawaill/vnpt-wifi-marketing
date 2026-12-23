@@ -2,6 +2,8 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, Row } from './api';
 import { alertError, can, Share, useLoad, User } from './pages';
+import { PhonePreview } from './qr';
+import { NewCreative } from './templates';
 import { Confirm, Dialog, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
 export const CREATIVE_STATUS: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = {
@@ -13,7 +15,7 @@ export function Creatives({ me }: { me: User }) {
   const [params] = useSearchParams();
   const [status, setStatus] = useState(params.get('status') ?? '');
   const list = useList('/creatives', status && `&status=${status}`);
-  const { data: templates } = useLoad<{ data: Row[] }>('/creatives/templates');
+  const { data: templates } = useLoad<{ data: Row[]; industries: Row[] }>('/creatives/templates');
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
   const act = (c: Row, what: string) => api('POST', `/creatives/${c.id}/${what}`).then(list.reload, alertError);
@@ -32,10 +34,7 @@ export function Creatives({ me }: { me: User }) {
         actions={(c) => <>{can(me, 'creative:approve') && c.status === 'pending' && <button className="link" onClick={() => navigate(`/creatives/${c.id}`)}>Xem và duyệt</button>}
           {(c.status !== 'pending' || !can(me, 'creative:approve')) && <button className="link" onClick={() => navigate(`/creatives/${c.id}`)}>Mở</button>}
           <More label={c.name} items={[['Nhân bản', () => act(c, 'clone')], c.status !== 'archived' && ['Lưu trữ', () => act(c, 'archive')]]} /></>} />
-      {creating && <Dialog title="Tạo trang quảng cáo" onClose={() => setCreating(false)}>
-        <Form fields={[{ name: 'name', label: 'Tên trang', required: true, help: 'Chỉ dùng trong trang quản trị, khách không thấy.' }, { name: 'template', label: 'Mẫu', type: 'select', required: true, options: templates!.data.map((t) => ({ value: t.id, label: t.name })) }]}
-          initial={{ template: templates!.data[0]!.id }} submitLabel="Tạo" onCancel={() => setCreating(false)}
-          submit={(v) => api('POST', '/creatives', { name: v.name, document: templates!.data.find((t) => t.id === v.template)!.document }).then((c) => navigate(`/creatives/${c.id}`))} /></Dialog>}
+      {creating && <NewCreative templates={templates!.data} industries={templates!.industries} onClose={() => setCreating(false)} onDone={(c) => navigate(`/creatives/${c.id}`)} />}
     </Page>
   );
 }
@@ -125,7 +124,7 @@ function BlockFields({ b, set }: { b: Row; set: (o: Row) => void }) {
   const purpose = <Text label="Mục đích thu thập, khách sẽ đọc thấy" value={b.purpose} set={(purpose) => set({ purpose })} />;
   return <div className="form">
     {b.type === 'text' && <><Text label="Nội dung" long value={b.text} set={(text) => set({ text })} /><Check label="In đậm" value={b.bold} set={(bold) => set({ bold })} /></>}
-    {b.type === 'image' && <><Asset label="Ảnh" kind="image" value={b.asset_id} set={(asset_id) => set({ asset_id })} /><Text label="Mô tả ảnh cho người dùng trình đọc màn hình" value={b.alt} set={(alt) => set({ alt })} /></>}
+    {b.type === 'image' && <><Asset label="Ảnh" kind="image" value={b.asset_id} set={(asset_id) => set({ asset_id })} /><Text label="Mô tả ảnh cho người dùng trình đọc màn hình" value={b.alt} set={(alt) => set({ alt })} /><Num label="Chiều rộng (%)" value={b.width ?? 100} set={(width) => set({ width })} min={20} max={100} /></>}
     {b.type === 'slides' && <>{[...b.asset_ids, ...(b.asset_ids.length < 6 ? [''] : [])].map((id: string, i: number) => <Asset key={`${i}-${id}`} label={`Ảnh ${i + 1}`} kind="image" value={id} set={(x) => set({ asset_ids: [...b.asset_ids.slice(0, i), x, ...b.asset_ids.slice(i + 1)] })} clear={() => set({ asset_ids: b.asset_ids.filter((_: string, k: number) => k !== i) })} />)}
       <Num label="Đổi ảnh sau (giây)" value={b.seconds} set={(seconds) => set({ seconds })} min={2} max={15} /></>}
     {b.type === 'video' && <><Asset label="Video" kind="video" value={b.asset_id} set={(asset_id) => set({ asset_id })} /><Asset label="Ảnh bìa" kind="image" value={b.poster_id} set={(poster_id) => set({ poster_id })} clear={() => set({ poster_id: null })} />
@@ -216,7 +215,7 @@ export function CreativeEditor({ me }: { me: User }) {
   const send = async (what: string) => { if (dirty) await save(); await api('POST', `/creatives/${id}/${what}`); };
   const canSend = dirty || c.status === 'draft' || c.status === 'rejected';
   return (
-    <Page title={c.name} actions={<><button className="quiet" onClick={() => (dirty ? setAsking('leave') : navigate('/creatives'))}>Quay lại</button><button className="quiet" disabled={dirty} title={dirty ? 'Hãy lưu trước' : undefined} onClick={() => setAsking('share')}>Chia sẻ</button>
+    <Page title={c.name} actions={<><button className="quiet" onClick={() => (dirty ? setAsking('leave') : navigate('/creatives'))}>Quay lại</button><button className="quiet" disabled={dirty} title={dirty ? 'Hãy lưu trước' : undefined} onClick={() => setAsking('phone')}>Xem trên điện thoại</button><button className="quiet" disabled={dirty} title={dirty ? 'Hãy lưu trước' : undefined} onClick={() => setAsking('share')}>Chia sẻ</button>
       {c.status === 'pending' && approver && !dirty ? <><button className="quiet" disabled={busy} onClick={() => setAsking('reject')}>Từ chối</button><button disabled={busy} onClick={() => run(() => send('approve'), 'Đã duyệt. Chiến dịch dùng trang này sẽ hiện bản mới.')}>Duyệt</button></>
         : <><button className="quiet" disabled={busy || !dirty} onClick={() => run(save, 'Đã lưu nháp.')}>Lưu nháp</button>
           {approver && mine ? <button disabled={busy || !canSend} onClick={() => run(() => send('approve'), 'Đã lưu và duyệt.')}>Lưu và duyệt</button>
@@ -237,6 +236,7 @@ export function CreativeEditor({ me }: { me: User }) {
         </div>
         <Preview doc={doc} />
       </div>
+      {asking === 'phone' && <PhonePreview id={id!} onClose={() => setAsking('')} />}
       {asking === 'share' && <Dialog title="Chia sẻ bản xem trước" onClose={() => setAsking('')}><Share kind="creative" id={id!} /></Dialog>}
       {asking === 'reject' && <Dialog title="Từ chối trang" onClose={() => setAsking('')}><Form fields={[{ name: 'reason', label: 'Lý do', type: 'textarea', required: true, help: 'Người tạo trang sẽ đọc được.' }]} initial={{}} submitLabel="Từ chối" onCancel={() => setAsking('')} submit={(v) => api('POST', `/creatives/${id}/reject`, v).then(load).then(() => { setAsking(''); setNote({ kind: 'ok', text: 'Đã từ chối.' }); })} /></Dialog>}
       {asking === 'leave' && <Confirm title="Bỏ thay đổi chưa lưu?" text="Các thay đổi từ lần lưu gần nhất sẽ mất." action="Bỏ thay đổi" onClose={() => setAsking('')} run={async () => navigate('/creatives')} />}

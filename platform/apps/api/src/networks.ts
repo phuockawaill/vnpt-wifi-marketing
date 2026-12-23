@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } fr
 import { resolve4 } from 'node:dns/promises';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { baseOf } from './domains.js';
 import { AdapterConfig, adapters, ControllerAdapter } from './adapters/index.js';
 import { config } from './config.js';
 import { FAILURES_TO_WARN } from './health.js';
@@ -56,17 +57,20 @@ function adapterOf(vendor: string) {
   if (!a) throw new Problem(422, 'VALIDATION', 'Dữ liệu chưa hợp lệ', [{ field: 'vendor', message: 'Hãng này chưa được hỗ trợ' }]);
   return a;
 }
-const portalUrl = (n: Row) => `${config.PUBLIC_URL}/${adapters.get(n.vendor)?.portalPath ?? 'p'}/${n.network_key}`;
+const portalUrl = (n: Row) => `${baseOf(n)}/${adapters.get(n.vendor)?.portalPath ?? 'p'}/${n.network_key}`;
 function show(n: Row) {
   const { secrets_enc, ...rest } = n;
   const a = adapters.get(n.vendor);
   return { ...rest, tested: a?.tested, can_list: !!a?.devices, down: n.check_failures >= FAILURES_TO_WARN, saved_secrets: Object.keys(readSecrets(n)), portal_url: portalUrl(n) };
 }
 
+/** Tên miền riêng của đơn vị, khi đã kiểm tra xong. */
+const DOMAIN = '(SELECT t.domain FROM tenants t WHERE t.id = n.tenant_id AND t.domain_ok_at IS NOT NULL) AS domain';
+
 @Controller('api/v1')
 export class NetworkController {
   private async load(tx: Tx, id: string, lock = '') {
-    const n = await tx.one(`SELECT * FROM networks WHERE id = $1 AND deleted_at IS NULL ${lock}`, [id]);
+    const n = await tx.one(`SELECT *, ${DOMAIN} FROM networks n WHERE id = $1 AND deleted_at IS NULL ${lock}`, [id]);
     if (!n) throw notFound('Wifi Network');
     return n;
   }
@@ -84,7 +88,7 @@ export class NetworkController {
   list(@Me() me: Actor, @Query(valid(listQuery)) q: ListQuery) {
     return inTenant(me, async (tx) => {
       const p = page(await tx.rows(
-        `SELECT n.*, (SELECT count(*) FROM locations l WHERE l.network_id = n.id AND l.deleted_at IS NULL) AS location_count
+        `SELECT n.*, ${DOMAIN}, (SELECT count(*) FROM locations l WHERE l.network_id = n.id AND l.deleted_at IS NULL) AS location_count
            FROM networks n WHERE n.deleted_at IS NULL AND n.name ILIKE $1 AND ($2::uuid IS NULL OR n.id < $2)
           ORDER BY n.id DESC LIMIT $3`, [like(q.q), q.cursor ?? null, q.limit + 1]), q.limit);
       return { ...p, data: p.data.map(show) };
@@ -98,7 +102,7 @@ export class NetworkController {
       const id = uuid7();
       const n = await tx.one(
         `INSERT INTO networks (id, tenant_id, name, network_key, vendor, config, secrets_enc, session_defaults, landing_url, note, created_by, updated_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *, ${DOMAIN.replaceAll('n.tenant_id', 'networks.tenant_id')}`,
         [id, tenantId, b.name, randomBytes(9).toString('base64url'), b.vendor, plain, seal('secrets', JSON.stringify(secrets), id),
           b.session_defaults, b.landing_url, b.note, me.userId]);
       await audit(tx, me, 'create', 'network', id, null, n);
@@ -116,7 +120,7 @@ export class NetworkController {
       const { plain, secrets } = splitConfig(adapterOf(before.vendor), b.config, moved ? {} : old, moved);
       const n = await tx.one(
         `UPDATE networks SET name=$2, config=$3, secrets_enc=$4, session_defaults=$5, landing_url=$6, note=$7, check_failures=0, check_message='', checked_at=NULL, updated_at=now(), updated_by=$8
-          WHERE id=$1 RETURNING *`,
+          WHERE id=$1 RETURNING *, ${DOMAIN.replaceAll('n.tenant_id', 'networks.tenant_id')}`,
         [id, b.name, plain, seal('secrets', JSON.stringify(secrets), id), b.session_defaults, b.landing_url, b.note, me.userId]);
       const changed = Object.keys(secrets).filter((k) => secrets[k] !== old[k]);
       await audit(tx, me, 'update', 'network', id, before, { ...n, secrets_changed: changed });
@@ -169,7 +173,7 @@ export class NetworkController {
   async guide(@Me() me: Actor, @Param('id', uuidParam) id: string) {
     const n = await inTenant(me, (tx) => this.load(tx, id));
     const a = adapterOf(n.vendor);
-    const host = new URL(config.PUBLIC_URL).hostname;
+    const host = new URL(baseOf(n)).hostname;
     const cfg = fullConfig(n);
     const radius = !!a.radius?.(cfg);
     return {

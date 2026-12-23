@@ -64,7 +64,11 @@ window.WifiRender = function (root, doc, o) {
   }
 
   var MAKE = {
-    image: function (b, i) { return picture(b.asset_id, b.alt, i < 2); },
+    image: function (b, i) {
+      var p = picture(b.asset_id, b.alt, i < 2);
+      if (b.width < 100) { p.style.width = b.width + '%'; p.style.display = 'inline-block'; }
+      return p;
+    },
     slides: function (b) {
       var box = el('div', { className: 'slides' }, b.asset_ids.map(function (id, i) { return picture(id, '', i === 0); })), at = 0;
       box.children[0].className = 'on';

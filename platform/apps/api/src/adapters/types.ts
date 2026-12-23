@@ -22,6 +22,8 @@ export interface RedirectContext {
   originalUrl: string | null;
   /** Tham số riêng của hãng cần gửi trả nguyên văn khi cấp quyền. */
   vendor?: Record<string, string>;
+  /** Địa chỉ gốc của cổng khách khi đơn vị dùng tên miền riêng. */
+  base?: string;
 }
 export interface Grant {
   durationMin: number;

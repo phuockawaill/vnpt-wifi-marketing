@@ -14,17 +14,20 @@ import { Dialog, Form, messageOf, Notice } from './ui';
 import './style.css';
 
 const Mark = () => <svg className="mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 19a26 26 0 0 1 36 0M12.5 26a17 17 0 0 1 23 0M19 33a8 8 0 0 1 10 0" /><circle cx="24" cy="39" r="2.6" /></svg>;
-const Gate = ({ title, children }: { title: string; children: ReactNode }) => <main className="gate"><Mark /><h1>{title}</h1>{children}</main>;
+const Gate = ({ title, logo, children }: { title: string; logo?: string | null; children: ReactNode }) => <main className="gate">{logo ? <img className="logo" src={`/media/${logo}/480`} alt="" /> : <Mark />}<h1>{title}</h1>{children}</main>;
 
 function Login({ onDone }: { onDone: () => void }) {
   const [forgot, setForgot] = useState(false);
   const [sent, setSent] = useState('');
   const [first, setFirst] = useState<Row | null>(null);
+  const [brand, setBrand] = useState<Row>({ name: '', logo: null });
+  // Mở từ tên miền riêng thì trang đăng nhập mang tên và logo của đơn vị.
+  useEffect(() => { fetch('/portal/v1/brand').then((r) => r.json()).then((b) => b.name && setBrand(b), () => {}); }, []);
   if (first) return <Gate title="Nhập mã xác thực"><Form key="code" fields={[{ name: 'code', label: 'Mã trong ứng dụng xác thực', code: true, required: true, help: 'Mất điện thoại thì nhập một mã dự phòng.' }]} initial={{}} submitLabel="Đăng nhập" submit={(v) => login(first.login, first.password, v.code).then(onDone)} />
     <button className="link" onClick={() => setFirst(null)}>Quay lại đăng nhập</button></Gate>;
   if (forgot) return <Gate title="Quên mật khẩu">{sent ? <Notice kind="ok">{sent}</Notice> : <Form key="forgot" fields={[{ name: 'email', label: 'Email của tài khoản', type: 'email', required: true }]} initial={{}} submitLabel="Gửi liên kết đặt lại" submit={(v) => api('POST', '/auth/password/forgot', v).then((r) => setSent(r.message))} />}
     <button className="link" onClick={() => { setForgot(false); setSent(''); }}>Quay lại đăng nhập</button></Gate>;
-  return <Gate title="WiFi Marketing"><Form key="login" fields={[{ name: 'login', label: 'Tên đăng nhập hoặc email', required: true }, { name: 'password', label: 'Mật khẩu', type: 'password', required: true }]} initial={{ login: '', password: '' }} submitLabel="Đăng nhập" submit={(v) => login(v.login, v.password).then(onDone, (e) => { if (e instanceof ApiError && e.code === 'CODE_REQUIRED') setFirst(v); else throw e; })} />
+  return <Gate title={brand.name || 'WiFi Marketing'} logo={brand.logo}><Form key="login" fields={[{ name: 'login', label: 'Tên đăng nhập hoặc email', required: true }, { name: 'password', label: 'Mật khẩu', type: 'password', required: true }]} initial={{ login: '', password: '' }} submitLabel="Đăng nhập" submit={(v) => login(v.login, v.password).then(onDone, (e) => { if (e instanceof ApiError && e.code === 'CODE_REQUIRED') setFirst(v); else throw e; })} />
     <button className="link" onClick={() => setForgot(true)}>Quên mật khẩu?</button></Gate>;
 }
 function Reset() {
@@ -48,7 +51,7 @@ const UNIT_MENU: [string, [string, string, string][]][] = [
   ['Cài đặt', [['/users', 'Người dùng', 'user:read'], ['/settings', 'Cấu hình', 'settings:read'], ['/integrations', 'Kết nối phần mềm', 'integration:write'], ['/audit', 'Nhật ký', 'audit:read']]],
 ];
 
-function Shell({ me, onSwitch, onSignOut }: { me: User; onSwitch: (tenant: string) => Promise<void>; onSignOut: () => void }) {
+function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => void; onSwitch: (tenant: string) => Promise<void>; onSignOut: () => void }) {
   const system = me.role === 'super_admin';
   const [tenants, setTenants] = useState<Row[]>([]);
   const [account, setAccount] = useState(false);
@@ -77,13 +80,13 @@ function Shell({ me, onSwitch, onSignOut }: { me: User; onSwitch: (tenant: strin
     : {
       '/': <Dashboard me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
       '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
-      '/networks': <Networks me={me} />, '/users': <Users me={me} />, '/settings': <Settings />, '/integrations': <Integrations />, '/audit': <Audit me={me} />,
+      '/networks': <Networks me={me} />, '/users': <Users me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations />, '/audit': <Audit me={me} />,
     };
   const shown = groups.flatMap(([, links]) => links);
   return (
     <div className={`shell${system ? ' system' : ''}`}>
       <nav aria-label="Chính" className={menu ? 'open' : ''}>
-        <div className="brand"><Mark /><span>WiFi Marketing</span><button type="button" className="quiet toggle" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? 'Đóng' : 'Menu'}</button></div>
+        <div className="brand">{me.brand_logo ? <img src={`/media/${me.brand_logo}/480`} alt="" /> : <Mark />}<span>{me.brand_name || 'WiFi Marketing'}</span><button type="button" className="quiet toggle" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? 'Đóng' : 'Menu'}</button></div>
         {me.platform && <div className="areas" role="group" aria-label="Vai trò đang dùng">
           <button type="button" aria-pressed={system} onClick={() => system || go('')}>Hệ thống</button><button type="button" aria-pressed={!system} onClick={() => system && toUnit()}>Đơn vị</button></div>}
         {system ? <p className="tenant">Quản lý đơn vị, license và quản trị viên</p>
@@ -148,7 +151,7 @@ function App() {
   if (error) return <Gate title="WiFi Marketing"><Notice kind="error">{error}</Notice><button onClick={start}>Thử lại</button></Gate>;
   if (me === undefined) return null;
   // key: đổi khu hay đổi đơn vị thì dựng lại từ đầu, không giữ dữ liệu cũ trên màn hình.
-  return me ? <Shell key={`${me.id}/${me.tenant_id}`} me={me} onSwitch={change} onSignOut={() => setMe(null)} /> : <Login onDone={() => { load().catch((e) => setError(messageOf(e))); }} />;
+  return me ? <Shell key={`${me.id}/${me.tenant_id}`} me={me} onBrand={() => { void load(); }} onSwitch={change} onSignOut={() => setMe(null)} /> : <Login onDone={() => { load().catch((e) => setError(messageOf(e))); }} />;
 }
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter basename="/admin"><Routes><Route path="/reset" element={<Reset />} /><Route path="*" element={<App />} /></Routes></BrowserRouter>,
