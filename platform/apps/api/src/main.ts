@@ -10,6 +10,7 @@ import { AccessPointController } from './access-points.js';
 import { AssetController } from './assets.js';
 import { AttentionController } from './attention.js';
 import { AuthController } from './auth.js';
+import { TwoFactorController } from './two-factor.js';
 import { ensureFirstAdmin } from './bootstrap-admin.js';
 import { CampaignController } from './campaigns.js';
 import { config, isHttps } from './config.js';
@@ -43,7 +44,7 @@ class RootController {
 }
 
 @Module({
-  controllers: [RootController, AuthController, TenantController, UserController, NetworkController, LocationController,
+  controllers: [RootController, AuthController, TwoFactorController, TenantController, UserController, NetworkController, LocationController,
     AccessPointController, ReportController, PortalController, PrivacyController, AssetController, CreativeController, CampaignController,
     GuestController, VoucherController, SettingsController, ShareController, SharedController, AttentionController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],

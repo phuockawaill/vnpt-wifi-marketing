@@ -75,6 +75,7 @@ export function Users({ me, tenant }: Props & { tenant: string }) {
   const list = useList('/users');
   const [edit, setEdit] = useState<Row | null>(null);
   const [password, setPassword] = useState<Row | null>(null);
+  const [off, setOff] = useState<Row | null>(null);
   const platform = !tenant;
   const roles = platform ? ['super_admin'] : ['tenant_admin', 'location_owner', 'brand'];
   const done = () => { setEdit(null); setPassword(null); list.reload(); };
@@ -96,13 +97,15 @@ export function Users({ me, tenant }: Props & { tenant: string }) {
           { label: 'Email', cell: (u) => u.email },
           { label: 'Vai trò', cell: (u) => ROLES[u.role] },
           { label: 'Trạng thái', cell: (u) => u.status === 'locked' ? <Tag kind="bad">Đã khóa</Tag> : u.paused ? <Tag kind="warn">Tạm khóa 15 phút</Tag> : <Tag kind="ok">Hoạt động</Tag> },
+          { label: 'Hai lớp', cell: (u) => u.totp_on ? 'Bật' : <span className="muted">Tắt</span> },
           { label: 'Đăng nhập gần nhất', cell: (u) => fmtTime(u.last_login_at) || 'Chưa đăng nhập' },
         ]}
-        actions={(u) => <>{u.id !== me.id && <button className="link" onClick={() => setPassword(u)}>Đặt mật khẩu</button>}<button className="link" onClick={() => setEdit(u)}>Sửa</button></>} />
+        actions={(u) => <>{u.id !== me.id && <button className="link" onClick={() => setPassword(u)}>Đặt mật khẩu</button>}{u.id !== me.id && u.totp_on && <button className="link" onClick={() => setOff(u)}>Tắt hai lớp</button>}<button className="link" onClick={() => setEdit(u)}>Sửa</button></>} />
       {edit && <Dialog title={edit.id ? 'Sửa người dùng' : 'Thêm người dùng'} onClose={() => setEdit(null)}>
         <Form fields={fields(!edit.id)} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/users${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
       {password && <Dialog title={`Đặt mật khẩu cho ${password.full_name}`} onClose={() => setPassword(null)}>
         <Form fields={[{ ...pass, help: 'Người dùng sẽ bị đăng xuất khỏi mọi thiết bị.' }]} initial={{}} onCancel={() => setPassword(null)} submit={(v) => api('POST', `/users/${password.id}/password`, v).then(done)} /></Dialog>}
+      {off && <Confirm title="Tắt đăng nhập hai lớp" action="Tắt hai lớp" text={`Chỉ tắt khi ${off.full_name} mất điện thoại và bạn chắc chắn đúng là người đó. Lần đăng nhập sau chỉ cần mật khẩu, mọi thiết bị đang dùng bị đăng xuất.`} run={() => api('POST', `/users/${off.id}/two-factor/disable`).then(() => { setOff(null); list.reload(); })} onClose={() => setOff(null)} />}
     </Page>
   );
 }
@@ -165,7 +168,7 @@ export function Networks({ me }: Props) {
   );
 }
 export const alertError = (e: unknown) => window.dispatchEvent(new CustomEvent('app-error', { detail: messageOf(e) }));
-function Copy({ text }: { text: string }) {
+export function Copy({ text }: { text: string }) {
   const [ok, setOk] = useState(false);
   return <div className="copy"><pre>{text}</pre><button type="button" className="quiet" onClick={() => navigator.clipboard.writeText(text).then(() => setOk(true), () => alertError(new Error('Trình duyệt không cho sao chép. Hãy bôi đen rồi sao chép bằng tay.')))}>{ok ? 'Đã chép' : 'Sao chép'}</button></div>;
 }
@@ -298,7 +301,7 @@ function Import({ onClose }: { onClose: () => void }) {
 }
 
 // ---- Nhật ký
-const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
+const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_code_failed: 'Nhập sai mã hai lớp', login_recovery: 'Đăng nhập bằng mã dự phòng', two_factor_on: 'Bật đăng nhập hai lớp', two_factor_off: 'Tắt đăng nhập hai lớp', two_factor_reset: 'Tắt hai lớp cho người khác', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
   share: 'Tạo liên kết chia sẻ', unshare: 'Thu hồi liên kết', submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
   revoke: 'Thu hồi', export: 'Xuất dữ liệu', view_personal: 'Xem thông tin cá nhân', withdraw: 'Khách rút đồng ý', self_delete: 'Khách tự xóa dữ liệu' };
 const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', access_point: 'AP',

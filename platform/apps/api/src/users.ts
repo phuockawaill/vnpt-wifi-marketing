@@ -21,7 +21,7 @@ const createBody = z.object({
 const updateBody = z.object({ ...profile, status: z.enum(['active', 'locked']) });
 const passwordBody = z.object({ password: passwordSchema });
 
-const COLUMNS = `u.id, u.tenant_id, u.email, u.username, u.full_name, u.phone, u.role, u.status, u.last_login_at, u.created_at,
+const COLUMNS = `u.id, u.tenant_id, u.email, u.username, u.full_name, u.phone, u.role, u.status, u.totp_on, u.last_login_at, u.created_at,
   coalesce(u.locked_until > now(), false) AS paused`;
 
 /** Tenant của tài khoản được tạo: null (nền tảng) chỉ khi Super Admin không chọn tenant. */

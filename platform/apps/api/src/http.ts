@@ -145,7 +145,7 @@ export function inTenant<T>(me: Actor, fn: (tx: Tx, tenantId: string) => Promise
   return asTenant(id, (tx) => fn(tx, id));
 }
 
-const HIDDEN = new Set(['password_hash', 'secrets_enc', 'phone_enc', 'phone_hash', 'email_enc', 'document', 'updated_at', 'updated_by', 'created_at', 'created_by']);
+const HIDDEN = new Set(['password_hash', 'totp_enc', 'totp_step', 'recovery_hashes', 'secrets_enc', 'phone_enc', 'phone_hash', 'email_enc', 'document', 'updated_at', 'updated_by', 'created_at', 'created_by']);
 const clean = (r?: Row | null) => r ? JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => !HIDDEN.has(k)))) : null;
 
 /** Ghi nhật ký trong cùng giao dịch với thao tác, để không có thao tác nào thiếu nhật ký. */

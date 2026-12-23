@@ -35,6 +35,8 @@ export interface Field {
   source?: string;
   labelFrom?: string;
   filter?: (r: Row) => boolean;
+  /** Mã đăng nhập: bật bàn phím số và gợi ý mã của trình duyệt. */
+  code?: boolean;
   required?: boolean;
   help?: string;
   unit?: string;
@@ -117,7 +119,7 @@ export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, 
               : f.type === 'textarea' ? <textarea rows={3} {...common} />
               : f.type === 'picker' ? <Picker id={id} field={f} value={value || null} label={read(v, f.labelFrom!) ?? ''} invalid={!!bad}
                   onPick={(r) => setV(write(write(v, f.name, r?.id ?? null), f.labelFrom!, r?.name ?? r?.full_name ?? ''))} />
-              : <div className="with-unit"><input type={f.type ?? 'text'} step={f.type === 'number' ? 'any' : undefined} autoComplete={f.type === 'password' ? 'new-password' : undefined} {...common} />{f.unit && <span>{f.unit}</span>}</div>}
+              : <div className="with-unit"><input type={f.type ?? 'text'} step={f.type === 'number' ? 'any' : undefined} autoComplete={f.type === 'password' ? 'new-password' : f.code ? 'one-time-code' : undefined} autoFocus={f.code} {...common} />{f.unit && <span>{f.unit}</span>}</div>}
             {(bad || f.help) && <p id={`${id}-d`} className={bad ? 'bad' : 'help'}>{bad ?? f.help}</p>}
           </div>,
         ];

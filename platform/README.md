@@ -25,7 +25,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 ## Đã có
 
 - Đơn vị thuê tách biệt dữ liệu ngay trong cơ sở dữ liệu (Row-Level Security), license theo số AP.
-- Đăng nhập, khóa tạm khi sai 5 lần, quên mật khẩu, năm vai trò, nhật ký không sửa xóa được.
+- Đăng nhập, đăng nhập hai lớp bằng ứng dụng xác thực (tùy chọn theo tài khoản, có mã dự phòng), khóa tạm khi sai 5 lần, quên mật khẩu, năm vai trò, nhật ký không sửa xóa được.
 - Wifi Network, địa điểm, AP, nhập AP từ Excel hoặc CSV, xuất Excel.
 - Trang quảng cáo dựng theo khối (văn bản, ảnh, slide, video, đếm ngược, liên kết, khảo sát, OTP, voucher), xem trước, phiên bản, gửi duyệt và duyệt.
 - Chiến dịch theo nơi, ngày, khung giờ, đối tượng, chỉ tiêu lượt bấm, tần suất và mức ưu tiên. Thay đổi có hiệu lực ngay ở cổng khách.
@@ -44,7 +44,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 ## Chưa có
 
 - Đăng nhập Google, Facebook, Zalo; gửi tin chăm sóc khách; A/B; trang quảng cáo HTML tải lên; báo cáo gửi email định kỳ.
-- Xác thực hai lớp (TOTP), khóa API, phân khúc khách đã lưu, bản đồ địa điểm.
+- Khóa API, phân khúc khách đã lưu, bản đồ địa điểm.
 - RADIUS, ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
 - Redis, ClickHouse, tài liệu OpenAPI, giao diện quản trị tiếng Anh.
 
@@ -100,4 +100,15 @@ Kiểm thử cần một cơ sở dữ liệu riêng có chữ `test` trong tên
 ```sh
 TEST_DATABASE_URL=postgresql://wifi:mat-khau@localhost:5432/wifi_test \
 TEST_SUPERUSER_URL=postgresql://postgres:mat-khau@localhost:5432/postgres npm test
+```
+
+## Mất điện thoại dùng đăng nhập hai lớp
+
+Nhập một mã dự phòng ở bước nhập mã, hoặc nhờ quản trị đơn vị hay một Super Admin khác tắt giúp trong mục Người dùng. Nếu chỉ có một Super Admin và mất cả mã dự phòng, người giữ cơ sở dữ liệu chạy:
+
+```sql
+BEGIN;
+SELECT set_config('app.bypass', 'on', true);
+UPDATE users SET totp_on = false, totp_enc = NULL, totp_step = 0, recovery_hashes = '{}' WHERE username = 'admin';
+COMMIT;
 ```

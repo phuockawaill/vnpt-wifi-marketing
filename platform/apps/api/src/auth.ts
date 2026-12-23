@@ -8,6 +8,7 @@ import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, clientOf, Me, Need, permissionsOf, Problem, Public, RateLimit, Role, valid } from './http.js';
 import { sendMail } from './mail.js';
 import { checkPassword, hashPassword, passwordSchema } from './passwords.js';
+import { useCode } from './two-factor.js';
 
 const ACCESS_SECONDS = 15 * 60;
 const REFRESH_DAYS = 7;
@@ -23,7 +24,7 @@ const actorOf = (u: Row, req: Request) => ({ userId: u.id, name: u.full_name, te
 const badLogin = () => new Problem(401, 'BAD_CREDENTIALS',
   `Tên đăng nhập hoặc mật khẩu không đúng. Sai ${MAX_FAILS} lần liên tiếp, tài khoản sẽ bị khóa 15 phút.`);
 
-const loginBody = z.object({ login: z.string().trim().min(1).max(200), password: z.string().min(1).max(200) });
+const loginBody = z.object({ login: z.string().trim().min(1).max(200), password: z.string().min(1).max(200), code: z.string().trim().max(30).optional() });
 const forgotBody = z.object({ email: z.email().max(200) });
 const resetBody = z.object({ token: z.string().max(100), password: passwordSchema });
 const changeBody = z.object({ current: z.string().max(200), password: passwordSchema });
@@ -53,25 +54,32 @@ export class AuthController {
       const u = seen && await find(tx, 'FOR UPDATE OF u');
       if (!u) return null;
       if (u.paused) return null;
-      if (!matches || u.password_hash !== seen.password_hash) {
+      const right = matches && u.password_hash === seen.password_hash;
+      const usable = u.status === 'active' && u.tenant_ok;
+      // Chỉ hỏi mã khi mật khẩu đã đúng. Không xóa bộ đếm ở bước này, để không dò mã được bằng cách gửi lại mật khẩu.
+      if (right && usable && u.totp_on && !b.code) return 'need_code' as const;
+      const second = right && usable && u.totp_on ? await useCode(tx, u, b.code!) : null;
+      if (!right || (usable && u.totp_on && !second)) {
         const fails = u.failed_logins + 1;
         const lock = fails >= MAX_FAILS;
         await tx.count(
           `UPDATE users SET failed_logins = $2, locked_until = CASE WHEN $3 THEN now() + interval '15 minutes' END WHERE id = $1`,
           [u.id, lock ? 0 : fails, lock]);
-        await audit(tx, actorOf(u, req), lock ? 'login_blocked' : 'login_failed', 'user', u.id);
-        return null;
+        await audit(tx, actorOf(u, req), lock ? 'login_blocked' : right ? 'login_code_failed' : 'login_failed', 'user', u.id);
+        return right && !lock ? 'bad_code' as const : null;
       }
-      if (u.status !== 'active' || !u.tenant_ok) return null;
+      if (!usable) return null;
       await tx.count('UPDATE users SET failed_logins = 0, locked_until = NULL, last_login_at = now() WHERE id = $1', [u.id]);
       const id = uuid7();
       const token = newToken();
       await tx.count(`INSERT INTO user_sessions (id, user_id, token_hash, expires_at) VALUES ($1, $2, $3, now() + $4 * interval '1 day')`,
         [id, u.id, sha256(token), REFRESH_DAYS]);
-      await audit(tx, actorOf(u, req), 'login', 'user', u.id);
+      await audit(tx, actorOf(u, req), second === 'recovery' ? 'login_recovery' : 'login', 'user', u.id);
       return { id, token };
     });
     if (!result) throw badLogin();
+    if (result === 'need_code') throw new Problem(401, 'CODE_REQUIRED', 'Hãy nhập mã từ ứng dụng xác thực');
+    if (result === 'bad_code') throw new Problem(401, 'CODE_INVALID', 'Mã không đúng hoặc đã dùng. Hãy chờ mã mới rồi nhập lại.');
     res.cookie(COOKIE, result.token, { ...cookieOptions, maxAge: REFRESH_DAYS * 86_400_000 });
     return { access_token: accessToken(result.id), expires_in: ACCESS_SECONDS };
   }
@@ -171,7 +179,7 @@ export class AuthController {
   @Need('self') @Get('me')
   async me(@Me() me: Actor) {
     const r = await asSystem((tx) => tx.one(
-      `SELECT u.id, u.email, u.username, u.full_name, u.role, u.tenant_id, t.name AS tenant_name
+      `SELECT u.id, u.email, u.username, u.full_name, u.role, u.tenant_id, u.totp_on, cardinality(u.recovery_hashes) AS recovery_left, t.name AS tenant_name
          FROM users u LEFT JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1`, [me.userId]));
     return { ...r, permissions: permissionsOf(me.role as Role) };
   }

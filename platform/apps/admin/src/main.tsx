@@ -1,11 +1,12 @@
 import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useNavigate } from 'react-router';
-import { api, getTenant, login, logout, refresh, Row, setSignedOut, setTenant } from './api';
+import { api, ApiError, getTenant, login, logout, refresh, Row, setSignedOut, setTenant } from './api';
 import { CreativeEditor, Creatives } from './creatives';
 import { Dashboard } from './dashboard';
 import { Campaigns, Guests, PrintVouchers, Settings, Vouchers } from './marketing';
 import { AccessPoints, Audit, Locations, Networks, ROLES, Tenants, User, Users } from './pages';
+import { TwoFactor } from './two-factor';
 import { Dialog, Form, messageOf, Notice } from './ui';
 import './style.css';
 
@@ -15,9 +16,12 @@ const Gate = ({ title, children }: { title: string; children: ReactNode }) => <m
 function Login({ onDone }: { onDone: () => void }) {
   const [forgot, setForgot] = useState(false);
   const [sent, setSent] = useState('');
+  const [first, setFirst] = useState<Row | null>(null);
+  if (first) return <Gate title="Nhập mã xác thực"><Form key="code" fields={[{ name: 'code', label: 'Mã trong ứng dụng xác thực', code: true, required: true, help: 'Mất điện thoại thì nhập một mã dự phòng.' }]} initial={{}} submitLabel="Đăng nhập" submit={(v) => login(first.login, first.password, v.code).then(onDone)} />
+    <button className="link" onClick={() => setFirst(null)}>Quay lại đăng nhập</button></Gate>;
   if (forgot) return <Gate title="Quên mật khẩu">{sent ? <Notice kind="ok">{sent}</Notice> : <Form key="forgot" fields={[{ name: 'email', label: 'Email của tài khoản', type: 'email', required: true }]} initial={{}} submitLabel="Gửi liên kết đặt lại" submit={(v) => api('POST', '/auth/password/forgot', v).then((r) => setSent(r.message))} />}
     <button className="link" onClick={() => { setForgot(false); setSent(''); }}>Quay lại đăng nhập</button></Gate>;
-  return <Gate title="WiFi Marketing"><Form key="login" fields={[{ name: 'login', label: 'Tên đăng nhập hoặc email', required: true }, { name: 'password', label: 'Mật khẩu', type: 'password', required: true }]} initial={{ login: '', password: '' }} submitLabel="Đăng nhập" submit={(v) => login(v.login, v.password).then(onDone)} />
+  return <Gate title="WiFi Marketing"><Form key="login" fields={[{ name: 'login', label: 'Tên đăng nhập hoặc email', required: true }, { name: 'password', label: 'Mật khẩu', type: 'password', required: true }]} initial={{ login: '', password: '' }} submitLabel="Đăng nhập" submit={(v) => login(v.login, v.password).then(onDone, (e) => { if (e instanceof ApiError && e.code === 'CODE_REQUIRED') setFirst(v); else throw e; })} />
     <button className="link" onClick={() => setForgot(true)}>Quên mật khẩu?</button></Gate>;
 }
 function Reset() {
@@ -87,6 +91,7 @@ function Account({ me, onClose, onSignOut }: { me: User; onClose: () => void; on
       <div className="buttons"><button className="quiet" onClick={() => logout().then(onSignOut)}>Đăng xuất</button><button className="quiet" onClick={() => logout(true).then(onSignOut)}>Đăng xuất mọi thiết bị</button></div><h3>Đổi mật khẩu</h3></div>
     {done ? <div className="form"><Notice kind="ok">Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất.</Notice></div>
       : <Form fields={[{ name: 'current', label: 'Mật khẩu hiện tại', type: 'password', required: true }, { name: 'password', label: 'Mật khẩu mới', type: 'password', required: true, help: 'Ít nhất 10 ký tự, có chữ và số.' }]} initial={{}} submitLabel="Đổi mật khẩu" submit={(v) => api('POST', '/me/password', v).then(() => setDone(true))} />}
+    <TwoFactor />
   </Dialog>;
 }
 

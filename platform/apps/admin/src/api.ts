@@ -63,8 +63,8 @@ export async function download(path: string, name: string, body?: unknown) {
   Object.assign(document.createElement('a'), { href: url, download: name }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
-export async function login(login: string, password: string) {
-  token = (await (await check(await send('POST', '/auth/login', { login, password }))).json()).access_token;
+export async function login(login: string, password: string, code?: string) {
+  token = (await (await check(await send('POST', '/auth/login', { login, password, code }))).json()).access_token;
 }
 export async function logout(everywhere = false) {
   await api('POST', everywhere ? '/auth/logout-all' : '/auth/logout').catch(() => {});
