@@ -13,6 +13,7 @@ import { answersBody, checkAnswers, NOBODY, recognise, saveAnswers, saveGuest } 
 import { Problem, Public, RateLimit, valid } from './http.js';
 import { fullConfig } from './networks.js';
 import { sendOtp, verifyOtp } from './otp.js';
+import { allowPixel, hasPixel, pixelAllowed, pixelUrls, refusePixel } from './pixels.js';
 import { findAp, findNetwork, portalCache } from './portal-cache.js';
 import { SessionParams } from './session-params.js';
 import { settingsOf } from './settings.js';
@@ -43,6 +44,7 @@ const authBody = z.discriminatedUnion('method', [
 type AuthBody = z.infer<typeof authBody>;
 const otpBody = z.object({ phone: z.string().max(20) });
 const socialBody = z.object({ provider: z.enum(SOCIAL), consent });
+const pixelBody = z.object({ agree: z.boolean(), policy_version: z.number().int() });
 const CONSENT_NEEDED = ['survey', 'otp', 'social'];
 
 /** Phiên cổng nằm trọn trong mã đã mã hóa gửi cho trình duyệt, nên máy chủ không cần lưu và chạy được nhiều bản. */
@@ -135,6 +137,16 @@ async function pickAd(n: Row, place: { location_id: string | null; category: str
   }
 }
 
+/** Có chiến dịch dùng pixel thì trang cổng mới được gọi ra tên miền khác. Đối tác hay chuyển hướng qua nhiều tên miền nên không liệt kê được. */
+async function usesPixels(key: string): Promise<boolean> {
+  const work = async () => {
+    const n = await findNetwork(key);
+    return !!n?.licensed && !!n.policy_version && (await activeCampaigns(n.tenant_id, n.timezone)).some(hasPixel);
+  };
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([work(), new Promise<boolean>((r) => { timer = setTimeout(r, ADS_MS, false); })]).catch(() => false).finally(() => clearTimeout(timer));
+}
+
 @Public()
 @Controller()
 export class PortalController {
@@ -144,7 +156,8 @@ export class PortalController {
   private readonly wrongVouchers = new RateLimit(30, 10 * 60_000);
 
   @Get('p/:key')
-  page(@Param('key') key: string, @Res() res: Response) {
+  async page(@Param('key') key: string, @Res() res: Response) {
+    if (await usesPixels(key)) res.setHeader('Content-Security-Policy', `${res.getHeader('Content-Security-Policy')}; connect-src 'self' https:`);
     res.setHeader('Cache-Control', 'no-store');
     res.type('html').send(`<!doctype html>
 <html lang="vi">
@@ -219,11 +232,17 @@ export class PortalController {
       counters.hold(ad.campaign.id, s.sid, s.base.location_id);
       counters.show(ad.campaign.id, device, ad.day, ad.saved);
     }
+    let pixel = null;
+    if (ad && n.policy_version && hasPixel(ad.campaign)) {
+      // Lỗi khi đọc thì coi như khách chưa đồng ý.
+      const agreed = await asTenant(n.tenant_id, (tx) => pixelAllowed(tx, device, ad.campaign)).catch(() => false);
+      pixel = { partner: ad.campaign.pixel_partner, urls: agreed ? pixelUrls(ad.campaign, s.base.location_id) : null };
+    }
     record(s, 'portal_open', { props: ap ? {} : { unknown_ap: true } });
     return {
       session_token: pack(s),
       location_name: ap?.name ?? n.tenant_name, auth_methods: methods, min_wait_s: wait, duration_min: p.duration_min,
-      creative: doc, returning, policy_version: n.policy_version ?? null,
+      creative: doc, returning, policy_version: n.policy_version ?? null, pixel,
     };
   }
 
@@ -231,6 +250,24 @@ export class PortalController {
   event(@Param('token') token: string, @Body(valid(eventBody)) b: z.infer<typeof eventBody>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     this.perIp.take(req.ip ?? '', res);
     record(readSession(token), b.type, { latency_ms: b.load_ms === undefined ? null : Math.round(b.load_ms) });
+  }
+
+  /** Khách cho phép hoặc rút lại việc đối tác ghi nhận lượt xem, bấm. Chỉ khách đã cho phép mới nhận được địa chỉ pixel. */
+  @Post('portal/v1/sessions/:token/pixel') @HttpCode(200)
+  async pixel(@Param('token') token: string, @Body(valid(pixelBody)) b: z.infer<typeof pixelBody>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    this.perIp.take(req.ip ?? '', res);
+    const s = readSession(token);
+    this.perDevice.take(s.base.device_hash, res);
+    const n = await findNetwork(s.key);
+    const c = n && (await activeCampaigns(n.tenant_id, n.timezone)).find((x) => x.id === s.base.campaign_id);
+    if (!n || !c || !hasPixel(c)) return { urls: null };
+    if (!b.agree) {
+      await asTenant(n.tenant_id, (tx) => refusePixel(tx, s.base.device_hash, c));
+      return { urls: null };
+    }
+    this.agreed({ policy_version: b.policy_version, marketing: false }, n);
+    await asTenant(n.tenant_id, (tx) => allowPixel(tx, n.tenant_id, s.base.device_hash, s.base.location_id, b.policy_version, c));
+    return { urls: pixelUrls(c, s.base.location_id) };
   }
 
   /** Phiên đã tính lượt bấm, để bấm lại không cộng KPI hai lần. */

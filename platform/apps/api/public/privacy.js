@@ -53,10 +53,11 @@
     g.answers.forEach(function (a) { row(dl, a.question, [].concat(a.value).join(', ')); });
     g.messages.forEach(function (m) { row(dl, 'Đã gửi tin ' + when(m.sent_at), m.name + ' (qua ' + (m.channel === 'sms' ? 'SMS' : 'Zalo') + ')'); });
     if (g.marketing_off_at) row(dl, 'Từ chối nhận tin', when(g.marketing_off_at));
+    g.partners.forEach(function (p) { row(dl, 'Cho phép ' + p.partner, 'ghi nhận lượt xem, bấm quảng cáo từ ' + when(p.granted_at) + (p.withdrawn_at ? '. Đã rút ngày ' + when(p.withdrawn_at) : '')); });
     g.consents.forEach(function (c) {
       row(dl, 'Đồng ý ngày ' + when(c.granted_at), c.purposes.map(function (p) { return PURPOSE[p] || p; }).join(', ') + ' (qua ' + (CHANNEL[c.channel] || c.channel) + ', chính sách bản ' + c.policy_version + ')' + (c.withdrawn_at ? '. Đã rút ngày ' + when(c.withdrawn_at) : ''));
     });
-    if (g.consents.some(function (c) { return !c.withdrawn_at; })) act('Rút đồng ý', 'withdraw', 'Đã rút đồng ý. Chúng tôi sẽ không dùng dữ liệu này để liên hệ với bạn.');
+    if (g.consents.concat(g.partners).some(function (c) { return !c.withdrawn_at; })) act('Rút đồng ý', 'withdraw', 'Đã rút đồng ý. Chúng tôi sẽ không dùng dữ liệu này để liên hệ với bạn.');
     act('Xóa dữ liệu của tôi', 'delete', 'Đã xóa dữ liệu cá nhân của bạn.');
   }
   function act(label, action, done) {

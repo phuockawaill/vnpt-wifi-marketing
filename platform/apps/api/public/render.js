@@ -8,13 +8,15 @@ window.WifiRender = function (root, doc, o) {
     sent: 'Đã gửi mã tới số của bạn.', preview: function (c) { return 'Chế độ thử, không gửi tin nhắn thật. Mã của bạn: ' + c; }, voucher: 'Mã voucher',
     agree: 'Tôi đồng ý cho xử lý dữ liệu cá nhân theo ', policy: 'chính sách dữ liệu', marketing: 'Tôi muốn nhận thông tin ưu đãi (không bắt buộc)',
     purpose: 'Mục đích: ', gender: 'Giới tính', genders: { male: 'Nam', female: 'Nữ', other: 'Khác' }, choose: 'Chọn', wait: function (n) { return 'Kết nối được sau ' + n + ' giây'; },
-    back: 'Chào mừng bạn quay lại', connect: 'Kết nối Internet', play: 'Phát video', needAgree: 'Hãy đánh dấu đồng ý trước khi tiếp tục.', ended: 'Đã kết thúc', d: 'ngày', social: function (n) { return 'Tiếp tục với ' + n; }
+    back: 'Chào mừng bạn quay lại', connect: 'Kết nối Internet', play: 'Phát video', needAgree: 'Hãy đánh dấu đồng ý trước khi tiếp tục.', ended: 'Đã kết thúc', d: 'ngày', social: function (n) { return 'Tiếp tục với ' + n; },
+    pixel: function (n) { return 'Cho phép ' + n + ' ghi nhận tôi đã xem và bấm quảng cáo này. ' + n + ' sẽ nhận được địa chỉ IP và thông tin trình duyệt của tôi (không bắt buộc).'; }
   } : {
     phone: 'Phone number', code: '6-digit code', confirm: 'Confirm and connect', resend: 'Resend code', resendIn: function (n) { return 'Resend code in ' + n + ' seconds'; },
     sent: 'We sent a code to your phone.', preview: function (c) { return 'Test mode, no message was sent. Your code: ' + c; }, voucher: 'Voucher code',
     agree: 'I agree to the processing of my personal data under the ', policy: 'privacy policy', marketing: 'I want to receive offers (optional)',
     purpose: 'Purpose: ', gender: 'Gender', genders: { male: 'Male', female: 'Female', other: 'Other' }, choose: 'Choose', wait: function (n) { return 'You can connect in ' + n + ' seconds'; },
-    back: 'Welcome back', connect: 'Connect to the Internet', play: 'Play video', needAgree: 'Please tick the agreement box first.', ended: 'Ended', d: 'days', social: function (n) { return 'Continue with ' + n; }
+    back: 'Welcome back', connect: 'Connect to the Internet', play: 'Play video', needAgree: 'Please tick the agreement box first.', ended: 'Ended', d: 'days', social: function (n) { return 'Continue with ' + n; },
+    pixel: function (n) { return 'Allow ' + n + ' to record that I viewed and clicked this ad. ' + n + ' will receive my IP address and browser details (optional).'; }
   };
   var PERSONAL = ['survey', 'otp', 'social'], PROVIDER = { google: 'Google', facebook: 'Facebook', zalo: 'Zalo' };
   var SIZE = { s: '14px', m: '17px', l: '23px', xl: '31px' };
@@ -189,6 +191,16 @@ window.WifiRender = function (root, doc, o) {
   var message = el('p', { id: 'ad-message', role: 'status' });
   message.setAttribute('aria-live', 'polite');
   root.insertBefore(message, gates[0]);
+  // Chỉ đánh dấu sẵn khi chính khách đã cho phép trước đó; bỏ dấu là rút lại.
+  if (o.pixel) {
+    var allow = el('input', { type: 'checkbox', checked: !!o.pixel.urls });
+    allow.onchange = function () {
+      var want = allow.checked;
+      allow.disabled = true;
+      o.onPixel(want).then(function () { allow.disabled = false; }, function () { allow.disabled = false; allow.checked = !want; });
+    };
+    root.insertBefore(el('div', { className: 'agree pixel' }, [el('label', {}, [allow, el('span', { textContent: T.pixel(o.pixel.partner) })])]), message);
+  }
   if (wait) {
     gates.forEach(function (g) { g.hidden = true; });
     var note = el('p', { className: 'soft', textContent: T.wait(wait) });

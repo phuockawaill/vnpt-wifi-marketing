@@ -25,7 +25,7 @@
   };
   document.documentElement.lang = vi ? 'vi' : 'en';
   var $ = function (id) { return document.getElementById(id); };
-  var token, ad;
+  var token, ad, pixel, policy, asking = Promise.resolve();
 
   function say(text, error) {
     if (ad) return ad.say(text, error);
@@ -49,6 +49,37 @@
     body.type = type;
     post('/' + token + '/events', body).catch(function () {});
   }
+  // Pixel của đối tác: chỉ chạy khi máy chủ đã trả địa chỉ, tức là khách đã cho phép.
+  function fire(url, again) {
+    var stop = window.AbortController && new AbortController();
+    var done = fetch(url.replace(/\{ts\}/g, Date.now()), { mode: 'no-cors', credentials: 'include', keepalive: true, cache: 'no-store', referrerPolicy: 'no-referrer', signal: stop ? stop.signal : undefined })
+      .catch(function (e) {
+        if (!again) throw e;
+        return new Promise(function (r) { setTimeout(r, 1000); }).then(function () { return fire(url).done; });
+      });
+    return { done: done, stop: function () { if (stop) stop.abort(); } };
+  }
+  // Trước khi có mạng, lần gọi này chỉ tới nơi nếu thiết bị WiFi cho qua tên miền của đối tác.
+  function pixelSeen() {
+    var p = pixel;
+    if (!p || !p.impression || p.sent) return;
+    p.call = fire(p.impression);
+    p.call.done.then(function () { p.sent = true; }, function () {});
+  }
+  function pixelLeft() { return pixel && { impression: pixel.sent ? '' : pixel.impression, click: pixel.click }; }
+  function pixelConnected(left) {
+    if (!left) return;
+    if (pixel && pixel.call && !pixel.sent) pixel.call.stop();
+    pixel = null;
+    [left.impression, left.click].forEach(function (u) { if (u) fire(u, true).done.catch(function () {}); });
+  }
+  function askPixel(agree) {
+    var work = post('/' + token + '/pixel', { agree: agree, policy_version: policy }).then(function (r) { if (pixel && pixel.call && !agree) pixel.call.stop(); pixel = r.urls; pixelSeen(); });
+    asking = work.catch(function () {});
+    return work;
+  }
+  // Khách vừa đánh dấu xong đã bấm kết nối: chờ câu trả lời một chút rồi mới rời trang.
+  function answered() { return Promise.race([asking, new Promise(function (r) { setTimeout(r, 1500); })]); }
   function explain(e) {
     if (e.code === 'CONTROLLER_UNAVAILABLE') return T.device;
     if (e.code === 'RATE_LIMITED') return T.busy;
@@ -64,14 +95,14 @@
     $('creative').hidden = true; $('plain').hidden = false;
     say(T.loading); button(); busy(true);
     post('', { network_key: document.body.dataset.network, query: query }).then(function (s) {
-      token = s.session_token;
+      token = s.session_token; policy = s.policy_version; pixel = s.pixel && s.pixel.urls;
       busy(false);
       document.title = s.location_name;
       var privacy = location.pathname.replace(/\/$/, '') + '/privacy';
       if (s.creative) {
         $('plain').hidden = true; $('creative').hidden = false;
         ad = window.WifiRender($('creative'), s.creative, {
-          lang: vi ? 'vi' : 'en', returning: s.returning, policyUrl: privacy, policyVersion: s.policy_version, onAuth: connect, onTrack: track, onOtp: otp, onSocial: social
+          lang: vi ? 'vi' : 'en', returning: s.returning, policyUrl: privacy, policyVersion: s.policy_version, onAuth: connect, onTrack: track, onOtp: otp, onSocial: social, pixel: s.pixel, onPixel: askPixel
         });
       } else {
         $('title').textContent = s.location_name;
@@ -85,6 +116,7 @@
       }
       if (typeof notice === 'string') say(notice, true);
       track('impression', { load_ms: performance.now() });
+      pixelSeen();
     }).catch(function (e) {
       busy(false);
       if (e.code === 'NETWORK_NOT_FOUND') return say(T.unknown, true);
@@ -98,8 +130,8 @@
   }
   function social(provider, consent) {
     say(T.leaving); busy(true);
-    post('/' + token + '/social', { provider: provider, consent: consent }).then(function (r) {
-      save({ token: token, again: location.search });
+    post('/' + token + '/social', { provider: provider, consent: consent }).then(function (r) { return answered().then(function () { return r; }); }).then(function (r) {
+      save({ token: token, again: location.search, pixel: pixelLeft() });
       location.href = r.url;
     }).catch(function (e) { busy(false); fail(e); });
   }
@@ -118,10 +150,11 @@
   }
   function connect(body, again) {
     say(T.connecting); if (!ad) $('connect').disabled = true; busy(true);
-    post('/' + token + '/auth', body).then(function (r) {
+    post('/' + token + '/auth', body).then(function (r) { return answered().then(function () { return r; }); }).then(function (r) {
       busy(false);
       // Trang này sẽ được mở lại sau khi thiết bị trả lời, nên nhớ nơi cần tới.
-      if (r.mode === 'browser_get') { save({ go: r.redirect_url, again: location.search }); location.href = r.url; return; }
+      if (r.mode === 'browser_get') { save({ go: r.redirect_url, again: location.search, pixel: pixelLeft() }); location.href = r.url; return; }
+      pixelConnected(pixelLeft());
       if (r.mode === 'browser_post') return submit(r);
       say(T.done);
       var go = r.redirect_url && function () { location.href = r.redirect_url; };
@@ -149,10 +182,12 @@
     var before = saved();
     history.replaceState(null, '', location.pathname + (before.again || ''));
     if (ticket[1] === 'failed' || !before.token) start(T.noLogin);
-    else { token = before.token; connect({ method: 'social', ticket: ticket[1] }, function () { start(T.noLogin); }); }
+    else { token = before.token; pixel = before.pixel; connect({ method: 'social', ticket: ticket[1] }, function () { start(T.noLogin); }); }
   } else if (state === 'connected') {
     say(T.done);
-    var to = saved().go;
+    var last = saved(), to = last.go;
+    pixelConnected(last.pixel);
+    save({ go: to });
     if (to) { button(T.go, function () { location.href = to; }); setTimeout(function () { location.href = to; }, 1500); }
   } else if (state === 'denied') {
     var query = saved().again;

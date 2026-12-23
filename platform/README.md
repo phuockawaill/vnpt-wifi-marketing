@@ -41,6 +41,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Khách vào WiFi bằng Google, Facebook, Zalo (đang giả lập, xem dưới): đồng ý trước khi đăng nhập, gộp hồ sơ theo tài khoản, tự xem và xóa dữ liệu bằng chính tài khoản đó.
 - Gửi tin SMS, Zalo cho khách theo nhóm (đang giả lập): chỉ tới khách còn đồng ý nhận ưu đãi, nhãn [QC], liên kết từ chối, từ 7 đến 22 giờ, tối đa 3 tin mỗi khách trong 24 giờ theo Nghị định 91/2020/NĐ-CP, hẹn giờ, hủy, xem kết quả từng người.
 - Thử nghiệm A/B giữa các trang của một chiến dịch: mỗi thiết bị chỉ thấy một trang, giữ nguyên tỉ lệ hoặc tự dồn cho trang có tỉ lệ bấm cao hơn. Mỗi trang cần 100 thiết bị xem thì mới kết luận hay dồn; chế độ tự dồn luôn giữ 10% khách chia đều. Chọn trang tốt hơn bằng một nút.
+- Pixel của bên thứ ba cho từng chiến dịch (lượt xem, lượt bấm; biến `{campaign_id}`, `{location_id}`, `{ts}`). Để trống là tắt. Chỉ gọi khi khách đánh dấu cho phép đúng đối tác đó (Điều 28 Luật Bảo vệ dữ liệu cá nhân 2025), lưu bằng chứng, bỏ dấu là rút lại. Pixel chạy từ trình duyệt của khách, thường tới nơi sau khi đã có mạng; muốn đếm lượt xem trước khi kết nối thì thêm tên miền của đối tác vào danh sách cho phép của thiết bị WiFi. Với thiết bị nhận form đăng nhập từ trình duyệt thì bắt buộc phải thêm. Đối tác ở nước ngoài: bộ phận pháp chế cần xem nghĩa vụ khi chuyển dữ liệu xuyên biên giới.
 - Mục Cần chú ý ở trang tổng quan; xem và đổi ưu tiên chiến dịch theo địa điểm.
 
 ## Đang giả lập
@@ -52,7 +53,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 
 ## Chưa có
 
-- Trang quảng cáo HTML tải lên; pixel theo dõi của bên thứ ba.
+- Trang quảng cáo HTML tải lên.
 - Bản đồ địa điểm.
 - RADIUS, ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
 - Redis, ClickHouse, tài liệu OpenAPI, giao diện quản trị tiếng Anh.

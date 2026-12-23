@@ -127,7 +127,11 @@ export class PrivacyController {
     await asTenant(t.tenant, async (tx) => {
       if (!await tx.one('SELECT 1 FROM guests WHERE id = $1 FOR UPDATE', [t.guest])) return;
       if (b.action === 'delete') await eraseGuest(tx, t.tenant, t.guest);
-      else await tx.count('UPDATE consents SET withdrawn_at = now() WHERE guest_id = $1 AND withdrawn_at IS NULL', [t.guest]);
+      else {
+        await tx.count('UPDATE consents SET withdrawn_at = now() WHERE guest_id = $1 AND withdrawn_at IS NULL', [t.guest]);
+        await tx.count(`UPDATE pixel_consents p SET withdrawn_at = now() FROM guest_devices d
+          WHERE d.guest_id = $1 AND d.tenant_id = p.tenant_id AND d.device_hash = p.device_hash AND p.withdrawn_at IS NULL`, [t.guest]);
+      }
       await audit(tx, { tenantId: t.tenant, name: 'Khách', ...clientOf(req) }, b.action === 'delete' ? 'self_delete' : 'withdraw', 'guest', t.guest);
     });
     return { ok: true };

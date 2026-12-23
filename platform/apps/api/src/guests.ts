@@ -150,6 +150,7 @@ export async function saveAnswers(tx: Tx, tenantId: string, guestId: string, cre
 export async function eraseGuest(tx: Tx, tenantId: string, guestId: string) {
   for (const { device_hash } of await tx.rows('SELECT device_hash FROM guest_devices WHERE guest_id = $1', [guestId])) {
     const blank = `xoa-${newToken()}`;
+    await tx.count('DELETE FROM pixel_consents WHERE tenant_id = $1 AND device_hash = $2', [tenantId, device_hash]);
     for (const table of ['events', 'devices', 'voucher_devices']) await tx.count(`UPDATE ${table} SET device_hash = $3 WHERE tenant_id = $1 AND device_hash = $2`, [tenantId, device_hash, blank]);
   }
   await tx.count('DELETE FROM otp_requests WHERE tenant_id = $1 AND phone_hash = (SELECT phone_hash FROM guests WHERE id = $2)', [tenantId, guestId]);
@@ -159,6 +160,9 @@ export async function eraseInactive() {
   const old = await asSystem((tx) => tx.rows(
     `SELECT g.id, g.tenant_id FROM guests g JOIN tenants t ON t.id = g.tenant_id
       WHERE g.last_seen_at < now() - make_interval(months => coalesce((t.settings->>'retention_months')::int, 24)) LIMIT 1000`));
+  await asSystem((tx) => tx.count(
+    `DELETE FROM pixel_consents p USING tenants t WHERE t.id = p.tenant_id
+        AND coalesce(p.withdrawn_at, p.granted_at) < now() - make_interval(months => coalesce((t.settings->>'retention_months')::int, 24))`));
   for (const g of old) await asSystem((tx) => eraseGuest(tx, g.tenant_id, g.id));
   if (old.length) console.log(`Đã xóa ${old.length} hồ sơ khách quá hạn lưu`);
 }
@@ -171,6 +175,7 @@ export async function fullGuest(tx: Tx, id: string) {
     logins: (await tx.rows('SELECT DISTINCT provider FROM guest_identities WHERE guest_id = $1 ORDER BY 1', [id])).map((i) => SOCIAL_NAMES[i.provider as Social]), marketing_off_at: g.marketing_off_at,
     messages: await tx.rows(`SELECT m.name, m.channel, r.sent_at FROM care_recipients r JOIN care_messages m ON m.id = r.message_id WHERE r.guest_id = $1 AND r.status = 'sent' ORDER BY r.sent_at DESC LIMIT 50`, [id]),
     answers: await tx.rows('SELECT question, value, answered_at FROM survey_answers WHERE guest_id = $1 ORDER BY answered_at DESC', [id]),
+    partners: await tx.rows('SELECT p.partner, p.granted_at, p.withdrawn_at FROM pixel_consents p JOIN guest_devices d ON d.tenant_id = p.tenant_id AND d.device_hash = p.device_hash WHERE d.guest_id = $1 ORDER BY p.granted_at DESC LIMIT 50', [id]),
     consents: await tx.rows('SELECT policy_version, purposes, channel, granted_at, withdrawn_at FROM consents WHERE guest_id = $1 ORDER BY granted_at DESC LIMIT 50', [id]),
   };
 }

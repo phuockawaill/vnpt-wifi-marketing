@@ -8,6 +8,7 @@ import { summarise, tallies } from './experiment.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { CATEGORIES, ownerOf } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
+import { hasPixel, pixelUrl } from './pixels.js';
 import { landingUrl } from './session-params.js';
 import { emit } from './webhooks.js';
 
@@ -24,17 +25,19 @@ const body = z.object({
   kpi_total: count, kpi_daily: count, freq_cap_daily: count,
   audience: audienceRules.nullable().default(null),
   landing_url: landingUrl,
+  pixel_partner: z.string().trim().max(100).default(''), pixel_impression: pixelUrl, pixel_click: pixelUrl,
   split: z.enum(['rotate', 'test', 'auto']).default('rotate'),
   creatives: z.array(z.object({ creative_id: z.uuid(), weight: z.number().int().min(1).max(100).default(1) })).min(1, 'Hãy chọn ít nhất một trang quảng cáo').max(10),
   targets: z.array(z.object({ type: z.enum(['location', 'network', 'category', 'ward']), target: z.string().trim().min(1).max(100), kpi_daily: count })).max(500).default([]),
 }).refine((c) => c.ends_on >= c.starts_on, { path: ['ends_on'], message: 'Ngày kết thúc phải sau ngày bắt đầu' })
-  .refine((c) => c.split === 'rotate' || c.creatives.length > 1, { path: ['creatives'], message: 'Thử nghiệm A/B cần ít nhất hai trang quảng cáo' });
+  .refine((c) => c.split === 'rotate' || c.creatives.length > 1, { path: ['creatives'], message: 'Thử nghiệm A/B cần ít nhất hai trang quảng cáo' })
+  .refine((c) => !hasPixel(c) || c.pixel_partner, { path: ['pixel_partner'], message: 'Hãy nhập tên đối tác để khách biết dữ liệu gửi cho ai' });
 type CampaignBody = z.infer<typeof body>;
 const priorityBody = z.object({ priority });
 const winnerBody = z.object({ creative_id: z.uuid() });
 const query = listQuery.extend({ location_id: z.uuid().optional(), status: z.enum(['draft', 'scheduled', 'running', 'paused', 'completed', 'expired']).optional() });
 
-const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url', 'split'] as const;
+const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url', 'split', 'pixel_partner', 'pixel_impression', 'pixel_click'] as const;
 const values = (b: CampaignBody) => COLUMNS.map((c) => (c === 'day_parts' || c === 'audience' ? b[c] && JSON.stringify(b[c]) : b[c]));
 
 /** Trạng thái hiển thị suy ra từ lịch, nên không cần việc định kỳ để đổi "đã lên lịch" sang "đang chạy". */
@@ -61,6 +64,7 @@ export class CampaignController {
   private async saveLinks(tx: Tx, tenantId: string, id: string, b: CampaignBody) {
     const bad = (field: string, message: string) => new Problem(422, 'VALIDATION', message, [{ field, message }]);
     if (b.brand_user_id && !await tx.one(`SELECT 1 FROM users WHERE id = $1 AND role = 'brand'`, [b.brand_user_id])) throw bad('brand_user_id', 'Hãy chọn tài khoản vai trò Nhà quảng cáo');
+    if (hasPixel(b) && !await tx.one('SELECT 1 FROM privacy_policies WHERE tenant_id = $1 LIMIT 1', [tenantId])) throw bad('pixel_partner', 'Pixel gửi dữ liệu của khách cho đối tác. Hãy nhập chính sách dữ liệu ở mục Cấu hình trước.');
     const ids = [...new Set(b.creatives.map((c) => c.creative_id))];
     const found = (await tx.one('SELECT count(*) AS n FROM creatives WHERE id = ANY($1)', [ids]))!.n;
     if (ids.length !== b.creatives.length || found !== ids.length) throw bad('creatives', 'Danh sách trang quảng cáo bị trùng hoặc không còn');
@@ -104,7 +108,7 @@ export class CampaignController {
   @Need('campaign:write') @Post()
   create(@Me() me: Actor, @Body(valid(body)) b: CampaignBody) {
     return inTenant(me, async (tx, tenantId) => {
-      const c = await tx.one(`INSERT INTO campaigns (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')},$14,$15,$16,$16) RETURNING *`,
+      const c = await tx.one(`INSERT INTO campaigns (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')},$17,$18,$19,$19) RETURNING *`,
         [...values(b), uuid7(), tenantId, me.userId]);
       await this.saveLinks(tx, tenantId, c!.id, b);
       await audit(tx, me, 'create', 'campaign', c!.id, null, { ...c, creatives: b.creatives, targets: b.targets });
@@ -119,7 +123,7 @@ export class CampaignController {
       const old = (await tx.rows('SELECT creative_id FROM campaign_creatives WHERE campaign_id = $1', [id])).map((x) => x.creative_id);
       const same = before.split !== 'rotate' && old.length === b.creatives.length && b.creatives.every((x) => old.includes(x.creative_id));
       const since = b.split === 'rotate' ? null : same ? before.split_since : before.status === 'active' ? new Date() : null;
-      const c = await tx.one(`UPDATE campaigns SET ${COLUMNS.map((k, i) => `${k}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$14, split_since=$15 WHERE id=$16 RETURNING *`, [...values(b), me.userId, since, id]);
+      const c = await tx.one(`UPDATE campaigns SET ${COLUMNS.map((k, i) => `${k}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$17, split_since=$18 WHERE id=$19 RETURNING *`, [...values(b), me.userId, since, id]);
       await this.saveLinks(tx, tenantId, id, b);
       if (c!.status === 'active') await this.checkRunnable(tx, id);
       await audit(tx, me, 'update', 'campaign', id, before, { ...c, creatives: b.creatives, targets: b.targets });

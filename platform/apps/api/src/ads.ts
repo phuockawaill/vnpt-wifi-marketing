@@ -3,9 +3,10 @@ import type { CreativeDocument } from './creative-doc.js';
 import { asSystem } from './db.js';
 import { events } from './events.js';
 import { assign, autoShares, tallies } from './experiment.js';
+import type { Pixels } from './pixels.js';
 import { portalCache } from './portal-cache.js';
 
-export interface Campaign {
+export interface Campaign extends Pixels {
   id: string;
   starts_on: string;
   ends_on: string;
@@ -157,7 +158,7 @@ export const counters = new Counters();
 export async function activeCampaigns(tenantId: string, timezone: string): Promise<Campaign[]> {
   const hit = await portalCache.get(`c:${tenantId}`, async () => {
     const list = await asSystem((tx) => tx.rows<any>(
-      `SELECT c.id, c.starts_on, c.ends_on, c.weekdays, c.day_parts, c.priority, c.kpi_total, c.kpi_daily, c.freq_cap_daily, c.audience, c.landing_url, c.split,
+      `SELECT c.id, c.starts_on, c.ends_on, c.weekdays, c.day_parts, c.priority, c.kpi_total, c.kpi_daily, c.freq_cap_daily, c.audience, c.landing_url, c.split, c.pixel_partner, c.pixel_impression, c.pixel_click,
               (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'version_id', v.id, 'weight', cc.weight, 'document', v.document)), '[]')
                  FROM campaign_creatives cc JOIN creatives r ON r.id = cc.creative_id JOIN creative_versions v ON v.id = r.approved_version_id
                 WHERE cc.campaign_id = c.id) AS creatives,

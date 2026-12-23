@@ -92,6 +92,8 @@ function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () =
       {ready.locations.length > 0 && <button type="button" className="link" onClick={() => set([...v, { type: 'location', target: ready.locations[0]!.id, kpi_daily: 0 }])}>Thêm nơi áp dụng</button>}</> },
     { name: 'kpi_total', label: 'Tổng lượt bấm tối đa', type: 'number', half: true, help: '0 = không giới hạn.' }, { name: 'kpi_daily', label: 'Lượt bấm tối đa mỗi ngày', type: 'number', half: true, help: '0 = không giới hạn.' },
     { name: 'priority', label: 'Ưu tiên (1 đến 10)', type: 'number', required: true, half: true, help: 'Số lớn được chọn trước.' }, { name: 'freq_cap_daily', label: 'Mỗi khách xem tối đa mỗi ngày', type: 'number', half: true, help: '0 = không giới hạn.' },
+    { name: 'pixel_partner', label: 'Tên đối tác', section: 'Pixel theo dõi của bên thứ ba', help: 'Khách đọc tên này khi được hỏi. Pixel chỉ chạy với khách đánh dấu cho phép, nên số của đối tác thấp hơn số trong báo cáo.' },
+    { name: 'pixel_impression', label: 'Địa chỉ gọi khi khách xem' }, { name: 'pixel_click', label: 'Địa chỉ gọi khi khách kết nối', help: 'Bắt đầu bằng https://. Biến dùng được: {campaign_id}, {location_id}, {ts}.' },
     { name: 'audience', label: 'Ai được xem', type: 'custom', section: 'Đối tượng', render: (v: Row | null, set) => v ? <Rules value={v} set={set} remove={() => set(null)} choices={ready} /> : <><p className="muted">Mọi khách.</p><button type="button" className="link" onClick={() => set({ op: 'and', rules: [fresh('os', ready)] })}>Chỉ hiện cho một nhóm khách</button></> },
   ];
   const v = { ...initial, split: initial.split ?? 'rotate', creatives: initial.creatives ?? [{ creative_id: usable[0]!.id, weight: 1 }] };

@@ -9,7 +9,7 @@ const { audienceRules, matches } = await import('../dist/audience.js');
 const now = { day: '2026-12-22', weekday: 2, minute: 19 * 60 };
 const place = { network_id: 'n1', location_id: 'l1', category: 'market', ward: 'Tân An' };
 const guest = { os: 'iOS', device_type: 'phone', browser: 'Safari', visits_total: 3, visits_30d: 2, seen: ['a'], clicked: [], locations: ['l9'], gender: '', age: null, has_phone: true, used_voucher: false, hour: 19, weekday: 2 };
-const make = (o = {}) => ({ id: 'c', starts_on: '2026-12-01', ends_on: '2026-12-31', weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null, landing_url: '', split: 'rotate', targets: [], creatives: [{ id: 'r', weight: 1 }], ...o });
+const make = (o = {}) => ({ id: 'c', starts_on: '2026-12-01', ends_on: '2026-12-31', weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null, landing_url: '', split: 'rotate', pixel_partner: '', pixel_impression: '', pixel_click: '', targets: [], creatives: [{ id: 'r', weight: 1 }], ...o });
 const zero = () => ({ total: 0, day: 0, here: 0 });
 const pick = (list, o = {}) => choose(list, o.place ?? place, o.guest ?? guest, o.now ?? now, o.counts ?? zero, o.seen ?? (() => 0), 'd', o.random ?? (() => 0))?.campaign.id ?? null;
 
