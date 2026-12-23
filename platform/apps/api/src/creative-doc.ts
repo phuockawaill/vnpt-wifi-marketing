@@ -19,7 +19,7 @@ const question = z.object({
   options: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
   required: z.boolean().default(false),
   /** Ghi câu trả lời vào trường nào của hồ sơ khách. */
-  field: z.enum(['', 'display_name', 'email', 'birth_year']).default(''),
+  field: z.enum(['', 'display_name', 'email', 'birth_year', 'birthday']).default(''),
 }).refine((q) => !['single', 'multi'].includes(q.type) || q.options.length >= 2, { path: ['options'], message: 'Câu hỏi chọn cần ít nhất 2 lựa chọn' });
 
 const block = z.discriminatedUnion('type', [
@@ -31,7 +31,7 @@ const block = z.discriminatedUnion('type', [
   z.object({ type: z.literal('link'), label: label('Xem thêm'), url: z.string().refine((u) => httpUrl(u), 'Địa chỉ phải bắt đầu bằng http:// hoặc https://'), ...style }),
   z.object({ type: z.literal('connect'), label: label('Kết nối Internet'), ...style }),
   z.object({ type: z.literal('survey'), title: z.string().trim().max(200).default(''), label: label('Gửi và kết nối'), purpose, questions: z.array(question).min(1, 'Hãy thêm ít nhất một câu hỏi').max(10), ask_gender: z.boolean().default(false), ...style }),
-  z.object({ type: z.literal('otp'), label: label('Nhận mã'), channel: z.enum(['sms', 'zalo']).default('sms'), carrier: z.enum(['', 'vinaphone']).default(''), purpose, ...style }),
+  z.object({ type: z.literal('otp'), label: label('Nhận mã'), channel: z.enum(['sms', 'zalo']).default('sms'), carrier: z.enum(['', 'vinaphone']).default(''), ask_birthday: z.boolean().default(false), purpose, ...style }),
   z.object({ type: z.literal('social'), providers: z.array(z.enum(SOCIAL)).min(1, 'Hãy chọn ít nhất một nơi đăng nhập').transform((p) => SOCIAL.filter((x) => p.includes(x))), purpose, ...style }),
   z.object({ type: z.literal('voucher'), label: label('Dùng voucher'), ...style }),
 ]);
@@ -93,7 +93,7 @@ export const TEMPLATES = ([
     { type: 'survey', purpose: 'Cải thiện món ăn và phục vụ', questions: [single('mon_an', 'Món ăn, đồ uống', ['Rất ngon', 'Vừa miệng', 'Cần cải thiện']), single('phuc_vu', 'Phục vụ', SATISFIED), open('gop_y', 'Góp ý cho quán')] }, skip] } },
   { id: 'cafe-member', industry: 'cafe', name: 'Mời làm khách thân thiết', document: { background: '#2b1d14', text: '#fdf1e3', accent: '#b45a14', blocks: [
     text('Khách thân thiết của quán', { size: 'l', bold: true }), text('Để lại số điện thoại để nhận ưu đãi dành riêng cho bạn.'),
-    { type: 'otp', purpose: 'Xác thực khách thân thiết và gửi ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Vào WiFi, để sau' }] } },
+    { type: 'otp', ask_birthday: true, purpose: 'Xác thực khách thân thiết, gửi ưu đãi và quà sinh nhật khi khách đồng ý' }, { type: 'connect', label: 'Vào WiFi, để sau' }] } },
 
   { id: 'hotel', industry: 'hotel', name: 'Nhập mã tại quầy lễ tân', document: { background: '#f4f7f3', accent: '#1f5f4a', blocks: [
     text('WiFi dành cho khách lưu trú', { size: 'l', bold: true }), text('Nhập mã trên phiếu nhận tại quầy lễ tân.'), { type: 'voucher', label: 'Kết nối' }] } },

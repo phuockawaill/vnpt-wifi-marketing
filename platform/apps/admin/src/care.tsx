@@ -6,7 +6,7 @@ import { Confirm, Dialog, Field, fmtTime, Form, List, messageOf, Notice, num, Pa
 
 const STATUS: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = { draft: ['', 'Nháp'], scheduled: ['warn', 'Chờ gửi'], sending: ['warn', 'Đang gửi'], done: ['ok', 'Đã xong'], cancelled: ['', 'Đã hủy'] };
 const RESULT: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = { waiting: ['', 'Đang chờ'], sending: ['', 'Đang gửi'], sent: ['ok', 'Đã gửi'], failed: ['bad', 'Gửi lỗi'], skipped: ['warn', 'Không gửi'] };
-const CHANNEL: Record<string, string> = { sms: 'SMS', zalo: 'Zalo' };
+export const CHANNEL: Record<string, string> = { sms: 'SMS', zalo: 'Zalo' };
 const SAMPLE = 'Khách Mẫu';
 
 /** Tin chăm sóc khách: chỉ gửi cho khách đồng ý nhận ưu đãi, có nhãn [QC] và liên kết từ chối. */
@@ -89,7 +89,7 @@ function Send({ message, onDone, onClose }: { message: Row; onDone: () => void; 
       : mode === 'off' ? <Notice kind="warn">Kênh {CHANNEL[message.channel]} đang tắt. Hãy bật ở mục Cấu hình.</Notice> : <Notice kind="warn">Tin gửi đi không lấy lại được.</Notice>}
   </Form>;
 }
-function Recipients({ message }: { message: Row }) {
+export function Recipients({ message }: { message: Row }) {
   const [status, setStatus] = useState('');
   const list = useList(`/care-messages/${message.id}/recipients`, status && `&status=${status}`);
   useEffect(() => { if (list.error) alertError(new Error(list.error)); }, [list.error]);

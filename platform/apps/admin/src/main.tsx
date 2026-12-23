@@ -6,8 +6,10 @@ import { CreativeEditor, Creatives } from './creatives';
 import { Dashboard } from './dashboard';
 import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from './marketing';
 import { Care } from './care';
+import { CareRules } from './care-rules';
 import { Integrations } from './integrations';
 import { SystemHome } from './system';
+import { Loyalty } from './loyalty';
 import { BrandHome, isPartner, OwnerHome } from './partner';
 import { PlacesOnMap } from './places';
 import { OrderPage, Orders, Packages, Revenue } from './sales';
@@ -52,7 +54,7 @@ const UNIT_MENU: [string, [string, string, string][]][] = [
   ['', [['/', 'Tổng quan', 'report:read']]],
   ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
   ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
-  ['Khách hàng', [['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write']]],
+  ['Khách hàng', [['/loyalty', 'Khách quay lại', 'guest:read'], ['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write'], ['/care-rules', 'Tin tự động', 'care:write']]],
   ['Điểm phát WiFi', [['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
   ['Cài đặt', [['/users', 'Người dùng', 'user:read'], ['/settings', 'Cấu hình', 'settings:read'], ['/integrations', 'Kết nối phần mềm', 'integration:write'], ['/audit', 'Nhật ký', 'audit:read']]],
 ];
@@ -86,7 +88,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
     : {
       '/': me.role === 'brand' ? <BrandHome /> : me.role === 'location_owner' ? <OwnerHome /> : <Dashboard me={me} />, '/reports': <Dashboard me={me} />,
       '/orders': <Orders me={me} />, '/packages': <Packages />, '/revenue': <Revenue me={me} />, '/map': <PlacesOnMap me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
-      '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
+      '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/care-rules': <CareRules />, '/loyalty': <Loyalty me={me} />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
       '/networks': <Networks me={me} />, '/users': <Users me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations />, '/audit': <Audit me={me} />,
     };
   const shown = groups.flatMap(([, links]) => links);

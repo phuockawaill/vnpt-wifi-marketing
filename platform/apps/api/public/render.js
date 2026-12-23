@@ -7,14 +7,14 @@ window.WifiRender = function (root, doc, o) {
     phone: 'Số điện thoại', code: 'Mã 6 số', confirm: 'Xác nhận và kết nối', resend: 'Gửi lại mã', resendIn: function (n) { return 'Gửi lại mã sau ' + n + ' giây'; },
     sent: 'Đã gửi mã tới số của bạn.', preview: function (c) { return 'Chế độ thử, không gửi tin nhắn thật. Mã của bạn: ' + c; }, voucher: 'Mã voucher',
     agree: 'Tôi đồng ý cho xử lý dữ liệu cá nhân theo ', policy: 'chính sách dữ liệu', marketing: 'Tôi muốn nhận thông tin ưu đãi (không bắt buộc)',
-    purpose: 'Mục đích: ', gender: 'Giới tính', genders: { male: 'Nam', female: 'Nữ', other: 'Khác' }, choose: 'Chọn', wait: function (n) { return 'Kết nối được sau ' + n + ' giây'; },
+    purpose: 'Mục đích: ', gender: 'Giới tính', genders: { male: 'Nam', female: 'Nữ', other: 'Khác' }, choose: 'Chọn', birthday: 'Ngày sinh nhật (không bắt buộc)', day: 'Ngày', month: 'Tháng', wait: function (n) { return 'Kết nối được sau ' + n + ' giây'; },
     back: 'Chào mừng bạn quay lại', connect: 'Kết nối Internet', play: 'Phát video', needAgree: 'Hãy đánh dấu đồng ý trước khi tiếp tục.', ended: 'Đã kết thúc', d: 'ngày', social: function (n) { return 'Tiếp tục với ' + n; },
     pixel: function (n) { return 'Cho phép ' + n + ' ghi nhận tôi đã xem và bấm quảng cáo này. ' + n + ' sẽ nhận được địa chỉ IP và thông tin trình duyệt của tôi (không bắt buộc).'; }
   } : {
     phone: 'Phone number', code: '6-digit code', confirm: 'Confirm and connect', resend: 'Resend code', resendIn: function (n) { return 'Resend code in ' + n + ' seconds'; },
     sent: 'We sent a code to your phone.', preview: function (c) { return 'Test mode, no message was sent. Your code: ' + c; }, voucher: 'Voucher code',
     agree: 'I agree to the processing of my personal data under the ', policy: 'privacy policy', marketing: 'I want to receive offers (optional)',
-    purpose: 'Purpose: ', gender: 'Gender', genders: { male: 'Male', female: 'Female', other: 'Other' }, choose: 'Choose', wait: function (n) { return 'You can connect in ' + n + ' seconds'; },
+    purpose: 'Purpose: ', gender: 'Gender', genders: { male: 'Male', female: 'Female', other: 'Other' }, choose: 'Choose', birthday: 'Birthday (optional)', day: 'Day', month: 'Month', wait: function (n) { return 'You can connect in ' + n + ' seconds'; },
     back: 'Welcome back', connect: 'Connect to the Internet', play: 'Play video', needAgree: 'Please tick the agreement box first.', ended: 'Ended', d: 'days', social: function (n) { return 'Continue with ' + n; },
     pixel: function (n) { return 'Allow ' + n + ' to record that I viewed and clicked this ad. ' + n + ' will receive my IP address and browser details (optional).'; }
   };
@@ -42,6 +42,17 @@ window.WifiRender = function (root, doc, o) {
     input.id = 'f' + (++seq);
     if (required) input.required = true;
     return el('div', { className: 'field' }, [el('label', { htmlFor: input.id, textContent: label }), input]);
+  }
+  // Chỉ hỏi ngày và tháng. Chọn thiếu một ô thì coi như không trả lời.
+  function birthday(label, required) {
+    function pick(name, max) {
+      var s = el('select', { required: !!required }, [el('option', { value: '', textContent: name })]);
+      for (var i = 1; i <= max; i++) s.appendChild(el('option', { value: String(i), textContent: String(i) }));
+      s.setAttribute('aria-label', name);
+      return s;
+    }
+    var d = pick(T.day, 31), m = pick(T.month, 12);
+    return { node: el('fieldset', { className: 'birthday' }, [el('legend', { textContent: label }), el('div', {}, [d, m])]), value: function () { return d.value && m.value ? d.value + '/' + m.value : ''; } };
   }
   // Ô đồng ý không bao giờ đánh dấu sẵn (FR-GA-08).
   function agreement(purpose) {
@@ -113,6 +124,11 @@ window.WifiRender = function (root, doc, o) {
           });
           return el('fieldset', {}, [el('legend', { textContent: q.label })].concat(inputs.map(function (i) { return el('label', {}, [i, el('span', { textContent: i.value })]); })));
         }
+        if (q.field === 'birthday') {
+          var born = birthday(q.label, q.required);
+          read.push(function (a) { if (born.value()) a[q.key] = born.value(); });
+          return born.node;
+        }
         var kind = q.field === 'email' ? 'email' : q.type === 'number' || q.field === 'birth_year' ? 'number' : 'text';
         var input = el('input', { type: kind, maxLength: 500 });
         if (kind === 'number') input.setAttribute('inputmode', 'numeric');
@@ -133,7 +149,7 @@ window.WifiRender = function (root, doc, o) {
     otp: function (b) {
       var phone = el('input', { type: 'tel', autocomplete: 'tel' }), code = el('input', { type: 'text', autocomplete: 'one-time-code', maxLength: 6, pattern: '[0-9]{6}' });
       code.setAttribute('inputmode', 'numeric');
-      var ok = agreement(b.purpose), info = el('p', { className: 'soft' }), again = el('button', { type: 'button', className: 'plain' }), left;
+      var ok = agreement(b.purpose), born = b.ask_birthday && birthday(T.birthday), info = el('p', { className: 'soft' }), again = el('button', { type: 'button', className: 'plain' }), left;
       function send() {
         o.onOtp(phone.value).then(function (r) {
           if (!r) return;
@@ -148,8 +164,8 @@ window.WifiRender = function (root, doc, o) {
         });
       }
       again.onclick = send;
-      var first = form([field(T.phone, phone, true), ok.node, button(b.label)], send);
-      var second = form([info, field(T.code, code, true), button(T.confirm), again], function () { o.onAuth({ method: 'otp', phone: phone.value, code: code.value, consent: ok.value() }); });
+      var first = form([field(T.phone, phone, true), born && born.node, ok.node, button(b.label)], send);
+      var second = form([info, field(T.code, code, true), button(T.confirm), again], function () { o.onAuth({ method: 'otp', phone: phone.value, code: code.value, birthday: born ? born.value() : '', consent: ok.value() }); });
       second.hidden = true;
       return el('div', {}, [first, second]);
     },

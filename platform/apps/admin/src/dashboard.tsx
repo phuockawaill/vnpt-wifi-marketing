@@ -7,13 +7,13 @@ import { Dialog, fmtDate, Form, messageOf, Notice, num, Page } from './ui';
 const DAY = 86_400_000;
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const ago = (n: number) => iso(new Date(Date.now() - n * DAY));
-const PRESETS: [string, () => [string, string]][] = [
+export const PRESETS: [string, () => [string, string]][] = [
   ['Hôm nay', () => [ago(0), ago(0)]], ['Hôm qua', () => [ago(1), ago(1)]], ['7 ngày', () => [ago(6), ago(0)]], ['14 ngày', () => [ago(13), ago(0)]], ['30 ngày', () => [ago(29), ago(0)]],
   ['Tháng này', () => [iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1)), ago(0)]],
   ['Tháng trước', () => [iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)), iso(new Date(new Date().getFullYear(), new Date().getMonth(), 0))]], ['3 tháng', () => [iso(new Date(new Date().getFullYear(), new Date().getMonth() - 3, new Date().getDate())), ago(0)]],
 ];
 const rate = (r: Row) => (r.connections + r.errors ? r.connections / (r.connections + r.errors) : null);
-const pct = (x: number | null) => (x === null ? 'Chưa có' : `${(x * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`);
+export const pct = (x: number | null) => (x === null ? 'Chưa có' : `${(x * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}%`);
 
 function Change({ now, before }: { now: number; before: number }) {
   // Kỳ trước quá ít thì phần trăm không có nghĩa, nên ghi thẳng con số.
@@ -132,7 +132,7 @@ function Filter({ label, source, name, pick }: { label: string; source: string; 
 }
 
 /** Mốc trục tròn số: 1, 2, 5 × 10ⁿ. */
-function niceMax(max: number) {
+export function niceMax(max: number) {
   const step = [1, 2, 5, 10].map((m) => m * 10 ** Math.floor(Math.log10(Math.max(1, max / 4)))).find((s) => s * 4 >= max)!;
   return { step, top: Math.max(step, Math.ceil(max / step) * step) };
 }
@@ -181,9 +181,9 @@ function Bars({ title, rows }: { title: string; rows: { name: string; connection
   return <section><h2>{title}</h2>{rows.length === 0 ? <p className="muted">Chưa có lượt kết nối.</p> : <ul className="bars">{rows.map((r) => <li key={r.name}><span>{r.name}{!!r.errors && <small> {num(r.errors)} lượt lỗi</small>}</span><span className="value">{num(r.connections)}</span><i style={{ width: `${(r.connections / max) * 100}%` }} /></li>)}</ul>}</section>;
 }
 
-const WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+export const WEEK = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 /** Bản đồ nhiệt giờ × thứ: một màu, đậm hơn là đông hơn. */
-function Heat({ rows }: { rows: { weekday: number; hour: number; n: number }[] }) {
+export function Heat({ rows }: { rows: { weekday: number; hour: number; n: number }[] }) {
   const [at, setAt] = useState<{ weekday: number; hour: number } | null>(null);
   const n = new Map(rows.map((r) => [`${r.weekday}-${r.hour}`, r.n]));
   const max = Math.max(1, ...rows.map((r) => r.n));

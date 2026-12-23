@@ -11,7 +11,8 @@ import { baseOf } from './domains.js';
 import { hashDevice, newToken, open, seal, uuid7 } from './crypto.js';
 import { asSystem, asTenant, Row } from './db.js';
 import { events, PortalEvent } from './events.js';
-import { answersBody, checkAnswers, NOBODY, recognise, saveAnswers, saveGuest } from './guests.js';
+import { parseBirthday } from './birthday.js';
+import { answersBody, checkAnswers, NOBODY, recognise, saveAnswers, saveBirthday, saveGuest } from './guests.js';
 import { Problem, Public, RateLimit, valid } from './http.js';
 import { fullConfig } from './networks.js';
 import { normalizePhone, sendOtp, verifyOtp } from './otp.js';
@@ -40,7 +41,7 @@ const consent = z.object({ policy_version: z.number().int(), marketing: z.boolea
 const authBody = z.discriminatedUnion('method', [
   z.object({ method: z.literal('click') }),
   z.object({ method: z.literal('survey'), answers: answersBody, consent }),
-  z.object({ method: z.literal('otp'), phone: z.string().max(20), code: z.string().regex(/^\d{6}$/, 'Mã gồm 6 chữ số'), consent }),
+  z.object({ method: z.literal('otp'), phone: z.string().max(20), code: z.string().regex(/^\d{6}$/, 'Mã gồm 6 chữ số'), birthday: z.string().max(10).default(''), consent }),
   z.object({ method: z.literal('social'), ticket: z.string().max(4000) }),
   z.object({ method: z.literal('voucher'), code: z.string().trim().min(1).max(30) }),
 ]);
@@ -323,9 +324,15 @@ export class PortalController {
       return ticket.provider;
     }
     if (b.method === 'otp') {
-      needCarrier(find(await documentOf(s.version!), 'otp')!, b.phone);
+      const block = find(await documentOf(s.version!), 'otp')!;
+      needCarrier(block, b.phone);
+      const birthday = block.ask_birthday && b.birthday;
+      if (birthday && !parseBirthday(birthday)) throw new Problem(422, 'BIRTHDAY_INVALID', 'Ngày sinh chưa đúng');
       const phone = await verifyOtp(tenantId, 'connect', b.phone, b.code);
-      await asTenant(tenantId, (tx) => saveGuest(tx, visit, agreed, { phone }));
+      await asTenant(tenantId, async (tx) => {
+        const id = await saveGuest(tx, visit, agreed, { phone });
+        if (birthday) await saveBirthday(tx, id, birthday);
+      });
       return b.method;
     }
     if (b.method !== 'survey') return b.method;

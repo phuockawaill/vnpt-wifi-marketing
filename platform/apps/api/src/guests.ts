@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query, Res } from
 import type { Response } from 'express';
 import { z } from 'zod';
 import type { GuestProfile } from './audience.js';
+import { parseBirthday, showBirthday } from './birthday.js';
 import type { Block } from './creative-doc.js';
 import { hashPii, newToken, open, seal, uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
@@ -66,6 +67,7 @@ async function mergeInto(tx: Tx, from: string, to: string) {
   await tx.count('UPDATE consents SET guest_id = $2 WHERE guest_id = $1', [from, to]);
   await tx.count(`UPDATE survey_answers a SET guest_id = $2 WHERE guest_id = $1 AND NOT EXISTS (SELECT 1 FROM survey_answers b WHERE b.guest_id = $2 AND b.creative_id = a.creative_id AND b.question_key = a.question_key)`, [from, to]);
   await tx.count('UPDATE guest_devices SET guest_id = $2 WHERE guest_id = $1', [from, to]);
+  await tx.count('UPDATE guests t SET birthday = f.birthday FROM guests f WHERE t.id = $2 AND f.id = $1 AND t.birthday IS NULL', [from, to]);
   await tx.count('DELETE FROM guests WHERE id = $1', [from]);
 }
 
@@ -127,18 +129,24 @@ export function checkAnswers(s: Survey, given: z.infer<typeof answersBody>) {
     const value = q.type === 'number' || q.field === 'birth_year' ? Number(v) : v;
     if (typeof value === 'number' && !Number.isFinite(value)) throw bad(q.label, 'hãy nhập số');
     if (q.field === 'birth_year' && !(Number.isInteger(value) && Number(value) >= 1900 && Number(value) <= new Date().getFullYear())) throw bad(q.label, 'năm sinh chưa đúng');
+    if (q.field === 'birthday' && !parseBirthday(value)) throw bad(q.label, 'ngày sinh chưa đúng');
     if (q.field === 'email' && !z.email().safeParse(value).success) throw bad(q.label, 'email chưa đúng');
     out.push({ key: q.key, label: q.label, field: q.field, value });
   }
   if (s.ask_gender && typeof given.gender === 'string' && given.gender in GENDERS) out.push({ key: 'gender', label: 'Giới tính', field: 'gender', value: given.gender });
   return out;
 }
+export const saveBirthday = (tx: Tx, guestId: string, raw: unknown) => tx.count('UPDATE guests SET birthday = $2 WHERE id = $1', [guestId, parseBirthday(raw)]);
 export async function saveAnswers(tx: Tx, tenantId: string, guestId: string, creativeId: string, answers: ReturnType<typeof checkAnswers>) {
   for (const a of answers) {
     if (a.field === 'email') {
       const e = String(a.value).toLowerCase();
       await tx.count('UPDATE guests SET email_enc = $2, email_mask = $3 WHERE id = $1', [guestId, seal('pii', e, guestId), maskEmail(e)]);
       continue; // email chỉ nằm trong hồ sơ, dạng mã hóa
+    }
+    if (a.field === 'birthday') {
+      await saveBirthday(tx, guestId, a.value);
+      continue; // cũng chỉ nằm trong hồ sơ
     }
     if (a.field) await tx.count(`UPDATE guests SET ${{ display_name: 'display_name', birth_year: 'birth_year', gender: 'gender' }[a.field]!} = $2 WHERE id = $1`, [guestId, a.value]);
     if (a.field === 'display_name') continue;
@@ -173,7 +181,7 @@ export async function eraseInactive() {
 export async function fullGuest(tx: Tx, id: string) {
   const g = (await tx.one('SELECT * FROM guests WHERE id = $1', [id]))!;
   return {
-    id, display_name: g.display_name, gender: g.gender, birth_year: g.birth_year, source: g.source, first_seen_at: g.first_seen_at, last_seen_at: g.last_seen_at,
+    id, display_name: g.display_name, gender: g.gender, birth_year: g.birth_year, birthday: showBirthday(g.birthday), source: g.source, first_seen_at: g.first_seen_at, last_seen_at: g.last_seen_at,
     phone: g.phone_enc ? open('pii', g.phone_enc, id).replace('+84', '0') : '', email: g.email_enc ? open('pii', g.email_enc, id) : '',
     logins: (await tx.rows('SELECT DISTINCT provider FROM guest_identities WHERE guest_id = $1 ORDER BY 1', [id])).map((i) => SOCIAL_NAMES[i.provider as Social]), marketing_off_at: g.marketing_off_at,
     messages: await tx.rows(`SELECT m.name, m.channel, r.sent_at FROM care_recipients r JOIN care_messages m ON m.id = r.message_id WHERE r.guest_id = $1 AND r.status = 'sent' ORDER BY r.sent_at DESC LIMIT 50`, [id]),

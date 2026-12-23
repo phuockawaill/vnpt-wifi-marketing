@@ -48,7 +48,7 @@
   function show(g) {
     result.hidden = false; result.textContent = '';
     var dl = add('dl', '');
-    row(dl, 'Tên', g.display_name); row(dl, 'Điện thoại', g.phone); row(dl, 'Email', g.email); row(dl, 'Đăng nhập bằng', g.logins.join(', ')); row(dl, 'Năm sinh', g.birth_year);
+    row(dl, 'Tên', g.display_name); row(dl, 'Điện thoại', g.phone); row(dl, 'Email', g.email); row(dl, 'Đăng nhập bằng', g.logins.join(', ')); row(dl, 'Năm sinh', g.birth_year); row(dl, 'Sinh nhật', g.birthday);
     row(dl, 'Lần đầu', when(g.first_seen_at)); row(dl, 'Lần gần nhất', when(g.last_seen_at));
     g.answers.forEach(function (a) { row(dl, a.question, [].concat(a.value).join(', ')); });
     g.messages.forEach(function (m) { row(dl, 'Đã gửi tin ' + when(m.sent_at), m.name + ' (qua ' + (m.channel === 'sms' ? 'SMS' : 'Zalo') + ')'); });

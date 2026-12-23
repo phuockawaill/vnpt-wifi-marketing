@@ -318,7 +318,7 @@ function Guest({ id, onRemoved }: { id: string; onRemoved: () => void }) {
   const [removing, setRemoving] = useState(false);
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!g) return <p className="form muted">Đang tải…</p>;
-  const facts: [string, string][] = [['Tên', g.display_name], ['Điện thoại', g.phone], ['Email', g.email], ['Đăng nhập bằng', g.logins.join(', ')], ['Từ chối nhận tin', fmtTime(g.marketing_off_at)], ['Giới tính', GENDER[g.gender] ?? ''], ['Năm sinh', g.birth_year ?? ''], ['Lần đầu', fmtTime(g.first_seen_at)], ['Lần cuối', fmtTime(g.last_seen_at)]];
+  const facts: [string, string][] = [['Tên', g.display_name], ['Điện thoại', g.phone], ['Email', g.email], ['Đăng nhập bằng', g.logins.join(', ')], ['Từ chối nhận tin', fmtTime(g.marketing_off_at)], ['Giới tính', GENDER[g.gender] ?? ''], ['Năm sinh', g.birth_year ?? ''], ['Sinh nhật', g.birthday], ['Lần đầu', fmtTime(g.first_seen_at)], ['Lần cuối', fmtTime(g.last_seen_at)]];
   return <div className="form"><p className="muted">Lần xem này đã được ghi vào nhật ký.</p>
     <dl className="facts">{facts.filter((f) => f[1]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     {g.answers.length > 0 && <><h3>Trả lời khảo sát</h3><dl className="facts">{g.answers.map((a: Row) => <div key={a.question + a.answered_at}><dt>{a.question}</dt><dd>{[a.value].flat().join(', ')}</dd></div>)}</dl></>}

@@ -7,7 +7,7 @@ import { config } from './config.js';
 import { open, uuid7 } from './crypto.js';
 import { asSystem, asTenant, Row, Tx } from './db.js';
 import { MARKETING_OK } from './guests.js';
-import { Actor, audit, clientOf, inTenant, like, ListQuery, listQuery, Me, Need, notFound, page, Problem, Public, RateLimit, uuidParam, valid } from './http.js';
+import { Actor, audit, clientOf, inTenant, like, listQuery, Me, Need, notFound, page, Problem, Public, RateLimit, uuidParam, valid } from './http.js';
 import { channelOf } from './messaging.js';
 import { segmentSql } from './segments.js';
 import { settingsOf } from './settings.js';
@@ -18,12 +18,12 @@ const LABEL = '[QC] ';
 const FROM_MIN = 7 * 60;
 const TO_MIN = 22 * 60;
 const PER_DAY = 3;
-const KINDS = { sms: 'SMS', zalo: 'Zalo' } as const;
-type Kind = keyof typeof KINDS;
+export const KINDS = { sms: 'SMS', zalo: 'Zalo' } as const;
+export type Kind = keyof typeof KINDS;
 
 const NAME = '{ten}';
 export const render = (body: string, name: string, code: string) => `${LABEL}${body.replaceAll(NAME, name || 'quý khách')} Từ chối nhận tin: ${config.PUBLIC_URL}/tc/${code}`;
-const newCode = () => randomBytes(9).toString('base64url');
+export const newCode = () => randomBytes(9).toString('base64url');
 
 const body = z.object({
   name: z.string().trim().min(1, 'Hãy nhập tên').max(200),
@@ -34,6 +34,8 @@ const body = z.object({
 type CareBody = z.infer<typeof body>;
 const sendBody = z.object({ send_at: z.iso.datetime({ offset: true, message: 'Thời điểm gửi chưa đúng' }).nullable().default(null) });
 const audienceBody = z.object({ segment_id: z.uuid().nullable().default(null) });
+/** Tin do quy tắc tự động tạo nằm riêng, xem theo từng quy tắc. */
+const messageQuery = listQuery.extend({ rule_id: z.uuid().optional() });
 const recipientQuery = z.object({ status: z.enum(['waiting', 'sent', 'failed', 'skipped']).optional() });
 
 const COUNTS = `(SELECT jsonb_build_object('total', count(*), 'waiting', count(*) FILTER (WHERE r.status IN ('waiting', 'sending')), 'sent', count(*) FILTER (WHERE r.status = 'sent'),
@@ -41,7 +43,7 @@ const COUNTS = `(SELECT jsonb_build_object('total', count(*), 'waiting', count(*
   FROM care_recipients r WHERE r.message_id = m.id) AS counts`;
 
 /** Khách nhận được tin: có số điện thoại, còn đồng ý nhận ưu đãi, thuộc nhóm đã chọn. */
-async function audienceSql(tx: Tx, segmentId: string | null, params: unknown[]) {
+export async function audienceSql(tx: Tx, segmentId: string | null, params: unknown[]) {
   return `g.phone_enc IS NOT NULL AND ${MARKETING_OK} AND ${await segmentSql(tx, segmentId, params)}`;
 }
 
@@ -60,9 +62,9 @@ export class CareController {
   }
 
   @Need('care:write') @Get()
-  list(@Me() me: Actor, @Query(valid(listQuery)) q: ListQuery) {
+  list(@Me() me: Actor, @Query(valid(messageQuery)) q: z.infer<typeof messageQuery>) {
     return inTenant(me, async (tx) => page(await tx.rows(
-      `SELECT m.*, ${COUNTS} FROM care_messages m WHERE m.name ILIKE $1 AND ($2::uuid IS NULL OR m.id < $2) ORDER BY m.id DESC LIMIT $3`, [like(q.q), q.cursor ?? null, q.limit + 1]), q.limit));
+      `SELECT m.*, ${COUNTS} FROM care_messages m WHERE m.name ILIKE $1 AND ($2::uuid IS NULL OR m.id < $2) AND (CASE WHEN $4::uuid IS NULL THEN m.rule_id IS NULL ELSE m.rule_id = $4 END) ORDER BY m.id DESC LIMIT $3`, [like(q.q), q.cursor ?? null, q.limit + 1, q.rule_id ?? null]), q.limit));
   }
 
   @Need('care:write') @Post('audience') @HttpCode(200)

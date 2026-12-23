@@ -69,6 +69,8 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Đối soát theo kỳ: doanh thu tính trên số đã chạy của đơn đã chốt (chưa gồm thuế, không tính quá số đã bán; trọn gói tính theo số ngày đã qua, kể cả ngày tạm dừng), chia về địa điểm theo nơi khách xem hoặc bấm, rồi nhân tỉ lệ của chủ địa điểm. Đổi tỉ lệ thì kỳ cũ tính lại, nên xuất Excel khi chốt kỳ.
 - Trang riêng cho nhà quảng cáo (tiến độ chiến dịch, đơn và số tiền còn phải trả) và chủ địa điểm (tình trạng WiFi, lượt kết nối, phần doanh thu được hưởng). Mỗi người chỉ thấy phần của mình.
 - Bản đồ điểm WiFi kèm tình trạng AP, chọn tọa độ ngay trên bản đồ. Ảnh nền lấy từ OpenStreetMap, chỉ hợp cho lượng truy cập nhỏ; đổi nhà cung cấp bằng `MAP_TILES`, `MAP_CREDIT`, `MAP_CREDIT_URL`.
+- Báo cáo Khách quay lại: khách mới và khách quay lại theo ngày, số ngày ghé, tỉ lệ quay lại trong 30 ngày, giờ cao điểm. Đếm theo điện thoại, nên máy đổi địa chỉ mạng ngẫu nhiên bị tính là khách mới.
+- Tin tự động (đang giả lập như mọi tin khác): chúc sinh nhật mỗi năm một lần, mời khách vắng mặt quá số ngày đã chọn, mỗi lần vắng một tin. Chạy sau 9 giờ sáng, theo cùng giới hạn với tin gửi tay. Ngày sinh chỉ hỏi ngày và tháng, khách không bắt buộc trả lời.
 - Mục Cần chú ý ở trang tổng quan; xem và đổi ưu tiên chiến dịch theo địa điểm.
 
 ## Đang giả lập

@@ -355,7 +355,7 @@ const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', dele
   pick_winner: 'Kết thúc thử nghiệm A/B', share: 'Tạo liên kết chia sẻ', unshare: 'Thu hồi liên kết', submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
   send: 'Gửi tin', cancel: 'Hủy gửi tin', stop_messages: 'Khách từ chối nhận tin', revoke: 'Thu hồi', export: 'Xuất dữ liệu', view_personal: 'Xem thông tin cá nhân', withdraw: 'Khách rút đồng ý', self_delete: 'Khách tự xóa dữ liệu' };
 const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', ad_order: 'Đơn quảng cáo', ad_payment: 'Thu tiền', ad_package: 'Gói quảng cáo', revenue: 'Đối soát', access_point: 'AP',
-  segment: 'Nhóm khách', care_message: 'Tin chăm sóc khách', api_key: 'Khóa API', webhook: 'Webhook', creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };
+  segment: 'Nhóm khách', care_message: 'Tin chăm sóc khách', care_rule: 'Tin tự động', api_key: 'Khóa API', webhook: 'Webhook', creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };
 export function Audit({ me }: Props) {
   const platform = me.role === 'super_admin';
   const resources = Object.entries(RESOURCES).filter(([k]) => !platform || ['tenant', 'license', 'user'].includes(k));

@@ -35,6 +35,8 @@ import { SettingsController } from './settings.js';
 import { ShareController, SharedController } from './shares.js';
 import { ReportMailController } from './report-mail.js';
 import { SocialController } from './social.js';
+import { CareRuleController } from './care-rules.js';
+import { LoyaltyController } from './loyalty.js';
 import { CareController, StopController } from './care.js';
 import { SegmentController } from './segments.js';
 import { ApiKeyController } from './api-keys.js';
@@ -59,7 +61,7 @@ class RootController {
   controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, NetworkController, LocationController,
     AccessPointController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
     GuestController, VoucherController, DomainController, DomainPublicController, SettingsController, ShareController, SharedController, AttentionController,
-    SocialController, CareController, StopController, SegmentController, OrderController, RevenueController, ReportMailController, ApiKeyController, WebhookController],
+    SocialController, CareController, CareRuleController, LoyaltyController, StopController, SegmentController, OrderController, RevenueController, ReportMailController, ApiKeyController, WebhookController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
 })
 class AppModule {}
