@@ -6,12 +6,19 @@ import { assign, autoShares, tallies } from './experiment.js';
 import type { Pixels } from './pixels.js';
 import { portalCache } from './portal-cache.js';
 
+/** Một nội dung trong chiến dịch. Phần để trống thì theo chiến dịch. */
+export interface Content {
+  id: string; version_id: string; weight: number; document: CreativeDocument;
+  starts_on: string | null; ends_on: string | null; weekdays: number[]; day_parts: DayPart[]; targets: Target[];
+}
+interface DayPart { from: string; to: string }
+interface Target { type: 'location' | 'network' | 'category' | 'ward'; target: string }
 export interface Campaign extends Pixels {
   id: string;
   starts_on: string;
   ends_on: string;
   weekdays: number[];
-  day_parts: { from: string; to: string }[];
+  day_parts: DayPart[];
   priority: number;
   kpi_total: number;
   kpi_daily: number;
@@ -19,8 +26,8 @@ export interface Campaign extends Pixels {
   audience: Group | null;
   landing_url: string;
   split: 'rotate' | 'test' | 'auto';
-  creatives: { id: string; version_id: string; weight: number; document: CreativeDocument }[];
-  targets: { type: 'location' | 'network' | 'category' | 'ward'; target: string; kpi_daily: number }[];
+  creatives: Content[];
+  targets: (Target & { kpi_daily: number })[];
 }
 export interface Place { network_id: string; location_id: string | null; category: string; ward: string }
 export interface Clock { day: string; weekday: number; minute: number }
@@ -37,14 +44,17 @@ export function clockAt(timezone: string, at = new Date()): Clock {
 }
 
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-const parts = (c: Campaign) => (c.day_parts.length ? c.day_parts.map((d) => [minutes(d.from), minutes(d.to)] as const) : [[0, 1440] as const]);
-export const isOnAir = (c: Campaign, now: Clock) => now.day >= c.starts_on && now.day <= c.ends_on && c.weekdays.includes(now.weekday)
+const parts = (c: Pick<Campaign, 'day_parts'>) => (c.day_parts.length ? c.day_parts.map((d) => [minutes(d.from), minutes(d.to)] as const) : [[0, 1440] as const]);
+type Schedule = Pick<Content, 'starts_on' | 'ends_on' | 'weekdays' | 'day_parts'>;
+export const isOnAir = (c: Schedule, now: Clock) => (!c.starts_on || now.day >= c.starts_on) && (!c.ends_on || now.day <= c.ends_on) && c.weekdays.includes(now.weekday)
   && parts(c).some(([from, to]) => now.minute >= from && now.minute < to);
 
-export function appliesTo(c: Pick<Campaign, 'targets'>, p: Place) {
+export function appliesTo(c: { targets: Target[] }, p: Place) {
   return !c.targets.length || c.targets.some((t) => t.target === (
     t.type === 'location' ? p.location_id : t.type === 'network' ? p.network_id : t.type === 'category' ? p.category : p.ward));
 }
+/** Các nội dung của chiến dịch được hiện ở nơi này, lúc này. */
+export const contentsFor = (c: Campaign, p: Place, now: Clock) => c.creatives.filter((x) => appliesTo(x, p) && isOnAir(x, now));
 const dailyHere = (c: Campaign, p: Place) => c.targets.find((t) => t.type === 'location' && t.target === p.location_id)?.kpi_daily ?? 0;
 
 /** Phần KPI ngày còn lại so với phần thời gian còn lại: chạy chậm thì được ưu tiên hơn, chạy nhanh thì nhường. */
@@ -61,7 +71,7 @@ export function weighted<T>(items: T[], weight: (x: T) => number, random: () => 
   return items.at(-1)!;
 }
 
-export type Blocker = 'creative' | 'place' | 'not_started' | 'ended' | 'weekday' | 'hour' | 'kpi_total' | 'kpi_daily' | 'kpi_here';
+export type Blocker = 'creative' | 'content' | 'place' | 'not_started' | 'ended' | 'weekday' | 'hour' | 'kpi_total' | 'kpi_daily' | 'kpi_here';
 /** Những gì đang ngăn chiến dịch hiện ở một nơi, chưa xét tới từng khách. Cổng khách và nút "Vì sao chưa hiện?" cùng dùng hàm này. */
 export function blockers(c: Campaign, place: Place, now: Clock, n: Counts): Blocker[] {
   const out: Blocker[] = [];
@@ -72,6 +82,7 @@ export function blockers(c: Campaign, place: Place, now: Clock, n: Counts): Bloc
   else if (now.day > c.ends_on) out.push('ended');
   else if (!c.weekdays.includes(now.weekday)) out.push('weekday');
   else if (!isOnAir(c, now)) out.push('hour');
+  if (c.creatives.length && !contentsFor(c, place, now).length) out.push('content');
   if (c.kpi_total && n.total >= c.kpi_total) out.push('kpi_total');
   if (c.kpi_daily && n.day >= c.kpi_daily) out.push('kpi_daily');
   if (here && n.here >= here) out.push('kpi_here');
@@ -86,7 +97,8 @@ export function choose(list: Campaign[], place: Place, guest: GuestProfile, now:
   if (!fit.length) return null;
   const top = Math.max(...fit.map((c) => c.priority));
   const campaign = weighted(fit.filter((c) => c.priority === top), (c) => pacing(c, counts(c).day, now), random);
-  const creative = campaign.split === 'rotate' ? weighted(campaign.creatives, (x) => x.weight, random) : assign(campaign.id, device, campaign.creatives, (x) => x.weight);
+  const contents = contentsFor(campaign, place, now);
+  const creative = campaign.split === 'rotate' ? weighted(contents, (x) => x.weight, random) : assign(campaign.id, device, contents, (x) => x.weight);
   return { campaign, creative };
 }
 
@@ -171,7 +183,8 @@ export async function activeCampaigns(tenantId: string, timezone: string): Promi
   const hit = await portalCache.get(`c:${tenantId}`, async () => {
     const list = await asSystem((tx) => tx.rows<any>(
       `SELECT c.id, c.starts_on, c.ends_on, c.weekdays, c.day_parts, c.priority, c.kpi_total, c.kpi_daily, c.freq_cap_daily, c.audience, c.landing_url, c.split, c.pixel_partner, c.pixel_impression, c.pixel_click,
-              (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'version_id', v.id, 'weight', cc.weight, 'document', v.document)), '[]')
+              (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'version_id', v.id, 'weight', cc.weight, 'document', v.document,
+                        'starts_on', cc.starts_on, 'ends_on', cc.ends_on, 'weekdays', cc.weekdays, 'day_parts', cc.day_parts, 'targets', cc.targets)), '[]')
                  FROM campaign_creatives cc JOIN creatives r ON r.id = cc.creative_id JOIN creative_versions v ON v.id = r.approved_version_id
                 WHERE cc.campaign_id = c.id) AS creatives,
               (SELECT coalesce(jsonb_agg(jsonb_build_object('type', type, 'target', target, 'kpi_daily', kpi_daily)), '[]') FROM campaign_targets t WHERE t.campaign_id = c.id) AS targets

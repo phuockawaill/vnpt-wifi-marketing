@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, download, Row } from './api';
+import { Contents, Days, hasPlan, Hours, Places, TARGETS, Where } from './contents';
 import { alertError, can, Share, useLoad, User } from './pages';
 import { Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
@@ -12,8 +13,6 @@ const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toLocaleString('vi
 const STATES: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = {
   draft: ['', 'Nháp'], scheduled: ['warn', 'Đã lên lịch'], running: ['ok', 'Đang chạy'], paused: ['warn', 'Tạm dừng'], completed: ['', 'Đạt KPI'], expired: ['', 'Hết hạn'],
 };
-const DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-const TARGETS: Record<string, string> = { location: 'Địa điểm', network: 'Wifi Network', category: 'Loại địa điểm', ward: 'Xã, phường' };
 
 type Kind = 'text' | 'number' | 'flag' | 'campaign' | 'location' | 'segment';
 const CRITERIA: Record<string, { name: string; kind: Kind; options?: string[] | Record<string, string> }> = {
@@ -62,33 +61,25 @@ function useCampaignChoices() {
 }
 function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () => void; onClose: () => void }) {
   const { ready, error } = useCampaignChoices();
+  const [made, setMade] = useState<Row[]>([]);
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!ready) return <p className="form muted">Đang tải…</p>;
   const wards = [...new Set(ready.locations.map((l) => l.ward).filter(Boolean))] as string[];
-  const places: Record<string, [string, string][]> = {
+  const places: Places = {
     location: ready.locations.map((l) => [l.id, l.name]), network: ready.networks.map((n) => [n.id, n.name]), category: ready.categories.map((c) => [c.id, c.name]), ward: wards.map((w) => [w, w]),
   };
-  const usable = [...ready.creatives, ...(initial.creatives ?? []).filter((c: Row) => !ready.creatives.some((x) => x.id === c.creative_id)).map((c: Row) => ({ id: c.creative_id, name: `${c.name} (chưa dùng được)` }))];
-  if (!usable.length) return <div className="form"><Notice kind="warn">Chưa có trang quảng cáo nào được duyệt. Hãy tạo và duyệt một trang trước.</Notice><footer><button className="quiet" onClick={onClose}>Đóng</button></footer></div>;
+  // Trang đang dùng nhưng đã lưu trữ hoặc mất duyệt: vẫn hiện tên, không cho chọn mới.
+  const pages = [...ready.creatives, ...made, ...(initial.creatives ?? []).filter((c: Row) => !ready.creatives.some((x) => x.id === c.creative_id)).map((c: Row) => ({ id: c.creative_id, name: `${c.name} (chưa dùng được)`, kinds: [], blocked: true }))];
   const fields = (now: Row): Field[] => [
     { name: 'name', label: 'Tên chiến dịch', required: true },
-    { name: 'creatives', label: 'Trang quảng cáo', type: 'custom', help: now.creatives.length > 1 ? undefined : 'Thêm trang thứ hai để luân phiên hoặc thử nghiệm A/B.', render: (v: Row[], set) => <>
-      {v.map((c, i) => <div key={i} className="rule"><select aria-label="Trang" value={c.creative_id} onChange={(e) => set(v.map((x, k) => (k === i ? { ...x, creative_id: e.target.value } : x)))}>{usable.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-        {v.length > 1 && <>{now.split !== 'auto' && <input aria-label="Trọng số" type="number" min={1} max={100} value={c.weight} onChange={(e) => set(v.map((x, k) => (k === i ? { ...x, weight: Number(e.target.value) } : x)))} />}<button type="button" className="icon" aria-label="Bỏ trang" onClick={() => set(v.filter((_, k) => k !== i))}>✕</button></>}</div>)}
-      {usable.some((x) => !v.some((c) => c.creative_id === x.id)) && <button type="button" className="link" onClick={() => set([...v, { creative_id: usable.find((x) => !v.some((c) => c.creative_id === x.id))!.id, weight: 1 }])}>Thêm trang</button>}</> },
-    ...(now.creatives.length > 1 ? [{ name: 'split', label: 'Cách chia trang', type: 'select' as const, required: true, options: Object.entries(SPLITS).map(([value, x]) => ({ value, label: x[0] })), help: SPLITS[now.split]![1] }] : []),
+    { name: 'creatives', label: 'Nội dung', type: 'custom', help: now.creatives.length ? undefined : 'Một chiến dịch có thể có nhiều nội dung, mỗi nội dung một kiểu, chạy ở giờ và điểm WiFi khác nhau.', render: (v: Row[], set) =>
+      <Contents value={v} set={set} pages={pages} places={places} hours={now.day_parts} split={now.split} onCreate={(p) => setMade((old) => [...old, p])} /> },
+    ...(now.creatives.length > 1 && !now.creatives.some(hasPlan) ? [{ name: 'split', label: 'Cách chia nội dung', type: 'select' as const, required: true, options: Object.entries(SPLITS).map(([value, x]) => ({ value, label: x[0] })), help: SPLITS[now.split]![1] }] : []),
     { name: 'starts_on', label: 'Từ ngày', type: 'date', required: true, half: true }, { name: 'ends_on', label: 'Đến hết ngày', type: 'date', required: true, half: true },
-    { name: 'targets', label: 'Nơi áp dụng', type: 'custom', help: 'Không chọn nơi nào thì chạy ở mọi địa điểm. Chọn theo loại, xã phường hoặc Wifi Network thì địa điểm thêm sau cũng được áp dụng.', render: (v: Row[], set) => <>
-      {v.map((g, i) => <div key={i} className="rule"><select aria-label="Kiểu phạm vi" value={g.type} onChange={(e) => set(v.map((x, k) => (k === i ? { type: e.target.value, target: places[e.target.value]![0]?.[0] ?? '', kpi_daily: 0 } : x)))}>{Object.entries(TARGETS).filter(([k]) => places[k]!.length).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
-        <select aria-label="Nơi" value={g.target} onChange={(e) => set(v.map((x, k) => (k === i ? { ...x, target: e.target.value } : x)))}>{places[g.type]!.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
-        {g.type === 'location' && <label className="mini">Tối đa mỗi ngày<input type="number" min={0} value={g.kpi_daily} onChange={(e) => set(v.map((x, k) => (k === i ? { ...x, kpi_daily: Number(e.target.value) } : x)))} /></label>}
-        <button type="button" className="icon" aria-label="Bỏ nơi này" onClick={() => set(v.filter((_, k) => k !== i))}>✕</button></div>)}
-      {ready.locations.length > 0 && <button type="button" className="link" onClick={() => set([...v, { type: 'location', target: ready.locations[0]!.id, kpi_daily: 0 }])}>Thêm nơi áp dụng</button>}</> },
+    { name: 'targets', label: 'Nơi áp dụng của cả chiến dịch', type: 'custom', help: 'Không chọn nơi nào thì chạy ở mọi địa điểm. Chọn theo loại, xã phường hoặc Wifi Network thì địa điểm thêm sau cũng được áp dụng.', render: (v: Row[], set) => <Where value={v} set={set} places={places} limits /> },
     { name: 'audience', extra: true, label: 'Ai được xem', type: 'custom', section: 'Đối tượng', render: (v: Row | null, set) => v ? <Rules value={v} set={set} remove={() => set(null)} choices={ready} /> : <><p className="muted">Mọi khách.</p><button type="button" className="link" onClick={() => set({ op: 'and', rules: [fresh('os', ready)] })}>Chỉ hiện cho một nhóm khách</button></> },
-    { name: 'weekdays', label: 'Ngày trong tuần', extra: true, section: 'Ngày và giờ', type: 'custom', render: (v: number[], set) => <div className="days">{DAYS.map((d, i) => <button key={d} type="button" aria-pressed={v.includes(i + 1)} onClick={() => set(v.includes(i + 1) ? v.filter((x) => x !== i + 1) : [...v, i + 1].sort())}>{d}</button>)}</div> },
-    { name: 'day_parts', label: 'Khung giờ', extra: true, type: 'custom', help: 'Không có khung nào thì chạy cả ngày. Nhập 24:00 cho cuối ngày.', render: (v: Row[], set) => <>
-      {v.map((p, i) => <div key={i} className="rule"><input aria-label="Từ giờ" value={p.from} placeholder="18:00" onChange={(e) => set(v.map((x, k) => (k === i ? { ...x, from: e.target.value } : x)))} /><span>đến</span><input aria-label="Đến giờ" value={p.to} placeholder="21:00" onChange={(e) => set(v.map((x, k) => (k === i ? { ...x, to: e.target.value } : x)))} /><button type="button" className="icon" aria-label="Bỏ khung giờ" onClick={() => set(v.filter((_, k) => k !== i))}>✕</button></div>)}
-      <button type="button" className="link" onClick={() => set([...v, { from: '18:00', to: '21:00' }])}>Thêm khung giờ</button></> },
+    { name: 'weekdays', label: 'Ngày trong tuần', extra: true, section: 'Ngày và giờ', type: 'custom', render: (v: number[], set) => <Days value={v} set={set} /> },
+    { name: 'day_parts', label: 'Khung giờ', extra: true, type: 'custom', help: 'Không có khung nào thì chạy cả ngày. Nhập 24:00 cho cuối ngày.', render: (v: Row[], set) => <Hours value={v} set={set} /> },
     { name: 'kpi_total', extra: true, label: 'Tổng lượt bấm tối đa', section: 'Giới hạn và ưu tiên', type: 'number', half: true, help: '0 = không giới hạn.' }, { name: 'kpi_daily', extra: true, label: 'Lượt bấm tối đa mỗi ngày', type: 'number', half: true, help: '0 = không giới hạn.' },
     { name: 'priority', extra: true, label: 'Ưu tiên (1 đến 10)', type: 'number', required: true, half: true, help: 'Số lớn được chọn trước.' }, { name: 'freq_cap_daily', extra: true, label: 'Mỗi khách xem tối đa mỗi ngày', type: 'number', half: true, help: '0 = không giới hạn.' },
     { name: 'brand_user_id', extra: true, section: 'Khác', label: 'Nhà quảng cáo', type: 'picker', source: '/users', labelFrom: 'brand_name', filter: (u) => u.role === 'brand', help: 'Tài khoản này xem được số liệu của chiến dịch.' },
@@ -96,11 +87,11 @@ function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () =
     { name: 'pixel_partner', extra: true, label: 'Tên đối tác', section: 'Pixel theo dõi của bên thứ ba', help: 'Khách đọc tên này khi được hỏi. Pixel chỉ chạy với khách đánh dấu cho phép, nên số của đối tác thấp hơn số trong báo cáo.' },
     { name: 'pixel_impression', extra: true, label: 'Địa chỉ gọi khi khách xem' }, { name: 'pixel_click', extra: true, label: 'Địa chỉ gọi khi khách kết nối', help: 'Bắt đầu bằng https://. Biến dùng được: {campaign_id}, {location_id}, {ts}.' },
   ];
-  const v: Row = { ...initial, split: initial.split ?? 'rotate', creatives: initial.creatives ?? [{ creative_id: usable[0]!.id, weight: 1 }] };
+  const v: Row = { ...initial, split: initial.split ?? 'rotate', creatives: initial.creatives ?? [] };
   // Sửa chiến dịch đã đặt gì trong phần ít dùng thì mở sẵn, để không ai tưởng là chưa đặt.
   const customised = !!(v.audience || v.day_parts?.length || v.weekdays?.length < 7 || v.kpi_total || v.kpi_daily || v.freq_cap_daily || v.priority !== 5 || v.brand_user_id || v.landing_url || v.pixel_partner);
   return <Form fields={fields} extraOpen={customised} initial={v} onCancel={onClose} submit={(x) => api(x.id ? 'PATCH' : 'POST', `/campaigns${x.id ? `/${x.id}` : ''}`, {
-    ...x, split: x.creatives.length > 1 ? x.split : 'rotate', kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map((c: Row) => ({ creative_id: c.creative_id, weight: c.weight })) }).then(onDone)} />;
+    ...x, split: x.creatives.length > 1 && !x.creatives.some(hasPlan) ? x.split : 'rotate', kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map(({ name: _, approved: _a, ...c }: Row) => c) }).then(onDone)} />;
 }
 
 const SPLITS: Record<string, [string, string]> = {

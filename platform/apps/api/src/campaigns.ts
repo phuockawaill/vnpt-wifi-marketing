@@ -16,28 +16,39 @@ import { whyNotShown } from './why.js';
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, 'Giờ phải có dạng 18:00');
 const count = z.number().int().min(0).max(1_000_000_000).default(0);
 const priority = z.number().int().min(1).max(10);
+const weekdays = z.array(z.number().int().min(1).max(7)).min(1, 'Hãy chọn ít nhất một ngày trong tuần').max(7).default([1, 2, 3, 4, 5, 6, 7]);
+const dayParts = z.array(z.object({ from: time, to: time }).refine((p) => p.from < p.to, 'Giờ kết thúc phải sau giờ bắt đầu')).max(10).default([]);
+const place = z.object({ type: z.enum(['location', 'network', 'category', 'ward']), target: z.string().trim().min(1).max(100) });
+/** Nội dung trong chiến dịch. Ngày, giờ, nơi để trống thì theo chiến dịch. */
+const content = z.object({
+  creative_id: z.uuid(), weight: z.number().int().min(1).max(100).default(1),
+  starts_on: z.iso.date().nullable().default(null), ends_on: z.iso.date().nullable().default(null),
+  weekdays, day_parts: dayParts, targets: z.array(place).max(100).default([]),
+}).refine((c) => !c.starts_on || !c.ends_on || c.ends_on >= c.starts_on, 'Ngày kết thúc của nội dung phải sau ngày bắt đầu');
+const ownPlan = (c: z.infer<typeof content>) => !!(c.starts_on || c.ends_on || c.day_parts.length || c.targets.length || c.weekdays.length < 7);
 const body = z.object({
   name: z.string().trim().min(1, 'Hãy nhập tên').max(200),
   brand_user_id: z.uuid().nullable().default(null),
   starts_on: z.iso.date('Hãy chọn ngày bắt đầu'), ends_on: z.iso.date('Hãy chọn ngày kết thúc'),
-  weekdays: z.array(z.number().int().min(1).max(7)).min(1, 'Hãy chọn ít nhất một ngày trong tuần').max(7).default([1, 2, 3, 4, 5, 6, 7]),
-  day_parts: z.array(z.object({ from: time, to: time }).refine((p) => p.from < p.to, 'Giờ kết thúc phải sau giờ bắt đầu')).max(10).default([]),
+  weekdays, day_parts: dayParts,
   priority: priority.default(5),
   kpi_total: count, kpi_daily: count, freq_cap_daily: count,
   audience: audienceRules.nullable().default(null),
   landing_url: landingUrl,
   pixel_partner: z.string().trim().max(100).default(''), pixel_impression: pixelUrl, pixel_click: pixelUrl,
   split: z.enum(['rotate', 'test', 'auto']).default('rotate'),
-  creatives: z.array(z.object({ creative_id: z.uuid(), weight: z.number().int().min(1).max(100).default(1) })).min(1, 'Hãy chọn ít nhất một trang quảng cáo').max(10),
-  targets: z.array(z.object({ type: z.enum(['location', 'network', 'category', 'ward']), target: z.string().trim().min(1).max(100), kpi_daily: count })).max(500).default([]),
+  creatives: z.array(content).min(1, 'Hãy thêm ít nhất một nội dung').max(20),
+  targets: z.array(place.extend({ kpi_daily: count })).max(500).default([]),
 }).refine((c) => c.ends_on >= c.starts_on, { path: ['ends_on'], message: 'Ngày kết thúc phải sau ngày bắt đầu' })
   .refine((c) => c.split === 'rotate' || c.creatives.length > 1, { path: ['creatives'], message: 'Thử nghiệm A/B cần ít nhất hai trang quảng cáo' })
+  .refine((c) => c.split === 'rotate' || !c.creatives.some(ownPlan), { path: ['creatives'], message: 'Thử nghiệm A/B cần các nội dung chạy cùng giờ và cùng nơi. Hãy bỏ giờ và nơi riêng, hoặc chọn Luân phiên.' })
   .refine((c) => !hasPixel(c) || c.pixel_partner, { path: ['pixel_partner'], message: 'Hãy nhập tên đối tác để khách biết dữ liệu gửi cho ai' });
 type CampaignBody = z.infer<typeof body>;
 const priorityBody = z.object({ priority });
 const winnerBody = z.object({ creative_id: z.uuid() });
 const query = listQuery.extend({ location_id: z.uuid().optional(), status: z.enum(['draft', 'scheduled', 'running', 'paused', 'completed', 'expired']).optional() });
 
+const CONTENT = 'creative_id, weight, position, starts_on, ends_on, weekdays, day_parts, targets';
 const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url', 'split', 'pixel_partner', 'pixel_impression', 'pixel_click'] as const;
 const values = (b: CampaignBody) => COLUMNS.map((c) => (c === 'day_parts' || c === 'audience' ? b[c] && JSON.stringify(b[c]) : b[c]));
 
@@ -48,7 +59,8 @@ const SELECT = `SELECT c.*, ${STATE} AS state, u.full_name AS brand_name,
     (SELECT count(*) FROM events e WHERE e.campaign_id = c.id AND e.type = 'click') AS clicks,
     (SELECT count(*) FROM events e WHERE e.campaign_id = c.id AND e.type = 'click' AND e.ts >= date_trunc('day', now() AT TIME ZONE t.timezone) AT TIME ZONE t.timezone) AS clicks_today,
     (SELECT count(*) FROM events e WHERE e.campaign_id = c.id AND e.type = 'impression') AS impressions,
-    (SELECT coalesce(jsonb_agg(jsonb_build_object('creative_id', r.id, 'name', r.name, 'weight', cc.weight, 'approved', r.approved_version_id IS NOT NULL) ORDER BY r.id), '[]')
+    (SELECT coalesce(jsonb_agg(jsonb_build_object('creative_id', r.id, 'name', r.name, 'weight', cc.weight, 'approved', r.approved_version_id IS NOT NULL,
+        'starts_on', cc.starts_on, 'ends_on', cc.ends_on, 'weekdays', cc.weekdays, 'day_parts', cc.day_parts, 'targets', cc.targets) ORDER BY cc.position, r.id), '[]')
        FROM campaign_creatives cc JOIN creatives r ON r.id = cc.creative_id WHERE cc.campaign_id = c.id) AS creatives,
     (SELECT coalesce(jsonb_agg(jsonb_build_object('type', g.type, 'target', g.target, 'kpi_daily', g.kpi_daily, 'name', coalesce(l.name, n.name)) ORDER BY g.type, g.target), '[]')
        FROM campaign_targets g LEFT JOIN locations l ON g.type = 'location' AND l.id::text = g.target LEFT JOIN networks n ON g.type = 'network' AND n.id::text = g.target
@@ -69,15 +81,16 @@ export class CampaignController {
     const ids = [...new Set(b.creatives.map((c) => c.creative_id))];
     const found = (await tx.one('SELECT count(*) AS n FROM creatives WHERE id = ANY($1)', [ids]))!.n;
     if (ids.length !== b.creatives.length || found !== ids.length) throw bad('creatives', 'Danh sách trang quảng cáo bị trùng hoặc không còn');
-    for (const g of b.targets) {
+    for (const [field, g] of [...b.targets.map((g) => ['targets', g] as const), ...b.creatives.flatMap((c) => c.targets.map((g) => ['creatives', g] as const))]) {
       const ok = g.type === 'category' ? g.target in CATEGORIES : g.type === 'ward' ? true
         : z.uuid().safeParse(g.target).success && await tx.one(`SELECT 1 FROM ${g.type === 'location' ? 'locations' : 'networks'} WHERE id = $1 AND deleted_at IS NULL`, [g.target]);
-      if (!ok) throw bad('targets', 'Có nơi áp dụng không còn tồn tại');
+      if (!ok) throw bad(field, 'Có nơi áp dụng không còn tồn tại');
     }
     for (const r of leavesOf(b.audience)) if (r.field === 'segment' && !(z.uuid().safeParse(r.value).success && await tx.one('SELECT 1 FROM segments WHERE id = $1 FOR SHARE', [r.value]))) throw bad('audience', 'Nhóm khách đã chọn không còn');
     await tx.count('DELETE FROM campaign_creatives WHERE campaign_id = $1', [id]);
     await tx.count('DELETE FROM campaign_targets WHERE campaign_id = $1', [id]);
-    await tx.count(`INSERT INTO campaign_creatives (tenant_id, campaign_id, creative_id, weight) SELECT $1, $2, creative_id, weight FROM jsonb_to_recordset($3::jsonb) AS x(creative_id uuid, weight int)`, [tenantId, id, JSON.stringify(b.creatives)]);
+    await tx.count(`INSERT INTO campaign_creatives (tenant_id, campaign_id, ${CONTENT}) SELECT $1, $2, ${CONTENT}
+      FROM jsonb_to_recordset($3::jsonb) AS x(creative_id uuid, weight int, position int, starts_on date, ends_on date, weekdays int[], day_parts jsonb, targets jsonb)`, [tenantId, id, JSON.stringify(b.creatives.map((c, position) => ({ ...c, position })))]);
     await tx.count(`INSERT INTO campaign_targets (tenant_id, campaign_id, type, target, kpi_daily) SELECT $1, $2, type, target, kpi_daily FROM jsonb_to_recordset($3::jsonb) AS x(type text, target text, kpi_daily int)
       ON CONFLICT (campaign_id, type, target) DO NOTHING`, [tenantId, id, JSON.stringify(b.targets)]);
   }
@@ -207,7 +220,7 @@ export class CampaignController {
       const c = await tx.one(
         `INSERT INTO campaigns (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by)
          SELECT left(name || ' (bản sao)', 200), ${COLUMNS.slice(1).join(', ')}, $2, tenant_id, $3, $3 FROM campaigns WHERE id = $1 RETURNING *`, [id, uuid7(), me.userId]);
-      await tx.count('INSERT INTO campaign_creatives SELECT tenant_id, $2, creative_id, weight FROM campaign_creatives WHERE campaign_id = $1', [id, c!.id]);
+      await tx.count(`INSERT INTO campaign_creatives (tenant_id, campaign_id, ${CONTENT}) SELECT tenant_id, $2, ${CONTENT} FROM campaign_creatives WHERE campaign_id = $1`, [id, c!.id]);
       await tx.count('INSERT INTO campaign_targets SELECT tenant_id, $2, type, target, kpi_daily FROM campaign_targets WHERE campaign_id = $1', [id, c!.id]);
       await audit(tx, me, 'create', 'campaign', c!.id, null, { ...c, cloned_from: src.name });
       return c;

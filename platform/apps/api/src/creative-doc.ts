@@ -31,7 +31,7 @@ const block = z.discriminatedUnion('type', [
   z.object({ type: z.literal('link'), label: label('Xem thêm'), url: z.string().refine((u) => httpUrl(u), 'Địa chỉ phải bắt đầu bằng http:// hoặc https://'), ...style }),
   z.object({ type: z.literal('connect'), label: label('Kết nối Internet'), ...style }),
   z.object({ type: z.literal('survey'), title: z.string().trim().max(200).default(''), label: label('Gửi và kết nối'), purpose, questions: z.array(question).min(1, 'Hãy thêm ít nhất một câu hỏi').max(10), ask_gender: z.boolean().default(false), ...style }),
-  z.object({ type: z.literal('otp'), label: label('Nhận mã'), channel: z.enum(['sms', 'zalo']).default('sms'), purpose, ...style }),
+  z.object({ type: z.literal('otp'), label: label('Nhận mã'), channel: z.enum(['sms', 'zalo']).default('sms'), carrier: z.enum(['', 'vinaphone']).default(''), purpose, ...style }),
   z.object({ type: z.literal('social'), providers: z.array(z.enum(SOCIAL)).min(1, 'Hãy chọn ít nhất một nơi đăng nhập').transform((p) => SOCIAL.filter((x) => p.includes(x))), purpose, ...style }),
   z.object({ type: z.literal('voucher'), label: label('Dùng voucher'), ...style }),
 ]);
@@ -49,7 +49,7 @@ export const creativeDocument = z.object({
   const methods = d.blocks.map(methodOf).filter(Boolean);
   if (!methods.length) ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Cần ít nhất một cách kết nối: nút kết nối, khảo sát, OTP, mạng xã hội hoặc voucher' });
   // FR-GA-05: trình duyệt cổng của điện thoại có thể chặn trang đăng nhập.
-  if (methods.includes('social') && !methods.includes('click') && !methods.includes('otp')) ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Đăng nhập mạng xã hội cần thêm nút kết nối hoặc OTP, phòng khi điện thoại chặn trang đăng nhập' });
+  if (methods.includes('social') && !methods.includes('click') && !d.blocks.some((b) => b.type === 'otp' && !b.carrier)) ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Đăng nhập mạng xã hội cần thêm nút kết nối hoặc OTP, phòng khi điện thoại chặn trang đăng nhập' });
   if (new Set(methods).size !== methods.length || d.blocks.filter((b) => b.type === 'video').length > 1) {
     ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Mỗi loại khối kết nối và video chỉ dùng một lần trong một trang' });
   }
@@ -82,6 +82,9 @@ export const TEMPLATES = [
     text('WiFi dành cho khách lưu trú', { size: 'l', bold: true }), text('Nhập mã trên phiếu nhận tại quầy lễ tân.'), { type: 'voucher', label: 'Kết nối' }] } },
   { id: 'otp', name: 'Đăng nhập bằng số điện thoại', document: { blocks: [
     text('Kết nối WiFi miễn phí', { size: 'l', bold: true }), { type: 'otp', purpose: 'Xác thực khách và gửi thông tin ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Kết nối không cần số điện thoại' }] } },
+  { id: 'vinaphone', name: 'Miễn phí cho thuê bao Vinaphone', document: { accent: '#0066b3', blocks: [
+    text('WiFi miễn phí cho thuê bao Vinaphone', { size: 'l', bold: true }), text('Nhập số Vinaphone của bạn để nhận mã.'),
+    { type: 'otp', carrier: 'vinaphone', purpose: 'Xác nhận thuê bao Vinaphone để cho truy cập miễn phí' }] } },
   { id: 'social', name: 'Đăng nhập bằng mạng xã hội', document: { blocks: [
     text('Kết nối WiFi miễn phí', { size: 'l', bold: true }), { type: 'social', providers: ['google', 'facebook', 'zalo'], purpose: 'Nhận ra khách quay lại và gửi thông tin ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Kết nối không cần đăng nhập' }] } },
 ].map((t) => ({ ...t, document: creativeDocument.parse(t.document) }));

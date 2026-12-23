@@ -9,7 +9,8 @@ const { audienceRules, matches } = await import('../dist/audience.js');
 const now = { day: '2026-12-22', weekday: 2, minute: 19 * 60 };
 const place = { network_id: 'n1', location_id: 'l1', category: 'market', ward: 'Tân An' };
 const guest = { os: 'iOS', device_type: 'phone', browser: 'Safari', visits_total: 3, visits_30d: 2, seen: ['a'], clicked: [], locations: ['l9'], gender: '', age: null, has_phone: true, used_voucher: false, hour: 19, weekday: 2 };
-const make = (o = {}) => ({ id: 'c', starts_on: '2026-12-01', ends_on: '2026-12-31', weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null, landing_url: '', split: 'rotate', pixel_partner: '', pixel_impression: '', pixel_click: '', targets: [], creatives: [{ id: 'r', weight: 1 }], ...o });
+const content = (o = {}) => ({ id: 'r', weight: 1, starts_on: null, ends_on: null, weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], targets: [], ...o });
+const make = (o = {}) => ({ id: 'c', starts_on: '2026-12-01', ends_on: '2026-12-31', weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null, landing_url: '', split: 'rotate', pixel_partner: '', pixel_impression: '', pixel_click: '', targets: [], creatives: [content()], ...o });
 const zero = () => ({ total: 0, day: 0, here: 0 });
 const pick = (list, o = {}) => choose(list, o.place ?? place, o.guest ?? guest, o.now ?? now, o.counts ?? zero, o.seen ?? (() => 0), 'd', o.random ?? (() => 0))?.campaign.id ?? null;
 
@@ -120,4 +121,29 @@ test('vì sao chưa hiện: cùng kết luận với cổng khách, nêu đúng 
   assert.equal(why(make(), { rivals: [{ campaign: make({ id: 'khác' }), name: 'B' }] }).reasons[0].level, 'note');
   assert.deepEqual([nextOnAir(make({ day_parts: [{ from: '20:00', to: '21:00' }, { from: '06:00', to: '07:00' }] }), now), nextOnAir(make({ weekdays: [1] }), now), nextOnAir(make({ weekdays: [1], ends_on: '2026-12-25' }), now)],
     ['20:00 hôm nay', '00:00 Thứ Hai, 28/12/2026', null]);
+});
+test('nhiều nội dung trong một chiến dịch: mỗi nội dung có giờ, ngày và nơi riêng', async () => {
+  const { explain, nextOnAir } = await import('../dist/why.js');
+  const slot = (from, to) => [{ from, to }];
+  const c = make({ creatives: [
+    content({ id: 'sáng', day_parts: slot('06:00', '12:00') }), content({ id: 'tối ở chợ', day_parts: slot('18:00', '22:00'), targets: [{ type: 'location', target: 'l1' }] }),
+    content({ id: 'cuối tuần', weekdays: [6, 7] }), content({ id: 'tuần sau', starts_on: '2026-12-28', ends_on: '2026-12-29' })] });
+  const at = (o = {}, random = () => 0) => choose([c], o.place ?? place, guest, { ...now, ...o.now }, zero, () => 0, 'd', random)?.creative.id ?? null;
+  const cafe = { ...place, location_id: 'l2', category: 'cafe' };
+  assert.deepEqual([at(), at({ place: cafe }), at({ now: { minute: 7 * 60 } }), at({ place: cafe, now: { minute: 7 * 60 } }), at({ now: { minute: 13 * 60 } })], ['tối ở chợ', null, 'sáng', 'sáng', null]);
+  assert.equal(at({ now: { day: '2026-12-26', weekday: 6, minute: 13 * 60 } }), 'cuối tuần');
+  assert.deepEqual([at({ now: { day: '2026-12-28', weekday: 1, minute: 13 * 60 } }), at({ now: { day: '2026-12-30', weekday: 3, minute: 13 * 60 } })], ['tuần sau', null], 'ngày kết thúc riêng');
+  assert.deepEqual([() => 0, () => 0.99].map((r) => at({ now: { day: '2026-12-26', weekday: 6 } }, r)), ['tối ở chợ', 'cuối tuần'], 'trùng giờ và nơi thì luân phiên');
+  const low = make({ id: 'thấp', priority: 1 });
+  assert.equal(pick([c, low], { place: cafe }), 'thấp', 'không có nội dung cho nơi này thì nhường chiến dịch khác');
+  const spots = [{ ...place, name: 'Chợ' }, { ...cafe, name: 'Quán' }];
+  const why = (when, list = spots) => explain({ campaign: c, status: 'active', licensed: true, pendingCreatives: [], now: { ...now, ...when }, spots: list, withoutAp: [], rivals: [], counts: zero, showRivals: true, canEdit: true });
+  const some = why({});
+  assert.equal(some.state, 'partly'); assert.match(some.reasons[0].text, /cho Quán$/); assert.match(some.reasons[0].help, /06:00 Thứ Tư, 23\/12\/2026/);
+  assert.equal(why({ minute: 13 * 60 }).state, 'off');
+  assert.equal(nextOnAir(c, { ...now, minute: 13 * 60 }, spots), '18:00 hôm nay');
+});
+test('nhận ra đầu số Vinaphone', async () => {
+  const { isCarrier } = await import('../dist/carriers.js');
+  assert.deepEqual(['0912345678', '+84888123456', '0852000000', '0981234567', '0901234567', '091', ''].map((p) => isCarrier('vinaphone', p)), [true, true, true, false, false, true, false]);
 });

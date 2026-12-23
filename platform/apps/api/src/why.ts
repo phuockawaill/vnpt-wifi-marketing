@@ -1,4 +1,4 @@
-import { activeCampaigns, Blocker, blockers, Campaign, Clock, clockAt, counters, Counts, isOnAir, Place } from './ads.js';
+import { activeCampaigns, Blocker, blockers, Campaign, Clock, clockAt, contentsFor, counters, Counts, isOnAir, Place } from './ads.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor, permissionsOf } from './http.js';
 import { ownerOf } from './locations.js';
@@ -14,18 +14,19 @@ const vnDay = (d: string) => d.split('-').reverse().join('/');
 const names = (list: string[]) => `${list.slice(0, 5).join(', ')}${list.length > 5 ? ` và ${list.length - 5} nơi khác` : ''}`;
 const count = (n: number) => n.toLocaleString('vi-VN');
 
-/** Lúc gần nhất sắp tới mà lịch cho phép hiện, hoặc null nếu không còn lúc nào trước ngày kết thúc. */
-export function nextOnAir(c: Campaign, now: Clock): string | null {
+/** Lúc gần nhất sắp tới mà lịch cho phép hiện (ở một trong các nơi cho trước), hoặc null nếu không còn lúc nào trước ngày kết thúc. */
+export function nextOnAir(c: Campaign, now: Clock, spots: Place[] = []): string | null {
   const start = now.day < c.starts_on ? c.starts_on : now.day;
   for (let i = 0; i < 8; i++) {
     const date = new Date(Date.parse(`${start}T00:00:00Z`) + i * 86_400_000);
     const day = date.toISOString().slice(0, 10);
     const weekday = date.getUTCDay() || 7;
-    const slots = c.day_parts.length ? c.day_parts.map((p) => p.from).sort() : ['00:00'];
+    const slots = [...new Set(['00:00', ...[c, ...c.creatives].flatMap((x) => x.day_parts.map((p) => p.from))])].sort();
     for (const from of slots) {
       const minute = Number(from.slice(0, 2)) * 60 + Number(from.slice(3));
       if (day === now.day && minute <= now.minute) continue;
-      if (isOnAir(c, { day, weekday, minute })) return day === now.day ? `${from} hôm nay` : `${from} ${DAYS[weekday - 1]}, ${vnDay(day)}`;
+      const at = { day, weekday, minute };
+      if (isOnAir(c, at) && (!spots.length || spots.some((s) => contentsFor(c, s, at).length))) return day === now.day ? `${from} hôm nay` : `${from} ${DAYS[weekday - 1]}, ${vnDay(day)}`;
     }
   }
   return null;
@@ -53,8 +54,9 @@ export function explain(o: {
   const all = o.spots.map((spot) => ({ spot, blocked: blockers(c, spot, now, o.counts(c, spot)) }));
   // Các lý do không phụ thuộc nơi đều giống nhau ở mọi nơi, nên lấy từ một nơi bất kỳ.
   const anywhere: Place = { network_id: '', location_id: null, category: '', ward: '' };
-  const common = new Set<Blocker>(blockers(c, anywhere, now, o.counts(c, anywhere)).filter((b) => b !== 'place'));
-  const next = nextOnAir(c, now);
+  const common = new Set<Blocker>(blockers(c, anywhere, now, o.counts(c, anywhere)).filter((b) => b !== 'place' && b !== 'content'));
+  const inScope = all.filter((x) => !x.blocked.includes('place'));
+  const next = nextOnAir(c, now, inScope.map((x) => x.spot));
   const nextText = next ? `Lần hiện tới: ${next}.` : 'Lịch này không còn lúc nào hiện được trước ngày kết thúc.';
   if (common.has('creative')) add('stop', 'Chưa có trang quảng cáo nào được duyệt', o.pendingCreatives.length ? `Đang chờ: ${names(o.pendingCreatives)}.` : todo('Hãy chọn một trang quảng cáo đã duyệt.'), 'creatives');
   else if (o.pendingCreatives.length) add('part', `Trang chưa duyệt nên không được hiện: ${names(o.pendingCreatives)}`, 'Khách chỉ thấy các trang đã duyệt.', 'creatives');
@@ -66,16 +68,24 @@ export function explain(o: {
   else if (o.status === 'completed') add('stop', 'Chiến dịch đã hoàn thành', todo('Bấm Chạy để chạy tiếp.'), 'start');
   if (common.has('kpi_daily')) add('stop', `Đã đủ KPI hôm nay ${count(c.kpi_daily)} lượt bấm`, 'Chiến dịch tự chạy lại vào ngày mai.', 'edit');
 
-  const inScope = all.filter((x) => !x.blocked.includes('place'));
   if (!inScope.length) add('stop', o.withoutAp.length ? `Nơi áp dụng chưa có AP: ${names(o.withoutAp)}` : 'Không có nơi nào khớp với phần "Hiện ở đâu"',
     o.withoutAp.length ? 'Chưa khai báo AP thì hệ thống không biết khách đang ở địa điểm đó.' : todo('Kiểm tra lại các địa điểm, loại địa điểm và xã phường đã chọn.'), o.withoutAp.length ? 'locations' : 'edit');
   else if (o.withoutAp.length) add('part', `Địa điểm chưa có AP nên không nhận ra khách ở đó: ${names(o.withoutAp)}`, todo('Khai báo MAC của AP trong mục Địa điểm.'), 'locations');
+
+  // Lịch của cả chiến dịch đang chặn thì đã nói ở trên, không nhắc lại từng nội dung.
+  const offAir = (['not_started', 'ended', 'weekday', 'hour'] as const).some((b) => common.has(b));
+  const empty = offAir ? [] : inScope.filter((x) => x.blocked.includes('content'));
+  if (empty.length) {
+    const soon = nextOnAir(c, now, empty.map((x) => x.spot));
+    add(empty.length === inScope.length ? 'stop' : 'part', `Lúc này không có nội dung nào được đặt${empty.length === inScope.length ? '' : ` cho ${names(empty.map((x) => x.spot.name))}`}`,
+      soon ? `Lần hiện tới: ${soon}. Muốn hiện cả lúc này thì thêm một nội dung không đặt giờ và nơi riêng.` : 'Giờ và nơi riêng của các nội dung không khớp với những nơi này.', 'edit');
+  }
 
   const full = inScope.filter((x) => x.blocked.includes('kpi_here'));
   if (full.length) add(full.length === inScope.length ? 'stop' : 'part', `Đã đủ KPI hôm nay của địa điểm: ${names(full.map((x) => x.spot.name))}`, 'Các nơi này tự chạy lại vào ngày mai.', 'edit');
 
   // Chỉ mức ưu tiên cao nhất được hiện. Chiến dịch thắng có giới hạn đối tượng hay tần suất thì vẫn còn khách cho chiến dịch này.
-  const open = inScope.filter((x) => !x.blocked.includes('kpi_here'));
+  const open = inScope.filter((x) => !x.blocked.includes('kpi_here') && !empty.includes(x));
   const beaten = open.map((x) => ({ spot: x.spot, by: o.rivals.filter((r) => r.campaign.id !== c.id && r.campaign.priority > c.priority && !blockers(r.campaign, x.spot, now, o.counts(r.campaign, x.spot)).length) }));
   const takesAll = (r: Rival) => !r.campaign.audience && !r.campaign.freq_cap_daily;
   const lost = beaten.filter((x) => x.by.some(takesAll));
@@ -87,7 +97,7 @@ export function explain(o: {
   };
   const raise = todo(`Chiến dịch này có ưu tiên ${c.priority}. Tăng lên bằng hoặc cao hơn nếu muốn hiện.`);
   const at = (list: typeof beaten) => (list.length === inScope.length ? '' : ` tại ${names(list.map((x) => x.spot.name))}`);
-  if (lost.length) add(lost.length + full.length === inScope.length ? 'stop' : 'part', `${who(lost)} được ưu tiên hơn${at(lost)}`, raise, 'priority');
+  if (lost.length) add(lost.length === open.length ? 'stop' : 'part', `${who(lost)} được ưu tiên hơn${at(lost)}`, raise, 'priority');
   if (shared.length) add('part', `${who(shared)} được ưu tiên hơn với một phần khách${at(shared)}`, raise, 'priority');
 
   if (c.audience) add('part', 'Chỉ hiện với khách khớp phần "Đối tượng"', 'Điện thoại bạn dùng để thử có thể không khớp. Tuổi, giới tính, số điện thoại chỉ biết được sau khi khách đã khai.', 'edit');
@@ -115,7 +125,7 @@ export async function whyNotShown(tx: Tx, me: Actor, tenantId: string, c: Row) {
   const networks = ownerOf(me) ? [] : await tx.rows<any>('SELECT id, name FROM networks WHERE deleted_at IS NULL ORDER BY name');
   const running = list.find((x) => x.id === c.id);
   const usable = c.creatives.filter((x: Row) => x.approved);
-  const campaign = running ?? { ...c, creatives: usable.map((x: Row) => ({ id: x.creative_id, weight: x.weight })) } as unknown as Campaign;
+  const campaign = running ?? { ...c, creatives: usable.map((x: Row) => ({ ...x, id: x.creative_id })) } as unknown as Campaign;
   const known: Spot[] = places.filter((p) => p.has_ap);
   // Khách vào qua AP chưa khai báo thì chỉ biết Wifi Network. Chỉ xét nơi này khi network chưa có địa điểm nào nhận ra được khách.
   const blind: Spot[] = networks.filter((n) => !known.some((p) => p.network_id === n.id)).map((n) => ({ network_id: n.id, location_id: null, category: '', ward: '', name: n.name }));

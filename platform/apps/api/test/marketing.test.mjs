@@ -365,6 +365,49 @@ test('vì sao chưa hiện: bản nháp, đang hiện, bị chiến dịch khác
   assert.match((await why(draft)).text, /tạm dừng/);
 });
 
+test('chiến dịch nhiều nội dung: mỗi điểm WiFi một kiểu, đúng giờ; nhân bản giữ lịch riêng', async () => {
+  const text = (x) => ({ type: 'text', text: x });
+  const a = await creative([text('Nút bấm'), click]), b = await creative([text('Khảo sát'), { type: 'survey', purpose: 'Thử', questions: [{ key: 'q', label: 'Tốt?', type: 'text' }] }]), n = await creative([text('Giờ khác'), click]);
+  const hour = new Date(Date.now() + 7 * 3600_000).getUTCHours();
+  const later = hour < 12 ? { from: '13:00', to: '24:00' } : { from: '00:00', to: '11:00' };
+  const contents = [{ creative_id: b.id, targets: [{ type: 'location', target: loc.id }] }, { creative_id: a.id, targets: [{ type: 'location', target: loc2.id }] }, { creative_id: n.id, day_parts: [later], weight: 100 }];
+  const c = await campaign(a.id, { name: 'Nhiều nội dung', creatives: contents });
+  const first = async (ap) => (await open(mac(), ap)).creative.blocks[0].text;
+  assert.deepEqual([await first(1), await first(2)], ['Khảo sát', 'Nút bấm']);
+  const got = (await t.api('GET', `${P}/campaigns?q=${encodeURIComponent('Nhiều nội dung')}`)).body.data[0].creatives;
+  assert.deepEqual(got.map((x) => [x.creative_id, x.targets.length, x.day_parts.length]), [[b.id, 1, 0], [a.id, 1, 0], [n.id, 0, 1]], 'giữ đúng thứ tự');
+  const copy = (await t.api('POST', `${P}/campaigns/${c.id}/clone`)).body;
+  const same = (await t.api('GET', `${P}/campaigns?q=${encodeURIComponent('Nhiều nội dung (bản sao)')}`)).body.data.find((x) => x.id === copy.id).creatives;
+  assert.deepEqual(same, got);
+  const save = (o) => t.api('PATCH', `${P}/campaigns/${c.id}`, { name: 'Nhiều nội dung', starts_on: day(-1), ends_on: day(5), creatives: contents, ...o });
+  assert.equal((await save({ split: 'test' })).status, 422, 'A/B không đi cùng lịch riêng');
+  assert.equal((await save({ creatives: [{ creative_id: a.id, targets: [{ type: 'location', target: a.id }] }] })).status, 422, 'nơi không tồn tại');
+  assert.equal((await save({ creatives: [{ creative_id: a.id, starts_on: day(3), ends_on: day(1) }] })).status, 422);
+  assert.equal((await save({ creatives: [{ creative_id: a.id, targets: [{ type: 'location', target: loc2.id }] }] })).status, 200);
+  assert.equal(await first(2), 'Nút bấm');
+  assert.notEqual((await open()).creative?.blocks[0].text, 'Khảo sát', 'đổi có hiệu lực ngay');
+  assert.match((await t.api('GET', `${P}/campaigns/${c.id}/why`)).body.reasons.map((x) => x.text).join(), /không có nội dung nào được đặt cho/);
+  await stop(c);
+});
+
+test('miễn phí cho thuê bao Vinaphone: chỉ gửi mã cho đầu số Vinaphone', async () => {
+  const cr = await creative([{ type: 'otp', carrier: 'vinaphone', purpose: 'Xác nhận thuê bao' }], 'Vinaphone');
+  const kinds = (await t.api('GET', `${P}/creatives?q=Vinaphone`)).body.data[0].kinds;
+  assert.deepEqual(kinds, ['vinaphone']);
+  const c = await campaign(cr.id, { name: 'Vinaphone', priority: 10 });
+  const o = await open();
+  assert.deepEqual(o.auth_methods, ['otp']);
+  const refused = await otp(o, '0981112223');
+  assert.deepEqual([refused.status, refused.body.code], [422, 'CARRIER_NOT_ALLOWED']);
+  assert.equal((await auth(o)).status, 409, 'không có đường bấm để vào thẳng');
+  assert.equal((await auth(o, { method: 'otp', phone: '0981112223', code: '000000', consent: { ...CONSENT, policy_version: o.policy_version } })).body.code, 'CARRIER_NOT_ALLOWED');
+  const sent = await otp(o, '0941112223');
+  assert.equal(sent.status, 202, JSON.stringify(sent.body));
+  const done = await auth(o, { method: 'otp', phone: '0941112223', code: sent.body.preview, consent: { ...CONSENT, policy_version: o.policy_version } });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  await stop(c);
+});
+
 test('mục cần chú ý theo quyền; báo cáo lọc theo trang quảng cáo', async () => {
   const list = async (api) => (await api('GET', `${P}/attention`)).body.data.map((x) => x.text);
   const c = (await brand('POST', `${P}/creatives`, { name: 'Chờ', document: { blocks: [click] } })).body;

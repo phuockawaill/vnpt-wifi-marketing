@@ -76,7 +76,9 @@ export class CreativeController {
   @Need('creative:read') @Get()
   list(@Me() me: Actor, @Query(valid(query)) q: z.infer<typeof query>) {
     return inTenant(me, async (tx) => page(await tx.rows(
-      `SELECT c.*, v.version_no, a.version_no AS approved_no, u.full_name AS creator_name,
+      `SELECT c.*, v.version_no, a.version_no AS approved_no,
+              ARRAY(SELECT DISTINCT CASE WHEN b->>'carrier' <> '' THEN b->>'carrier' ELSE b->>'type' END FROM jsonb_array_elements(coalesce(a.document, v.document)->'blocks') b
+                     WHERE b->>'type' IN ('connect', 'survey', 'otp', 'social', 'voucher') ORDER BY 1) AS kinds, u.full_name AS creator_name,
               (SELECT count(*) FROM campaign_creatives cc JOIN campaigns k ON k.id = cc.campaign_id WHERE cc.creative_id = c.id AND k.deleted_at IS NULL) AS campaign_count
          FROM creatives c JOIN creative_versions v ON v.id = c.current_version_id LEFT JOIN creative_versions a ON a.id = c.approved_version_id
          LEFT JOIN users u ON u.id = c.created_by

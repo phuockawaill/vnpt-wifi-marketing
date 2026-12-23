@@ -33,6 +33,8 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Voucher: tạo lô, in phiếu kèm mã QR vào WiFi, thu hồi, giới hạn thiết bị và địa điểm.
 - Khách: hồ sơ từ khảo sát và OTP, số điện thoại và email được mã hóa, xuất Excel có lý do, khách tự xem, rút đồng ý và xóa dữ liệu, tự xóa khi quá hạn lưu.
 - Trang chào khách tiếng Việt và tiếng Anh, vẫn cho kết nối khi phần quảng cáo hoặc cơ sở dữ liệu gặp lỗi.
+- Một chiến dịch có tối đa 20 nội dung, mỗi nội dung một kiểu (bấm để kết nối, xác thực SMS, thuê bao Vinaphone, phiếu khảo sát, mạng xã hội, voucher), có ngày, khung giờ và điểm WiFi riêng, tạo ngay trong biểu mẫu chiến dịch. Nội dung trùng cả giờ và nơi thì luân phiên theo tỉ trọng. Không có nội dung nào cho lúc đó hay nơi đó thì nhường chiến dịch khác. Thử nghiệm A/B chỉ dùng khi các nội dung chạy cùng giờ và cùng nơi.
+- Miễn phí cho thuê bao Vinaphone: chỉ gửi mã cho đầu số 081 đến 085, 088, 091, 094. Thuê bao đã chuyển mạng giữ số được tính theo đầu số cũ; muốn chắc chắn cần dịch vụ tra cứu của nhà mạng, thay ở `carriers.ts`.
 - Nút "Vì sao chưa hiện?" ở từng chiến dịch: nêu lý do khách chưa thấy (bản nháp, lịch, KPI, trang chưa duyệt, địa điểm chưa có AP, chiến dịch ưu tiên cao hơn, đối tượng, license) theo đúng quy tắc của cổng khách, kèm chỗ sửa.
 - Báo cáo kết nối và quảng cáo (xem, bấm, CTR), theo giờ, địa điểm, chiến dịch, cách kết nối; xuất Excel.
 - Kết nối AP Ruijie quản lý bằng Ruijie Cloud theo chuẩn WiFiDog (viết theo RG-AP720-L): thời gian phiên, dung lượng, ngắt khách khi hết hạn. Tốc độ đặt trên Ruijie Cloud. Chưa thử trên thiết bị thật.

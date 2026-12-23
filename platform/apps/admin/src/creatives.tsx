@@ -50,23 +50,23 @@ const BLOCKS: Record<string, { name: string; make: () => Row }> = {
   link: { name: 'Liên kết', make: () => ({ label: 'Xem thêm', url: '' }) },
   connect: { name: 'Nút kết nối', make: () => ({ label: 'Kết nối Internet' }) },
   survey: { name: 'Khảo sát', make: () => ({ title: 'Mời trả lời khảo sát', label: 'Gửi và kết nối', purpose: '', ask_gender: false, questions: [{ key: 'q1', label: '', type: 'single', options: ['Có', 'Không'], required: true, field: '' }] }) },
-  otp: { name: 'Số điện thoại và OTP', make: () => ({ label: 'Nhận mã', channel: 'sms', purpose: '' }) },
+  otp: { name: 'Số điện thoại và OTP', make: () => ({ label: 'Nhận mã', channel: 'sms', carrier: '', purpose: '' }) },
   social: { name: 'Google, Facebook, Zalo', make: () => ({ providers: ['google', 'facebook', 'zalo'], purpose: '' }) },
   voucher: { name: 'Voucher', make: () => ({ label: 'Dùng voucher' }) },
 };
 const ONCE = ['connect', 'survey', 'otp', 'social', 'voucher', 'video'];
-const SOCIAL: [string, string][] = [['google', 'Google'], ['facebook', 'Facebook'], ['zalo', 'Zalo']];
+export const SOCIAL: [string, string][] = [['google', 'Google'], ['facebook', 'Facebook'], ['zalo', 'Zalo']];
 
 function Input({ label, half, children }: { label: string; half?: boolean; children: ReactNode }) {
   return <label className={`field${half ? ' half' : ''}`}><span>{label}</span>{children}</label>;
 }
-const Text = ({ label, value, set, half, long }: { label: string; value: string; set: (v: string) => void; half?: boolean; long?: boolean }) =>
+export const Text = ({ label, value, set, half, long }: { label: string; value: string; set: (v: string) => void; half?: boolean; long?: boolean }) =>
   <Input label={label} half={half}>{long ? <textarea rows={3} value={value} onChange={(e) => set(e.target.value)} /> : <input value={value} onChange={(e) => set(e.target.value)} />}</Input>;
 const Num = ({ label, value, set, min, max }: { label: string; value: number; set: (v: number) => void; min: number; max: number }) =>
   <Input label={label} half><input type="number" min={min} max={max} value={value} onChange={(e) => set(Number(e.target.value))} /></Input>;
 const Select = ({ label, value, set, options }: { label: string; value: string; set: (v: string) => void; options: [string, string][] }) =>
   <Input label={label} half><select value={value} onChange={(e) => set(e.target.value)}>{options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></Input>;
-const Check = ({ label, value, set }: { label: string; value: boolean; set: (v: boolean) => void }) =>
+export const Check = ({ label, value, set }: { label: string; value: boolean; set: (v: boolean) => void }) =>
   <label className="check"><input type="checkbox" checked={value} onChange={(e) => set(e.target.checked)} />{label}</label>;
 
 function AssetPicker({ kind, onPick, onClose }: { kind: 'image' | 'video'; onPick: (id: string) => void; onClose: () => void }) {
@@ -96,7 +96,7 @@ function AssetPicker({ kind, onPick, onClose }: { kind: 'image' | 'video'; onPic
     {list.cursor && <button type="button" className="quiet" onClick={list.more}>Tải thêm</button>}
   </div></Dialog>;
 }
-function Asset({ label, kind, value, set, clear }: { label: string; kind: 'image' | 'video'; value: string | null; set: (v: string) => void; clear?: () => void }) {
+export function Asset({ label, kind, value, set, clear }: { label: string; kind: 'image' | 'video'; value: string | null; set: (v: string) => void; clear?: () => void }) {
   const [open, setOpen] = useState(false);
   return <div className="field"><span className="label">{label}</span><div className="asset">
     {value && (kind === 'image' ? <img src={`/media/${value}/480`} alt="" /> : <span className="film">▶</span>)}
@@ -105,7 +105,7 @@ function Asset({ label, kind, value, set, clear }: { label: string; kind: 'image
     {open && <AssetPicker kind={kind} onClose={() => setOpen(false)} onPick={(id) => { set(id); setOpen(false); }} />}</div>;
 }
 
-function Questions({ value, set }: { value: Row[]; set: (q: Row[]) => void }) {
+export function Questions({ value, set }: { value: Row[]; set: (q: Row[]) => void }) {
   const put = (i: number, o: Row) => set(value.map((q, k) => (k === i ? { ...q, ...o } : q)));
   const add = () => {
     let n = value.length + 1;
@@ -132,7 +132,7 @@ function BlockFields({ b, set }: { b: Row; set: (o: Row) => void }) {
       <Num label="Cho kết nối sau (giây)" value={b.wait_s} set={(wait_s) => set({ wait_s })} min={0} max={60} /></>}
     {b.type === 'countdown' && <><Text label="Chữ phía trên" value={b.text} set={(text) => set({ text })} /><Input label="Kết thúc lúc"><input type="datetime-local" value={localTime(b.until)} onChange={(e) => e.target.value && set({ until: new Date(e.target.value).toISOString() })} /></Input></>}
     {b.type === 'survey' && <><Text label="Tiêu đề" value={b.title} set={(title) => set({ title })} />{purpose}<Questions value={b.questions} set={(questions) => set({ questions })} /><Check label="Hỏi giới tính (không bắt buộc trả lời)" value={b.ask_gender} set={(ask_gender) => set({ ask_gender })} /></>}
-    {b.type === 'otp' && <><Select label="Gửi mã qua" value={b.channel} set={(channel) => set({ channel })} options={[['sms', 'SMS'], ['zalo', 'Zalo']]} />{purpose}</>}
+    {b.type === 'otp' && <><Select label="Gửi mã qua" value={b.channel} set={(channel) => set({ channel })} options={[['sms', 'SMS'], ['zalo', 'Zalo']]} /><Select label="Nhận số của" value={b.carrier ?? ''} set={(carrier) => set({ carrier })} options={[['', 'Mọi nhà mạng'], ['vinaphone', 'Chỉ Vinaphone']]} />{b.carrier && <p className="muted">Nhận theo đầu số, nên thuê bao đã chuyển mạng giữ số được tính theo đầu số cũ. Nếu trang còn nút kết nối thì khách mạng khác vẫn vào được bằng nút đó.</p>}{purpose}</>}
     {b.type === 'social' && <>{SOCIAL.map(([k, t]) => <Check key={k} label={t} value={b.providers.includes(k)} set={(on) => set({ providers: SOCIAL.map(([x]) => x).filter((x) => (x === k ? on : b.providers.includes(x))) })} />)}{purpose}<p className="muted">Trang cần thêm nút kết nối hoặc OTP, vì điện thoại có thể chặn trang đăng nhập.</p></>}
     {'label' in b && <Text label="Chữ trên nút" value={b.label} set={(label) => set({ label })} />}
     {b.type === 'link' && <Text label="Địa chỉ" value={b.url} set={(url) => set({ url })} />}

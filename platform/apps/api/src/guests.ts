@@ -26,10 +26,12 @@ export interface Known extends Omit<GuestProfile, 'os' | 'device_type' | 'browse
   /** Các trang có khảo sát mà khách đã trả lời trong 30 ngày qua. */
   answered: string[];
   shown_today: Record<string, number>;
+  /** Ba số đầu của số điện thoại đã xác thực. */
+  phone_prefix: string;
 }
 export const NOBODY: Known = {
   visits_total: 0, visits_30d: 0, seen: [], clicked: [], locations: [], gender: '', age: null, has_phone: false, has_email: false, social: [], used_voucher: false,
-  verified_at: null, answered: [], shown_today: {},
+  verified_at: null, answered: [], shown_today: {}, phone_prefix: '',
 };
 export const recognise = (tenantId: string, device: string, timezone: string): Promise<Known> => asSystem(async (tx) => (await tx.one<any>(
   `WITH e AS MATERIALIZED (SELECT type, ts, campaign_id, location_id FROM events WHERE tenant_id = $1 AND device_hash = $2 AND ts > now() - interval '180 days'),
@@ -42,6 +44,7 @@ export const recognise = (tenantId: string, device: string, timezone: string): P
           coalesce((SELECT gender FROM g), '') AS gender,
           (SELECT extract(year FROM now())::int - birth_year FROM g) AS age,
           coalesce((SELECT phone_hash IS NOT NULL FROM g), false) AS has_phone,
+          coalesce((SELECT left(phone_mask, 3) FROM g WHERE phone_hash IS NOT NULL), '') AS phone_prefix,
           coalesce((SELECT email_enc IS NOT NULL FROM g), false) AS has_email,
           coalesce((SELECT array_agg(DISTINCT provider) FROM guest_identities WHERE guest_id = (SELECT id FROM g)), '{}') AS social,
           EXISTS (SELECT 1 FROM voucher_devices WHERE tenant_id = $1 AND device_hash = $2) AS used_voucher,

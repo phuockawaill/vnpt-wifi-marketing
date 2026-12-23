@@ -12,7 +12,8 @@ import { events, PortalEvent } from './events.js';
 import { answersBody, checkAnswers, NOBODY, recognise, saveAnswers, saveGuest } from './guests.js';
 import { Problem, Public, RateLimit, valid } from './http.js';
 import { fullConfig } from './networks.js';
-import { sendOtp, verifyOtp } from './otp.js';
+import { normalizePhone, sendOtp, verifyOtp } from './otp.js';
+import { Carrier, CARRIERS, isCarrier } from './carriers.js';
 import { allowPixel, hasPixel, pixelAllowed, pixelUrls, refusePixel } from './pixels.js';
 import { findAp, findNetwork, portalCache } from './portal-cache.js';
 import { SessionParams } from './session-params.js';
@@ -108,6 +109,14 @@ async function documentOf(versionId: string): Promise<CreativeDocument> {
   const v = await portalCache.get(`v:${versionId}`, () => asSystem((tx) => tx.one('SELECT document FROM creative_versions WHERE id = $1', [versionId])));
   if (!v) throw new Problem(410, 'SESSION_EXPIRED', 'Nội dung đã thay đổi, hãy tải lại trang');
   return v.document;
+}
+
+/** Trang chỉ dành cho một nhà mạng thì chặn số mạng khác trước khi gửi mã, để không tốn tin nhắn. */
+function needCarrier(block: { carrier: '' | Carrier }, raw: string) {
+  const phone = normalizePhone(raw);
+  if (!block.carrier || !phone || isCarrier(block.carrier, phone)) return; // số sai dạng thì sendOtp và verifyOtp báo
+  const { name, prefixes } = CARRIERS[block.carrier];
+  throw new Problem(422, 'CARRIER_NOT_ALLOWED', `Số này không phải đầu số ${name} (${prefixes.join(', ')}). Hãy nhập số ${name} hoặc hỏi nhân viên tại đây.`);
 }
 
 /** Mọi lỗi ở phần quảng cáo đều không được chặn khách ra Internet: lỗi hay chậm thì trả về null. */
@@ -213,7 +222,9 @@ export class PortalController {
         .filter((b) => !off(b) && !(b.type === 'social' && !b.providers.length)) };
     }
     const known = ad?.known;
-    const returning = !!known && ((!!known.verified_at && p.returning_days > 0 && Date.now() - known.verified_at.getTime() < p.returning_days * 86_400_000) || known.answered.includes(ad.creative.id));
+    // Trang dành cho một nhà mạng: khách quen chỉ được vào thẳng khi số đã xác thực thuộc nhà mạng đó.
+    const carrier = doc && find(doc, 'otp')?.carrier;
+    const returning = !!known && (((!carrier || isCarrier(carrier, known.phone_prefix)) && !!known.verified_at && p.returning_days > 0 && Date.now() - known.verified_at.getTime() < p.returning_days * 86_400_000) || known.answered.includes(ad.creative.id));
     const methods = doc ? methodsOf(doc) : [];
     if (!methods.length || (returning && !methods.includes('click') && methods.some((m) => CONSENT_NEEDED.includes(m)))) methods.push('click');
     const wait = doc ? waitOf(doc) : 0;
@@ -300,6 +311,7 @@ export class PortalController {
       return ticket.provider;
     }
     if (b.method === 'otp') {
+      needCarrier(find(await documentOf(s.version!), 'otp')!, b.phone);
       const phone = await verifyOtp(tenantId, 'connect', b.phone, b.code);
       await asTenant(tenantId, (tx) => saveGuest(tx, visit, agreed, { phone }));
       return b.method;
@@ -333,6 +345,7 @@ export class PortalController {
     const n = await findNetwork(s.key);
     const block = s.version && n ? find(await documentOf(s.version), 'otp') : undefined;
     if (!n || !block || !s.methods.includes('otp')) throw new Problem(409, 'METHOD_NOT_ALLOWED', 'Cách kết nối này không dùng được ở đây');
+    needCarrier(block, b.phone);
     const out = await sendOtp(n.tenant_id, n.timezone, settingsOf(n.tenant_settings), 'connect', block.channel, b.phone, s.base.ap_id ?? n.id);
     record(s, 'otp_sent', { id: uuid7() });
     return out;
