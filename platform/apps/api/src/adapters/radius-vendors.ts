@@ -43,7 +43,7 @@ const back = (portalUrl: string) => `${portalUrl}?wifi=connected`;
 /** https://community.networking.hpe.com/discussion/external-captive-portal-radius-authentication */
 const ARUBA_HOSTS = ['securelogin.arubanetworks.com', 'securelogin.hpe.com'];
 export const aruba = make({
-  id: 'aruba', displayName: 'HPE Aruba Networking (Instant, Central)',
+  id: 'aruba', displayName: 'Aruba',
   parseRedirect: (q) => ({
     clientMac: normalizeMac(q.mac), apMac: normalizeMac(q.apmac), ssid: q.essid ?? '', clientIp: q.ip ?? '', loginUrl: null, originalUrl: httpUrl(q.url), vendor: pick(q, ['switchip', 'mac', 'ip', 'apmac']),
   }),
@@ -61,7 +61,7 @@ export const aruba = make({
 
 /** https://community.ruckuswireless.com/discussion/6152 (Unleashed, ZoneDirector) và chủ đề Virtual SmartZone html login form example */
 export const ruckus = make({
-  id: 'ruckus', displayName: 'Ruckus (Unleashed, ZoneDirector, SmartZone)',
+  id: 'ruckus', displayName: 'Ruckus',
   configFields: [{ key: 'kind', label: 'Bộ điều khiển', type: 'select', required: true, options: [{ value: 'unleashed', label: 'Unleashed hoặc ZoneDirector' }, { value: 'smartzone', label: 'SmartZone' }] }, loginHostField],
   parseRedirect: (q) => ({
     clientMac: normalizeMac(q.client_mac), apMac: normalizeMac(q.mac), ssid: q.ssid ?? '', clientIp: q.uip ?? '', loginUrl: null, originalUrl: httpUrl(q.url), vendor: pick(q, ['sip']),
@@ -79,7 +79,7 @@ export const ruckus = make({
 /** https://community.cambiumnetworks.com/t/guest-access-wlan-external-hotspot-with-radius-authentication/82858 */
 const CAMBIUM = ['ga_ssid', 'ga_ap_mac', 'ga_nas_id', 'ga_srvr', 'ga_cmac', 'ga_rssi', 'ga_Qv', 'ga_orig_url'];
 export const cambium = make({
-  id: 'cambium', displayName: 'Cambium Networks (cnPilot, cnMaestro)',
+  id: 'cambium', displayName: 'Cambium',
   parseRedirect: (q) => ({
     clientMac: normalizeMac(q.ga_cmac), apMac: normalizeMac(q.ga_ap_mac), ssid: q.ga_ssid ?? '', clientIp: '', loginUrl: null, originalUrl: httpUrl(q.ga_orig_url), vendor: pick(q, CAMBIUM),
   }),
@@ -94,7 +94,7 @@ export const cambium = make({
 
 /** https://docs.fortinet.com/document/fortiap/7.4.3/fortiwifi-and-fortiap-configuration-guide/292926/captive-portal-security */
 export const fortinet = make({
-  id: 'fortinet', displayName: 'Fortinet (FortiGate, FortiAP)',
+  id: 'fortinet', displayName: 'Fortinet',
   parseRedirect: (q) => ({
     clientMac: normalizeMac(q.usermac), apMac: normalizeMac(q.apmac), ssid: q.ssid ?? '', clientIp: q.userip ?? '', loginUrl: httpUrl(q.post), originalUrl: null, vendor: pick(q, ['magic']),
   }),
@@ -112,7 +112,7 @@ export const fortinet = make({
 
 /** https://www.cisco.com/c/en/us/support/docs/wireless/catalyst-9800-series-wireless-controllers/217457-configure-and-troubleshoot-external-web.html */
 export const cisco = make({
-  id: 'cisco', displayName: 'Cisco Catalyst 9800 (WLC)',
+  id: 'cisco', displayName: 'Cisco Catalyst 9800',
   parseRedirect: (q) => ({
     clientMac: normalizeMac(q.client_mac), apMac: normalizeMac(q.ap_mac), ssid: q.ssid ?? q.wlan ?? '', clientIp: '', loginUrl: httpUrl(q.switch_url), originalUrl: httpUrl(q.redirect), vendor: {},
   }),
@@ -136,7 +136,7 @@ export function uamPassword(password: string, challenge: string, secret: string)
   return Buffer.from(padded.map((b, i) => b ^ key[i % 16]!)).toString('hex');
 }
 export const coova = make({
-  id: 'coova', displayName: 'CoovaChilli (OpenWrt, DD-WRT và router tương thích)',
+  id: 'coova', displayName: 'CoovaChilli',
   limits: { time: true, speed: true, quota: true },
   configFields: [{ key: 'uam_secret', label: 'UAM secret', type: 'text', secret: true, help: 'Đúng giá trị uamsecret trong cấu hình CoovaChilli. Để trống nếu router không đặt.' }, loginHostField],
   parseRedirect: (q) => ({

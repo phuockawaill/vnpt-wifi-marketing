@@ -4,7 +4,7 @@ import type { ControllerAdapter } from './types.js';
 /** Thiết bị giả lập: chạy trọn luồng cổng khách mà không cần router thật. */
 export const simulator: ControllerAdapter = {
   id: 'simulator',
-  displayName: 'Thiết bị giả lập (để thử)',
+  displayName: 'Thiết bị giả lập',
   tested: 'simulated',
   limits: { time: true, speed: true, quota: true },
   configFields: [

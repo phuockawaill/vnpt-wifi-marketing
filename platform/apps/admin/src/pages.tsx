@@ -127,16 +127,8 @@ const TESTED: Record<string, { kind: 'ok' | 'warn' | undefined; label: string }>
 };
 const controls = (l: Row) => `Phần mềm đặt được ${[l.time && 'thời gian', l.speed && 'tốc độ', l.quota && 'dung lượng'].filter(Boolean).join(', ')}`;
 
-/** Chọn hãng, thấy ngay hãng nào đã thử tới đâu và cần gì. */
-function VendorPicker({ list, value, onPick }: { list: Row[]; value: string; onPick: (id: string) => void }) {
-  const [open, setOpen] = useState(!value);
-  const shown = open ? list : list.filter((a) => a.id === value);
-  return <><div className="vendors">{shown.map((a) => <label key={a.id} className={a.id === value ? 'on' : ''}>
-    <input type="radio" name="vendor" checked={a.id === value} onChange={() => { onPick(a.id); setOpen(false); }} />
-    <span><span className="strong">{a.name}</span><Tag kind={TESTED[a.tested]?.kind}>{TESTED[a.tested]?.label}</Tag>
-      <small>{controls(a.limits)}.{a.can_list && ' Lấy được danh sách AP.'}{a.radius && (a.radius_on ? ' Dùng RADIUS.' : ' Cần RADIUS: máy chủ này chưa bật, chỉ khai báo trước được.')}</small></span></label>)}</div>
-    {!open && <button type="button" className="link" onClick={() => setOpen(true)}>Chọn hãng khác</button>}</>;
-}
+/** Một dòng dưới ô chọn hãng: đã thử tới đâu, và điều có thể làm khách chưa vào mạng được. */
+const hint = (a?: Row) => a && `${TESTED[a.tested]?.label}.${a.radius && !a.radius_on ? ' Cần RADIUS, máy chủ này chưa bật.' : ''}`;
 
 /** Lấy AP từ thiết bị điều khiển và thêm vào một địa điểm. */
 function DeviceImport({ network, onDone, onClose }: { network: Row; onDone: (message: string) => void; onClose: () => void }) {
@@ -175,7 +167,7 @@ export function Networks({ me }: Props) {
   };
   const fields = (v: Row): Field[] => [
     { name: 'name', label: 'Tên', required: true },
-    ...(edit?.id ? [] : [{ name: 'vendor', label: 'Hãng thiết bị', type: 'custom' as const, required: true, render: (x: string, set: (v: unknown) => void) => <VendorPicker list={adapters!.data} value={x} onPick={set} /> }]),
+    ...(edit?.id ? [] : [{ name: 'vendor', label: 'Hãng thiết bị', type: 'select' as const, required: true, options: adapters!.data.map((a) => ({ value: a.id, label: a.name })), help: hint(adapters!.data.find((a) => a.id === v.vendor)) }]),
     ...((adapters!.data.find((a) => a.id === v.vendor)?.fields ?? []) as Row[]).filter((f) => !f.when || f.when.in.includes(v.config?.[f.when.key])).map((f): Field => ({
       name: `config.${f.key}`, label: f.label, required: f.required, options: f.options,
       type: f.secret ? 'password' : f.type === 'select' ? 'select' : 'text',
@@ -199,7 +191,7 @@ export function Networks({ me }: Props) {
         ]}
         actions={(n) => <><button className="link" onClick={() => api('GET', `/networks/${n.id}/setup-guide`).then((g) => setGuide({ ...g, name: n.name }), (e) => alertError(e))}>Hướng dẫn</button>
           {write && <><button className="link" onClick={() => setEdit(n)}>Sửa</button><More label={n.name} items={[n.can_list && ['Lấy AP từ thiết bị', () => setImporting(n)], ['Xóa', () => setRemove(n)]]} /></>}</>} />
-      {edit && adapters && <Dialog title={edit.id ? 'Sửa Wifi Network' : 'Thêm Wifi Network'} onClose={() => setEdit(null)} wide={!edit.id}>
+      {edit && adapters && <Dialog title={edit.id ? 'Sửa Wifi Network' : 'Thêm Wifi Network'} onClose={() => setEdit(null)}>
         <Form fields={fields} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/networks${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
       {guide && <Dialog title={`Cấu hình thiết bị cho ${guide.name}`} onClose={() => setGuide(null)} wide><div className="form guide">
         {guide.tested === 'simulated' && <Notice kind="warn">Cách nối này viết theo tài liệu của hãng và mới thử với thiết bị giả lập. Hãy thử trên một AP hoặc một SSID riêng trước khi dùng cho khách.</Notice>}

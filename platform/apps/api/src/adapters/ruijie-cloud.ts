@@ -35,7 +35,7 @@ export function tokenAllows(networkKey: string, rawMac: unknown, token: unknown,
 
 export const ruijieCloud: ControllerAdapter = {
   id: 'ruijie-cloud',
-  displayName: 'Ruijie Cloud (AP doanh nghiệp, chuẩn WiFiDog)',
+  displayName: 'Ruijie Cloud',
   tested: 'partial',
   limits: { time: true, speed: false, quota: true },
   portalPath: 'wifidog',
@@ -82,7 +82,7 @@ export const ruijieCloud: ControllerAdapter = {
 export const wifidog: ControllerAdapter = {
   ...ruijieCloud,
   id: 'wifidog',
-  displayName: 'OpenWrt và router theo chuẩn WiFiDog',
+  displayName: 'WiFiDog',
   tested: 'simulated',
   setupSteps: (portalUrl) => {
     const u = new URL(portalUrl);

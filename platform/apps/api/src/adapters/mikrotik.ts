@@ -24,7 +24,7 @@ async function call(cfg: AdapterConfig, method: string, path: string, signal: Ab
 
 export const mikrotik: ControllerAdapter = {
   id: 'mikrotik',
-  displayName: 'MikroTik (RouterOS Hotspot)',
+  displayName: 'MikroTik',
   tested: 'simulated',
   limits: { time: true, speed: true, quota: true },
   timeoutMs: 6000,

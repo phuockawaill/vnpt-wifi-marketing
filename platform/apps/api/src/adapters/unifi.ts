@@ -36,7 +36,7 @@ const between = (n: number, min: number, max: number) => Math.min(max, Math.max(
 
 export const unifi: ControllerAdapter = {
   id: 'unifi',
-  displayName: 'Ubiquiti UniFi',
+  displayName: 'UniFi',
   tested: 'simulated',
   limits: { time: true, speed: true, quota: true },
   timeoutMs: 8000,
