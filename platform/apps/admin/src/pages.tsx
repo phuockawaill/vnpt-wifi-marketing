@@ -96,8 +96,7 @@ export function Users({ me, tenant }: Props & { tenant: string }) {
           { label: 'Họ tên', cell: (u) => <><span className="strong">{u.full_name}</span><small>{u.username}</small></> },
           { label: 'Email', cell: (u) => u.email },
           { label: 'Vai trò', cell: (u) => ROLES[u.role] },
-          { label: 'Trạng thái', cell: (u) => u.status === 'locked' ? <Tag kind="bad">Đã khóa</Tag> : u.paused ? <Tag kind="warn">Tạm khóa 15 phút</Tag> : <Tag kind="ok">Hoạt động</Tag> },
-          { label: 'Hai lớp', cell: (u) => u.totp_on ? 'Bật' : <span className="muted">Tắt</span> },
+          { label: 'Trạng thái', cell: (u) => <>{u.status === 'locked' ? <Tag kind="bad">Đã khóa</Tag> : u.paused ? <Tag kind="warn">Tạm khóa 15 phút</Tag> : <Tag kind="ok">Hoạt động</Tag>}{u.totp_on && <small>Có hai lớp</small>}</> },
           { label: 'Đăng nhập gần nhất', cell: (u) => fmtTime(u.last_login_at) || 'Chưa đăng nhập' },
         ]}
         actions={(u) => <>{u.id !== me.id && <button className="link" onClick={() => setPassword(u)}>Đặt mật khẩu</button>}{u.id !== me.id && u.totp_on && <button className="link" onClick={() => setOff(u)}>Tắt hai lớp</button>}<button className="link" onClick={() => setEdit(u)}>Sửa</button></>} />
