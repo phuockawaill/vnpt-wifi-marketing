@@ -21,7 +21,7 @@ const CRITERIA: Record<string, { name: string; kind: Kind; options?: string[] | 
   device_type: { name: 'Loại thiết bị', kind: 'text', options: { phone: 'Điện thoại', tablet: 'Máy tính bảng', desktop: 'Máy tính' } },
   browser: { name: 'Trình duyệt', kind: 'text', options: ['Chrome', 'Safari', 'Edge', 'Firefox', 'Samsung Internet', 'Khác'] },
   returning: { name: 'Khách quay lại', kind: 'flag' }, visits_total: { name: 'Tổng số lượt ghé', kind: 'number' }, visits_30d: { name: 'Lượt ghé 30 ngày qua', kind: 'number' },
-  gender: { name: 'Giới tính', kind: 'text', options: { male: 'Nam', female: 'Nữ', other: 'Khác' } }, age: { name: 'Tuổi', kind: 'number' }, has_phone: { name: 'Đã có số điện thoại', kind: 'flag' },
+  gender: { name: 'Giới tính', kind: 'text', options: { male: 'Nam', female: 'Nữ', other: 'Khác' } }, age: { name: 'Tuổi', kind: 'number' }, has_phone: { name: 'Đã có số điện thoại', kind: 'flag' }, has_email: { name: 'Đã có email', kind: 'flag' }, social: { name: 'Đã đăng nhập bằng', kind: 'text', options: { google: 'Google', facebook: 'Facebook', zalo: 'Zalo' } },
   hour: { name: 'Giờ trong ngày', kind: 'number' }, weekday: { name: 'Thứ (1 là thứ Hai)', kind: 'number' }, used_voucher: { name: 'Đã dùng voucher', kind: 'flag' },
   seen: { name: 'Đã xem chiến dịch', kind: 'campaign' }, clicked: { name: 'Đã bấm chiến dịch', kind: 'campaign' }, locations: { name: 'Đã ghé địa điểm', kind: 'location' }, segment: { name: 'Thuộc nhóm khách đã lưu', kind: 'segment' },
 };
@@ -199,7 +199,7 @@ export function PrintVouchers() {
 }
 
 // ---- Khách
-const SOURCE: Record<string, string> = { survey: 'Khảo sát', otp: 'Mã điện thoại' };
+const SOURCE: Record<string, string> = { survey: 'Khảo sát', otp: 'Mã điện thoại', google: 'Google', facebook: 'Facebook', zalo: 'Zalo' };
 const GENDER: Record<string, string> = { male: 'Nam', female: 'Nữ', other: 'Khác' };
 const EVENT: Record<string, string> = { impression: 'Xem trang', click: 'Bấm quảng cáo', auth_success: 'Kết nối thành công', auth_error: 'Thiết bị lỗi', survey_submit: 'Trả lời khảo sát' };
 const PURPOSE: Record<string, string> = { wifi: 'cung cấp WiFi', stats: 'thống kê', marketing: 'nhận ưu đãi' };
@@ -213,7 +213,7 @@ export function Guests({ me }: Props) {
   const [view, setView] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   return (
-    <Page title="Khách" intro="Khách đã đồng ý chia sẻ thông tin qua khảo sát hoặc mã điện thoại." actions={<><Link className="button quiet" to="/segments">Nhóm khách</Link>{can(me, 'guest:export') && <button className="quiet" onClick={() => setExporting(true)}>Xuất Excel</button>}</>}>
+    <Page title="Khách" intro="Khách đã đồng ý chia sẻ thông tin qua khảo sát hoặc mã điện thoại." actions={<><Link className="button quiet" to="/segments">Nhóm khách</Link>{can(me, 'care:write') && <Link className="button quiet" to="/care">Gửi tin</Link>}{can(me, 'guest:export') && <button className="quiet" onClick={() => setExporting(true)}>Xuất Excel</button>}</>}>
       <div className="filters"><label>Nguồn <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">Tất cả</option>{Object.entries(SOURCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label>Giới tính <select value={gender} onChange={(e) => setGender(e.target.value)}><option value="">Tất cả</option>{Object.entries(GENDER).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         {!!segments?.data.length && <label>Nhóm <select value={segment} onChange={(e) => setSegment(e.target.value)}><option value="">Tất cả</option>{segments.data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}</div>
@@ -273,11 +273,12 @@ function Guest({ id, onRemoved }: { id: string; onRemoved: () => void }) {
   const [removing, setRemoving] = useState(false);
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!g) return <p className="form muted">Đang tải…</p>;
-  const facts: [string, string][] = [['Tên', g.display_name], ['Điện thoại', g.phone], ['Email', g.email], ['Giới tính', GENDER[g.gender] ?? ''], ['Năm sinh', g.birth_year ?? ''], ['Lần đầu', fmtTime(g.first_seen_at)], ['Lần cuối', fmtTime(g.last_seen_at)]];
+  const facts: [string, string][] = [['Tên', g.display_name], ['Điện thoại', g.phone], ['Email', g.email], ['Đăng nhập bằng', g.logins.join(', ')], ['Từ chối nhận tin', fmtTime(g.marketing_off_at)], ['Giới tính', GENDER[g.gender] ?? ''], ['Năm sinh', g.birth_year ?? ''], ['Lần đầu', fmtTime(g.first_seen_at)], ['Lần cuối', fmtTime(g.last_seen_at)]];
   return <div className="form"><p className="muted">Lần xem này đã được ghi vào nhật ký.</p>
     <dl className="facts">{facts.filter((f) => f[1]).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     {g.answers.length > 0 && <><h3>Trả lời khảo sát</h3><dl className="facts">{g.answers.map((a: Row) => <div key={a.question + a.answered_at}><dt>{a.question}</dt><dd>{[a.value].flat().join(', ')}</dd></div>)}</dl></>}
     <h3>Lịch sử đồng ý</h3><ul className="lines">{g.consents.map((c: Row) => <li key={c.granted_at}>{fmtTime(c.granted_at)}: {c.purposes.map((p: string) => PURPOSE[p] ?? p).join(', ')} (chính sách bản {c.policy_version}){c.withdrawn_at && <>, đã rút {fmtTime(c.withdrawn_at)}</>}</li>)}</ul>
+    {g.messages.length > 0 && <><h3>Tin đã gửi</h3><ul className="lines">{g.messages.map((m: Row) => <li key={m.sent_at}>{fmtTime(m.sent_at)}: {m.name} (qua {m.channel === 'sms' ? 'SMS' : 'Zalo'})</li>)}</ul></>}
     <h3>Dòng thời gian</h3><ul className="lines">{g.timeline.map((e: Row, i: number) => <li key={i}>{fmtTime(e.ts)}: {EVENT[e.type]}{e.location_name && ` tại ${e.location_name}`}{e.campaign_name && `, ${e.campaign_name}`}</li>)}</ul>
     <footer><button className="danger" onClick={() => setRemoving(true)}>Xóa dữ liệu khách</button></footer>
     {removing && <Confirm title="Xóa dữ liệu khách" text="Xóa hẳn thông tin cá nhân của khách này, không khôi phục được. Số liệu tổng vẫn giữ nguyên." action="Xóa" onClose={() => setRemoving(false)} run={() => api('DELETE', `/guests/${id}`).then(onRemoved)} />}
@@ -290,11 +291,13 @@ export function Settings() {
   const [saved, setSaved] = useState(false);
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!data) return <p className="muted">Đang tải…</p>;
+  const logins = [{ value: 'off', label: 'Tắt' }, ...data.social_channels.map((c: Row) => ({ value: c.id, label: c.name }))];
   const channels = [{ value: 'off', label: 'Tắt' }, ...data.channels.map((c: Row) => ({ value: c.id, label: c.name }))];
   return <Page title="Cấu hình">{saved && <Notice kind="ok">Đã lưu.</Notice>}<div className="panel narrow"><Form initial={data} fields={[
     { name: 'policy', label: 'Chính sách dữ liệu', type: 'textarea', help: `Khách đọc trước khi đồng ý chia sẻ thông tin. ${data.policy_version ? `Đang dùng bản ${data.policy_version}. ` : 'Chưa có chính sách nên chưa dùng được khảo sát và OTP. '}Sửa nội dung sẽ tạo bản mới, bản cũ vẫn được giữ.` },
     { name: 'privacy_contact', label: 'Liên hệ về dữ liệu cá nhân', help: 'Email hoặc số điện thoại hiện trên trang chính sách.' },
     { name: 'retention_months', label: 'Giữ hồ sơ khách không quay lại', type: 'number', required: true, unit: 'tháng', half: true, help: 'Quá thời hạn này hồ sơ tự xóa.' },
-    { name: 'otp_sms', label: 'Gửi mã qua SMS', type: 'select', required: true, options: channels, section: 'Mã xác thực (OTP)' }, { name: 'otp_zalo', label: 'Gửi mã qua Zalo', type: 'select', required: true, options: channels },
-  ]} submit={({ channels: _a, policy_version: _b, policy_at: _c, ...v }) => { setSaved(false); return api('PUT', '/settings', v).then(() => setSaved(true)); }} /></div></Page>;
+    { name: 'otp_sms', label: 'Gửi qua SMS', type: 'select', required: true, options: channels, section: 'SMS và Zalo: mã xác thực, tin chăm sóc khách' }, { name: 'otp_zalo', label: 'Gửi qua Zalo', type: 'select', required: true, options: channels },
+    ...['google', 'facebook', 'zalo'].map((k, i): Field => ({ name: `social_${k}`, label: SOURCE[k]!, type: 'select', required: true, options: logins, ...(i ? {} : { section: 'Khách đăng nhập WiFi bằng mạng xã hội', help: 'Chỉ bật giả lập để thử. Khách thật cần ứng dụng đăng ký với từng nhà cung cấp.' }) })),
+  ]} submit={({ channels: _a, social_channels: _d, policy_version: _b, policy_at: _c, ...v }) => { setSaved(false); return api('PUT', '/settings', v).then(() => setSaved(true)); }} /></div></Page>;
 }

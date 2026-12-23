@@ -1,3 +1,4 @@
+import { sendCareMessages } from './care.js';
 import { completeCampaigns } from './campaigns.js';
 import { asSystem } from './db.js';
 import { eraseInactive } from './guests.js';
@@ -50,5 +51,6 @@ export function startJobs() {
   const timer = setInterval(run, 3600_000);
   const minute = setInterval(() => completeCampaigns().catch((e) => console.error('Chưa cập nhật được chiến dịch đạt KPI:', e.message)), 60_000);
   const hooks = setInterval(() => deliverWebhooks().catch((e) => console.error('Chưa gửi được webhook:', e.message)), 5000);
-  return () => { clearInterval(hooks); clearInterval(timer); clearInterval(minute); };
+  const care = setInterval(() => sendCareMessages().catch((e) => console.error('Chưa gửi được tin chăm sóc khách:', e.message)), 5000);
+  return () => { clearInterval(care); clearInterval(hooks); clearInterval(timer); clearInterval(minute); };
 }

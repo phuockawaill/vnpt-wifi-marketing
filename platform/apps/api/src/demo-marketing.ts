@@ -29,7 +29,7 @@ export const seedMarketingDemo = (password: string) => asSystem(async (tx) => {
   const brand = uuid7();
   await tx.count(`INSERT INTO users (id, tenant_id, email, username, password_hash, full_name, role) VALUES ($1,$2,'demo-nhanhang@example.com','demo-nhanhang',$3,'Nhà quảng cáo mẫu','brand') ON CONFLICT DO NOTHING`, [brand, tenant, await hashPassword(password)]);
   const brandId = (await tx.one(`SELECT id FROM users WHERE tenant_id = $1 AND username = 'demo-nhanhang'`, [tenant]))?.id ?? null;
-  await tx.count(`UPDATE tenants SET settings = settings || '{"otp_sms":"simulator","otp_zalo":"simulator","privacy_contact":"lien-he@example.com"}' WHERE id = $1`, [tenant]);
+  await tx.count(`UPDATE tenants SET settings = settings || '{"otp_sms":"simulator","otp_zalo":"simulator","social_google":"simulator","social_facebook":"simulator","social_zalo":"simulator","privacy_contact":"lien-he@example.com"}' WHERE id = $1`, [tenant]);
   await tx.count('INSERT INTO privacy_policies (tenant_id, version, body) VALUES ($1, 1, $2) ON CONFLICT DO NOTHING', [tenant, POLICY]);
 
   const image = uuid7();

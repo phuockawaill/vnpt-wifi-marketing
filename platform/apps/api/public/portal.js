@@ -2,14 +2,14 @@
   'use strict';
   var vi = !/^en/i.test(navigator.language || 'vi');
   var T = vi ? {
-    loading: 'Đang mở cổng kết nối…', ready: 'Truy cập Internet miễn phí.', connect: 'Kết nối Internet', connecting: 'Đang kết nối…', sending: 'Đang gửi mã…',
+    loading: 'Đang mở cổng kết nối…', ready: 'Truy cập Internet miễn phí.', connect: 'Kết nối Internet', connecting: 'Đang kết nối…', leaving: 'Đang mở trang đăng nhập…', noLogin: 'Chưa đăng nhập được. Hãy thử lại hoặc chọn cách kết nối khác.', sending: 'Đang gửi mã…',
     done: 'Đã kết nối. Bạn có thể dùng Internet.', go: 'Tiếp tục', retry: 'Thử lại', reload: 'Tải lại trang', privacy: 'Chính sách và dữ liệu của bạn',
     minutes: function (n) { return 'Mỗi lượt dùng được ' + n + ' phút.'; },
     failed: 'Chưa kết nối được. Hãy kiểm tra sóng WiFi rồi thử lại.', device: 'Thiết bị WiFi chưa phản hồi. Hãy thử lại.',
     expired: 'Phiên kết nối đã hết hạn.', unknown: 'Mạng WiFi này chưa được thiết lập. Hãy báo nhân viên tại địa điểm.',
     busy: 'Bạn thao tác quá nhanh. Hãy chờ một phút rồi thử lại.', codes: {}
   } : {
-    loading: 'Opening the WiFi portal…', ready: 'Free Internet access.', connect: 'Connect to the Internet', connecting: 'Connecting…', sending: 'Sending the code…',
+    loading: 'Opening the WiFi portal…', ready: 'Free Internet access.', connect: 'Connect to the Internet', connecting: 'Connecting…', leaving: 'Opening the sign-in page…', noLogin: 'Sign-in did not finish. Try again or connect another way.', sending: 'Sending the code…',
     done: 'Connected. You can use the Internet now.', go: 'Continue', retry: 'Try again', reload: 'Reload page', privacy: 'Privacy policy and your data',
     minutes: function (n) { return 'Each session lasts ' + n + ' minutes.'; },
     failed: 'Could not connect. Check your WiFi signal and try again.', device: 'The WiFi device did not respond. Please try again.',
@@ -20,7 +20,7 @@
       OTP_RATE_LIMITED: 'Too many codes requested. Please try later or connect another way.', OTP_TOO_SOON: 'A code was just sent. Please wait 60 seconds.',
       OTP_NOT_SENT: 'The code could not be sent. Please try again.', VOUCHER_INVALID: 'This voucher is not valid here.', VOUCHER_EXPIRED: 'This voucher has expired.',
       VOUCHER_DEVICE_LIMIT: 'This voucher has reached its device limit.', CONSENT_REQUIRED: 'Please accept the privacy policy first.', TOO_EARLY: 'Please wait a moment.',
-      SURVEY_INVALID: 'Please check your answers.', CHANNEL_OFF: 'This option is not available now.'
+      SOCIAL_EXPIRED: 'Your sign-in has expired. Please try again.', SURVEY_INVALID: 'Please check your answers.', CHANNEL_OFF: 'This option is not available now.'
     }
   };
   document.documentElement.lang = vi ? 'vi' : 'en';
@@ -57,7 +57,7 @@
     return vi && e.status >= 400 && e.status < 500 && e.title ? e.title : T.failed;
   }
 
-  function start() {
+  function start(notice) {
     var query = {};
     new URLSearchParams(location.search).forEach(function (v, k) { query[k] = v; });
     if (ad) { ad.stop(); ad = null; }
@@ -71,7 +71,7 @@
       if (s.creative) {
         $('plain').hidden = true; $('creative').hidden = false;
         ad = window.WifiRender($('creative'), s.creative, {
-          lang: vi ? 'vi' : 'en', returning: s.returning, policyUrl: privacy, policyVersion: s.policy_version, onAuth: connect, onTrack: track, onOtp: otp
+          lang: vi ? 'vi' : 'en', returning: s.returning, policyUrl: privacy, policyVersion: s.policy_version, onAuth: connect, onTrack: track, onOtp: otp, onSocial: social
         });
       } else {
         $('title').textContent = s.location_name;
@@ -83,11 +83,12 @@
         var a = document.createElement('a');
         a.href = privacy; a.textContent = T.privacy; foot.appendChild(a);
       }
+      if (typeof notice === 'string') say(notice, true);
       track('impression', { load_ms: performance.now() });
     }).catch(function (e) {
       busy(false);
       if (e.code === 'NETWORK_NOT_FOUND') return say(T.unknown, true);
-      say(e.code === 'RATE_LIMITED' ? T.busy : T.failed, true); button(T.retry, start);
+      say(e.code === 'RATE_LIMITED' ? T.busy : T.failed, true); button(T.retry, function () { start(); });
     });
   }
 
@@ -95,19 +96,27 @@
     say(T.sending); busy(true);
     return post('/' + token + '/otp', { phone: phone }).then(function (r) { busy(false); say(''); return r; }, function (e) { busy(false); fail(e); return null; });
   }
+  function social(provider, consent) {
+    say(T.leaving); busy(true);
+    post('/' + token + '/social', { provider: provider, consent: consent }).then(function (r) {
+      save({ token: token, again: location.search });
+      location.href = r.url;
+    }).catch(function (e) { busy(false); fail(e); });
+  }
   function fail(e, again) {
     if (e.code === 'SESSION_EXPIRED') {
       say(T.expired, true);
-      return ad ? ad.finish(T.reload, start) : button(T.reload, start);
+      return ad ? ad.finish(T.reload, function () { start(); }) : button(T.reload, function () { start(); });
     }
     say(explain(e), true);
     if (e.session_token) {
       token = e.session_token; // đã xác thực xong, chỉ cần thử mở mạng lại
-      return ad.finish(T.retry, function () { connect({ method: 'click' }); });
+      var once = function () { connect({ method: 'click' }); };
+      return ad ? ad.finish(T.retry, once) : button(T.retry, once);
     }
     if (!ad) button(T.retry, again);
   }
-  function connect(body) {
+  function connect(body, again) {
     say(T.connecting); if (!ad) $('connect').disabled = true; busy(true);
     post('/' + token + '/auth', body).then(function (r) {
       busy(false);
@@ -118,7 +127,7 @@
       var go = r.redirect_url && function () { location.href = r.redirect_url; };
       if (ad) ad.finish(T.go, go); else button(go && T.go, go);
       if (go) setTimeout(go, 1500);
-    }).catch(function (e) { busy(false); fail(e, function () { connect(body); }); });
+    }).catch(function (e) { busy(false); fail(e, again || function () { connect(body); }); });
   }
 
   // Hãng đăng nhập bằng form: trình duyệt gửi tài khoản dùng một lần thẳng tới router.
@@ -134,8 +143,14 @@
   }
   function save(v) { try { sessionStorage.setItem('wifi', JSON.stringify(v)); } catch (e) { /* chế độ riêng tư */ } }
   function saved() { try { return JSON.parse(sessionStorage.getItem('wifi')) || {}; } catch (e) { return {}; } }
-  var state = new URLSearchParams(location.search).get('wifi');
-  if (state === 'connected') {
+  // Vừa từ trang đăng nhập mạng xã hội quay lại: dùng tiếp phiên đang dở, và trả lại tham số của thiết bị WiFi trên địa chỉ.
+  var state = new URLSearchParams(location.search).get('wifi'), ticket = /^#social=(.+)$/.exec(location.hash);
+  if (ticket) {
+    var before = saved();
+    history.replaceState(null, '', location.pathname + (before.again || ''));
+    if (ticket[1] === 'failed' || !before.token) start(T.noLogin);
+    else { token = before.token; connect({ method: 'social', ticket: ticket[1] }, function () { start(T.noLogin); }); }
+  } else if (state === 'connected') {
     say(T.done);
     var to = saved().go;
     if (to) { button(T.go, function () { location.href = to; }); setTimeout(function () { location.href = to; }, 1500); }

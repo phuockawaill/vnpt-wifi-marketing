@@ -50,9 +50,11 @@ const BLOCKS: Record<string, { name: string; make: () => Row }> = {
   connect: { name: 'Nút kết nối', make: () => ({ label: 'Kết nối Internet' }) },
   survey: { name: 'Khảo sát', make: () => ({ title: 'Mời trả lời khảo sát', label: 'Gửi và kết nối', purpose: '', ask_gender: false, questions: [{ key: 'q1', label: '', type: 'single', options: ['Có', 'Không'], required: true, field: '' }] }) },
   otp: { name: 'Số điện thoại và OTP', make: () => ({ label: 'Nhận mã', channel: 'sms', purpose: '' }) },
+  social: { name: 'Google, Facebook, Zalo', make: () => ({ providers: ['google', 'facebook', 'zalo'], purpose: '' }) },
   voucher: { name: 'Voucher', make: () => ({ label: 'Dùng voucher' }) },
 };
-const ONCE = ['connect', 'survey', 'otp', 'voucher', 'video'];
+const ONCE = ['connect', 'survey', 'otp', 'social', 'voucher', 'video'];
+const SOCIAL: [string, string][] = [['google', 'Google'], ['facebook', 'Facebook'], ['zalo', 'Zalo']];
 
 function Input({ label, half, children }: { label: string; half?: boolean; children: ReactNode }) {
   return <label className={`field${half ? ' half' : ''}`}><span>{label}</span>{children}</label>;
@@ -130,6 +132,7 @@ function BlockFields({ b, set }: { b: Row; set: (o: Row) => void }) {
     {b.type === 'countdown' && <><Text label="Chữ phía trên" value={b.text} set={(text) => set({ text })} /><Input label="Kết thúc lúc"><input type="datetime-local" value={localTime(b.until)} onChange={(e) => e.target.value && set({ until: new Date(e.target.value).toISOString() })} /></Input></>}
     {b.type === 'survey' && <><Text label="Tiêu đề" value={b.title} set={(title) => set({ title })} />{purpose}<Questions value={b.questions} set={(questions) => set({ questions })} /><Check label="Hỏi giới tính (không bắt buộc trả lời)" value={b.ask_gender} set={(ask_gender) => set({ ask_gender })} /></>}
     {b.type === 'otp' && <><Select label="Gửi mã qua" value={b.channel} set={(channel) => set({ channel })} options={[['sms', 'SMS'], ['zalo', 'Zalo']]} />{purpose}</>}
+    {b.type === 'social' && <>{SOCIAL.map(([k, t]) => <Check key={k} label={t} value={b.providers.includes(k)} set={(on) => set({ providers: SOCIAL.map(([x]) => x).filter((x) => (x === k ? on : b.providers.includes(x))) })} />)}{purpose}<p className="muted">Trang cần thêm nút kết nối hoặc OTP, vì điện thoại có thể chặn trang đăng nhập.</p></>}
     {'label' in b && <Text label="Chữ trên nút" value={b.label} set={(label) => set({ label })} />}
     {b.type === 'link' && <Text label="Địa chỉ" value={b.url} set={(url) => set({ url })} />}
     <details><summary>Căn lề, cỡ chữ, khoảng cách</summary><div className="form inner">

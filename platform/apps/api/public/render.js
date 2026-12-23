@@ -8,14 +8,15 @@ window.WifiRender = function (root, doc, o) {
     sent: 'Đã gửi mã tới số của bạn.', preview: function (c) { return 'Chế độ thử, không gửi tin nhắn thật. Mã của bạn: ' + c; }, voucher: 'Mã voucher',
     agree: 'Tôi đồng ý cho xử lý dữ liệu cá nhân theo ', policy: 'chính sách dữ liệu', marketing: 'Tôi muốn nhận thông tin ưu đãi (không bắt buộc)',
     purpose: 'Mục đích: ', gender: 'Giới tính', genders: { male: 'Nam', female: 'Nữ', other: 'Khác' }, choose: 'Chọn', wait: function (n) { return 'Kết nối được sau ' + n + ' giây'; },
-    back: 'Chào mừng bạn quay lại', connect: 'Kết nối Internet', play: 'Phát video', needAgree: 'Hãy đánh dấu đồng ý trước khi tiếp tục.', ended: 'Đã kết thúc', d: 'ngày'
+    back: 'Chào mừng bạn quay lại', connect: 'Kết nối Internet', play: 'Phát video', needAgree: 'Hãy đánh dấu đồng ý trước khi tiếp tục.', ended: 'Đã kết thúc', d: 'ngày', social: function (n) { return 'Tiếp tục với ' + n; }
   } : {
     phone: 'Phone number', code: '6-digit code', confirm: 'Confirm and connect', resend: 'Resend code', resendIn: function (n) { return 'Resend code in ' + n + ' seconds'; },
     sent: 'We sent a code to your phone.', preview: function (c) { return 'Test mode, no message was sent. Your code: ' + c; }, voucher: 'Voucher code',
     agree: 'I agree to the processing of my personal data under the ', policy: 'privacy policy', marketing: 'I want to receive offers (optional)',
     purpose: 'Purpose: ', gender: 'Gender', genders: { male: 'Male', female: 'Female', other: 'Other' }, choose: 'Choose', wait: function (n) { return 'You can connect in ' + n + ' seconds'; },
-    back: 'Welcome back', connect: 'Connect to the Internet', play: 'Play video', needAgree: 'Please tick the agreement box first.', ended: 'Ended', d: 'days'
+    back: 'Welcome back', connect: 'Connect to the Internet', play: 'Play video', needAgree: 'Please tick the agreement box first.', ended: 'Ended', d: 'days', social: function (n) { return 'Continue with ' + n; }
   };
+  var PERSONAL = ['survey', 'otp', 'social'], PROVIDER = { google: 'Google', facebook: 'Facebook', zalo: 'Zalo' };
   var SIZE = { s: '14px', m: '17px', l: '23px', xl: '31px' };
   var timers = [], buttons = [], gates = [], seq = 0;
 
@@ -92,8 +93,8 @@ window.WifiRender = function (root, doc, o) {
     },
     connect: function (b) {
       var go = button(b.label, function () { o.onAuth({ method: 'click' }); });
-      // Có khảo sát, OTP hoặc voucher thì nút này là lựa chọn phụ.
-      if (doc.blocks.some(function (x) { return x.type === 'survey' || x.type === 'otp' || x.type === 'voucher'; })) go.className = 'plain wide';
+      // Có cách kết nối khác thì nút này là lựa chọn phụ.
+      if (doc.blocks.some(function (x) { return AUTH.indexOf(x.type) > 0; })) go.className = 'plain wide';
       return go;
     },
     survey: function (b) {
@@ -146,25 +147,33 @@ window.WifiRender = function (root, doc, o) {
       second.hidden = true;
       return el('div', {}, [first, second]);
     },
+    social: function (b) {
+      var ok = agreement(b.purpose), chosen = b.providers[0];
+      return form([ok.node].concat(b.providers.map(function (p) {
+        var go = button(T.social(PROVIDER[p]));
+        go.onclick = function () { chosen = p; };
+        return go;
+      })), function () { o.onSocial(chosen, ok.value()); });
+    },
     voucher: function (b) {
       var code = el('input', { type: 'text', autocomplete: 'off', maxLength: 30 });
       code.setAttribute('autocapitalize', 'characters');
       return form([field(T.voucher, code, true), button(b.label)], function () { o.onAuth({ method: 'voucher', code: code.value }); });
     }
   };
-  var AUTH = ['connect', 'survey', 'otp', 'voucher'];
+  var AUTH = ['connect', 'survey', 'otp', 'social', 'voucher'];
 
   root.textContent = '';
   root.style.setProperty('--accent', doc.accent);
   root.style.color = doc.text;
   document.body.style.background = doc.background;
   var blocks = doc.blocks, welcomed = false, wait = 0;
-  // Khách quen không phải nhập lại: khối khảo sát, OTP đổi thành nút kết nối.
+  // Khách quen không phải nhập lại: khối khảo sát, OTP, mạng xã hội đổi thành nút kết nối.
   if (o.returning) blocks = blocks.filter(function (b) {
-    return !(b.type === 'connect' && doc.blocks.some(function (x) { return x.type === 'survey' || x.type === 'otp'; }));
+    return !(b.type === 'connect' && doc.blocks.some(function (x) { return PERSONAL.indexOf(x.type) >= 0; }));
   });
   blocks.forEach(function (b, i) {
-    var again = o.returning && (b.type === 'survey' || b.type === 'otp');
+    var again = o.returning && PERSONAL.indexOf(b.type) >= 0;
     if (again && welcomed) return;
     if (again) welcomed = true;
     var node = again ? el('div', {}, [el('p', { textContent: T.back }), button(T.connect, function () { o.onAuth({ method: 'click' }); })]) : MAKE[b.type](b, i);

@@ -16,6 +16,8 @@ import { sendOtp, verifyOtp } from './otp.js';
 import { findAp, findNetwork, portalCache } from './portal-cache.js';
 import { SessionParams } from './session-params.js';
 import { settingsOf } from './settings.js';
+import { readTicket, startLogin } from './social.js';
+import { SOCIAL } from './social-providers.js';
 import { escapeHtml, httpUrl, parseUserAgent } from './util.js';
 import { redeem } from './vouchers.js';
 
@@ -35,11 +37,13 @@ const authBody = z.discriminatedUnion('method', [
   z.object({ method: z.literal('click') }),
   z.object({ method: z.literal('survey'), answers: answersBody, consent }),
   z.object({ method: z.literal('otp'), phone: z.string().max(20), code: z.string().regex(/^\d{6}$/, 'Mã gồm 6 chữ số'), consent }),
+  z.object({ method: z.literal('social'), ticket: z.string().max(4000) }),
   z.object({ method: z.literal('voucher'), code: z.string().trim().min(1).max(30) }),
 ]);
 type AuthBody = z.infer<typeof authBody>;
 const otpBody = z.object({ phone: z.string().max(20) });
-const CONSENT_NEEDED = ['survey', 'otp'];
+const socialBody = z.object({ provider: z.enum(SOCIAL), consent });
+const CONSENT_NEEDED = ['survey', 'otp', 'social'];
 
 /** Phiên cổng nằm trọn trong mã đã mã hóa gửi cho trình duyệt, nên máy chủ không cần lưu và chạy được nhiều bản. */
 interface Session {
@@ -192,7 +196,8 @@ export class PortalController {
     if (doc) {
       // Kênh gửi mã hoặc chính sách vừa bị tắt: bỏ khối đó, khách vẫn còn cách khác để vào mạng.
       const off = (b: CreativeDocument['blocks'][number]) => (b.type === 'otp' && settings[`otp_${b.channel}`] === 'off') || (CONSENT_NEEDED.includes(b.type) && !n.policy_version);
-      doc = { ...doc, blocks: doc.blocks.filter((b) => !off(b)) };
+      doc = { ...doc, blocks: doc.blocks.map((b) => (b.type === 'social' ? { ...b, providers: b.providers.filter((p) => settings[`social_${p}`] !== 'off') } : b))
+        .filter((b) => !off(b) && !(b.type === 'social' && !b.providers.length)) };
     }
     const known = ad?.known;
     const returning = !!known && ((!!known.verified_at && p.returning_days > 0 && Date.now() - known.verified_at.getTime() < p.returning_days * 86_400_000) || known.answered.includes(ad.creative.id));
@@ -231,10 +236,14 @@ export class PortalController {
   /** Phiên đã tính lượt bấm, để bấm lại không cộng KPI hai lần. */
   private readonly counted = new Set<string>();
 
-  /** Kiểm tra thông tin khách gửi và lưu hồ sơ. Với voucher thì đổi quyền truy cập theo voucher. */
-  private async identify(b: AuthBody, s: Session, n: Row, req: Request) {
+  private agreed(c: z.infer<typeof consent>, n: Row) {
+    if (!c || c.policy_version !== n.policy_version) throw new Problem(400, 'CONSENT_REQUIRED', 'Bạn cần đồng ý với chính sách dữ liệu để dùng cách này');
+    return c;
+  }
+  /** Kiểm tra thông tin khách gửi và lưu hồ sơ. Với voucher thì đổi quyền truy cập theo voucher. Trả về cách kết nối ghi vào báo cáo. */
+  private async identify(b: AuthBody, s: Session, n: Row, req: Request): Promise<string> {
     const tenantId = s.base.tenant_id;
-    if (b.method === 'click') return;
+    if (b.method === 'click') return b.method;
     if (b.method === 'voucher') {
       try {
         s.grant = await redeem(tenantId, b.code, s.base.device_hash, s.base.location_id, s.grant);
@@ -242,21 +251,41 @@ export class PortalController {
         if (e instanceof Problem) this.wrongVouchers.take(req.ip ?? '');
         throw e;
       }
-      return;
+      return b.method;
     }
-    if (!b.consent || b.consent.policy_version !== n.policy_version) throw new Problem(400, 'CONSENT_REQUIRED', 'Bạn cần đồng ý với chính sách dữ liệu để dùng cách này');
-    const visit = { tenantId, device: s.base.device_hash, locationId: s.base.location_id, channel: b.method };
-    const agreed = { policy_version: b.consent.policy_version, purposes: ['wifi', 'stats', ...(b.consent.marketing ? ['marketing'] : [])] };
+    const ticket = b.method === 'social' ? readTicket(b.ticket, s.sid) : null;
+    const given = this.agreed(ticket ? ticket.consent : b.method === 'social' ? undefined : b.consent, n);
+    const visit = { tenantId, device: s.base.device_hash, locationId: s.base.location_id, channel: ticket?.provider ?? b.method };
+    const agreed = { policy_version: given.policy_version, purposes: ['wifi', 'stats', ...(given.marketing ? ['marketing'] : [])] };
+    if (ticket) {
+      // Khách đã đăng nhập xong: không lưu được hồ sơ thì vẫn cho vào mạng.
+      await asTenant(tenantId, (tx) => saveGuest(tx, visit, agreed, ticket)).catch((e) => console.error('Không lưu được khách đăng nhập mạng xã hội:', e.message));
+      return ticket.provider;
+    }
     if (b.method === 'otp') {
       const phone = await verifyOtp(tenantId, 'connect', b.phone, b.code);
-      await asTenant(tenantId, (tx) => saveGuest(tx, visit, agreed, phone));
-      return;
+      await asTenant(tenantId, (tx) => saveGuest(tx, visit, agreed, { phone }));
+      return b.method;
     }
+    if (b.method !== 'survey') return b.method;
     const answers = checkAnswers(find(await documentOf(s.version!), 'survey')!, b.answers);
     // Khách đã trả lời xong: không lưu được thì vẫn cho vào mạng.
     await asTenant(tenantId, async (tx) => saveAnswers(tx, tenantId, await saveGuest(tx, visit, agreed, null), s.base.creative_id!, answers))
       .catch((e) => console.error('Không lưu được khảo sát:', e.message));
     record(s, 'survey_submit');
+    return b.method;
+  }
+
+  /** Bắt đầu đăng nhập mạng xã hội: khách đồng ý trước, rồi mới rời trang. */
+  @Post('portal/v1/sessions/:token/social') @HttpCode(200)
+  async social(@Param('token') token: string, @Body(valid(socialBody)) b: z.infer<typeof socialBody>, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    this.perIp.take(req.ip ?? '', res);
+    const s = readSession(token);
+    this.perDevice.take(s.base.device_hash, res);
+    const n = await findNetwork(s.key);
+    const block = s.version && n ? find(await documentOf(s.version), 'social') : undefined;
+    if (!n || !block?.providers.includes(b.provider) || !s.methods.includes('social')) throw new Problem(409, 'METHOD_NOT_ALLOWED', 'Cách kết nối này không dùng được ở đây');
+    return startLogin(res, n, s.key, b.provider, s.sid, this.agreed(b.consent, n));
   }
 
   @Post('portal/v1/sessions/:token/otp') @HttpCode(202)
@@ -283,23 +312,23 @@ export class PortalController {
     // Trừ hao 1 giây vì đồng hồ của trình duyệt chạy từ lúc nhận được trang.
     if (Date.now() < s.after - 1000) throw new Problem(425, 'TOO_EARLY', 'Hãy chờ xem hết phần giới thiệu');
     if (!s.methods.includes(b.method)) throw new Problem(409, 'METHOD_NOT_ALLOWED', 'Cách kết nối này không dùng được ở đây');
-    await this.identify(b, s, n, req);
+    const auth_method = await this.identify(b, s, n, req);
 
     const started = Date.now();
     const r = await authorize(n, s);
     const latency_ms = Date.now() - started;
     if (!r.ok) {
-      record(s, 'auth_error', { auth_method: b.method, latency_ms, props: { code: r.errorCode } });
+      record(s, 'auth_error', { auth_method, latency_ms, props: { code: r.errorCode } });
       // Khách đã xác thực xong, chỉ thiết bị lỗi: cho thử lại bằng nút, không bắt nhập lại mã OTP đã dùng.
       if (b.method !== 'voucher') s.methods = ['click'];
       throw new Problem(503, 'CONTROLLER_UNAVAILABLE', 'Thiết bị WiFi chưa phản hồi, hãy thử lại', undefined, b.method === 'voucher' ? {} : { session_token: pack(s) });
     }
-    record(s, 'auth_success', { auth_method: b.method, latency_ms });
+    record(s, 'auth_success', { auth_method, latency_ms });
     if (s.base.campaign_id) {
       if (!this.counted.has(s.sid)) counters.click(s.base.tenant_id, s.base.campaign_id, s.sid, s.base.location_id, s.day);
       this.counted.add(s.sid);
       if (this.counted.size > 50_000) this.counted.delete(this.counted.values().next().value!);
-      record(s, 'click', { auth_method: b.method });
+      record(s, 'click', { auth_method });
     }
     const redirect_url = httpUrl(s.landing) ?? s.ctx.originalUrl;
     if (r.mode === 'browser_get') return { mode: r.mode, url: r.url, redirect_url };

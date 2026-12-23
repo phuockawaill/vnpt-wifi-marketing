@@ -9,12 +9,15 @@ import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Prob
 import { ownerOf } from './locations.js';
 import { normalizePhone } from './otp.js';
 import { segmentSql } from './segments.js';
+import { SOCIAL, Social, SOCIAL_NAMES } from './social-providers.js';
 import { emit } from './webhooks.js';
 import { xlsx, XLSX_TYPE } from './xlsx.js';
 
 export const GENDERS: Record<string, string> = { male: 'Nam', female: 'Nữ', other: 'Khác' };
 const maskPhone = (p: string) => `0${p.slice(3, 6)}***${p.slice(-3)}`;
 const maskEmail = (e: string) => e.replace(/^(.).*(@.*)$/, '$1***$2');
+/** Điều kiện SQL trên `guests g`: khách còn đồng ý nhận ưu đãi và chưa từ chối nhận tin. */
+export const MARKETING_OK = `(g.marketing_off_at IS NULL AND EXISTS (SELECT 1 FROM consents c WHERE c.guest_id = g.id AND c.withdrawn_at IS NULL AND 'marketing' = ANY(c.purposes)))`;
 type Survey = Extract<Block, { type: 'survey' }>;
 
 // ---- Nhận diện khách lúc mở cổng
@@ -25,7 +28,7 @@ export interface Known extends Omit<GuestProfile, 'os' | 'device_type' | 'browse
   shown_today: Record<string, number>;
 }
 export const NOBODY: Known = {
-  visits_total: 0, visits_30d: 0, seen: [], clicked: [], locations: [], gender: '', age: null, has_phone: false, used_voucher: false,
+  visits_total: 0, visits_30d: 0, seen: [], clicked: [], locations: [], gender: '', age: null, has_phone: false, has_email: false, social: [], used_voucher: false,
   verified_at: null, answered: [], shown_today: {},
 };
 export const recognise = (tenantId: string, device: string, timezone: string): Promise<Known> => asSystem(async (tx) => (await tx.one<any>(
@@ -39,6 +42,8 @@ export const recognise = (tenantId: string, device: string, timezone: string): P
           coalesce((SELECT gender FROM g), '') AS gender,
           (SELECT extract(year FROM now())::int - birth_year FROM g) AS age,
           coalesce((SELECT phone_hash IS NOT NULL FROM g), false) AS has_phone,
+          coalesce((SELECT email_enc IS NOT NULL FROM g), false) AS has_email,
+          coalesce((SELECT array_agg(DISTINCT provider) FROM guest_identities WHERE guest_id = (SELECT id FROM g)), '{}') AS social,
           EXISTS (SELECT 1 FROM voucher_devices WHERE tenant_id = $1 AND device_hash = $2) AS used_voucher,
           (SELECT verified_at FROM g) AS verified_at,
           coalesce((SELECT array_agg(DISTINCT creative_id::text) FROM survey_answers WHERE guest_id = (SELECT id FROM g) AND answered_at > now() - interval '30 days'), '{}') AS answered,
@@ -49,30 +54,49 @@ export const recognise = (tenantId: string, device: string, timezone: string): P
 export interface Visit { tenantId: string; device: string; locationId: string | null; channel: string }
 export interface Consent { policy_version: number; purposes: string[] }
 
-/** Gắn thiết bị vào hồ sơ khách. Có SĐT đã xác thực thì gộp mọi thiết bị của số đó vào một hồ sơ. */
-export async function saveGuest(tx: Tx, v: Visit, consent: Consent, phone: string | null): Promise<string> {
-  const current = await tx.one('SELECT g.id, g.phone_hash FROM guest_devices d JOIN guests g ON g.id = d.guest_id WHERE d.tenant_id = $1 AND d.device_hash = $2 FOR UPDATE OF g', [v.tenantId, v.device]);
-  const hash = phone && hashPii(v.tenantId, phone);
+/** Thứ khách đã chứng minh là của mình: số điện thoại qua OTP, hoặc một tài khoản mạng xã hội. */
+export type Proof = { phone: string } | { provider: Social; subject: string; name: string; email: string } | null;
+export const subjectHash = (tenantId: string, provider: Social, subject: string) => hashPii(tenantId, `${provider}:${subject}`);
+
+/** Nhập hồ sơ chưa xác thực của thiết bị vào hồ sơ đã xác thực của cùng người đó. */
+async function mergeInto(tx: Tx, from: string, to: string) {
+  await tx.count('UPDATE consents SET guest_id = $2 WHERE guest_id = $1', [from, to]);
+  await tx.count(`UPDATE survey_answers a SET guest_id = $2 WHERE guest_id = $1 AND NOT EXISTS (SELECT 1 FROM survey_answers b WHERE b.guest_id = $2 AND b.creative_id = a.creative_id AND b.question_key = a.question_key)`, [from, to]);
+  await tx.count('UPDATE guest_devices SET guest_id = $2 WHERE guest_id = $1', [from, to]);
+  await tx.count('DELETE FROM guests WHERE id = $1', [from]);
+}
+
+/** Gắn thiết bị vào hồ sơ khách. Đã xác thực thì gộp mọi thiết bị của số điện thoại hoặc tài khoản đó vào một hồ sơ. */
+export async function saveGuest(tx: Tx, v: Visit, consent: Consent, proof: Proof): Promise<string> {
+  const phone = proof && 'phone' in proof ? proof.phone : null;
+  const social = proof && 'provider' in proof ? proof : null;
+  const hash = phone ? hashPii(v.tenantId, phone) : social && subjectHash(v.tenantId, social.provider, social.subject);
+  const current = await tx.one(
+    `SELECT g.id, g.phone_hash, coalesce((SELECT array_agg(provider) FROM guest_identities i WHERE i.guest_id = g.id), '{}') AS logins
+       FROM guest_devices d JOIN guests g ON g.id = d.guest_id WHERE d.tenant_id = $1 AND d.device_hash = $2 FOR UPDATE OF g`, [v.tenantId, v.device]);
   let id: string | undefined = current?.id;
   if (hash) {
     await tx.one('SELECT pg_advisory_xact_lock(hashtextextended($1, 2))', [hash]);
-    const same = await tx.one('SELECT id FROM guests WHERE tenant_id = $1 AND phone_hash = $2', [v.tenantId, hash]);
+    const same = social ? await tx.one('SELECT guest_id AS id FROM guest_identities WHERE tenant_id = $1 AND provider = $2 AND subject_hash = $3', [v.tenantId, social.provider, hash])
+      : await tx.one('SELECT id FROM guests WHERE tenant_id = $1 AND phone_hash = $2', [v.tenantId, hash]);
     if (same) {
-      // Hồ sơ chưa có SĐT của thiết bị này nhập vào hồ sơ của số vừa xác thực.
-      if (current && !current.phone_hash) {
-        await tx.count('UPDATE consents SET guest_id = $2 WHERE guest_id = $1', [current.id, same.id]);
-        await tx.count(`UPDATE survey_answers a SET guest_id = $2 WHERE guest_id = $1 AND NOT EXISTS (SELECT 1 FROM survey_answers b WHERE b.guest_id = $2 AND b.creative_id = a.creative_id AND b.question_key = a.question_key)`, [current.id, same.id]);
-        await tx.count('UPDATE guest_devices SET guest_id = $2 WHERE guest_id = $1', [current.id, same.id]);
-        await tx.count('DELETE FROM guests WHERE id = $1', [current.id]);
-      }
+      if (current && current.id !== same.id && !current.phone_hash && !current.logins.length) await mergeInto(tx, current.id, same.id);
       id = same.id;
-    } else if (!current || current.phone_hash) id = undefined; // máy đổi chủ hoặc dùng số khác: hồ sơ mới
+    } else if (current && (social ? current.logins.includes(social.provider) : current.phone_hash)) id = undefined; // máy đổi chủ hoặc dùng số, tài khoản khác: hồ sơ mới
   }
   if (!id) {
     id = uuid7();
     await tx.count('INSERT INTO guests (id, tenant_id, source, last_location_id) VALUES ($1,$2,$3,$4)', [id, v.tenantId, v.channel, v.locationId]);
   }
   if (phone) await tx.count('UPDATE guests SET phone_enc = $2, phone_hash = $3, phone_mask = $4 WHERE id = $1', [id, seal('pii', phone, id), hash, maskPhone(phone)]);
+  if (social) {
+    await tx.count('INSERT INTO guest_identities (tenant_id, provider, subject_hash, guest_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [v.tenantId, social.provider, hash, id]);
+    // Không ghi đè tên hay email mà khách đã tự khai.
+    await tx.count(`UPDATE guests SET display_name = CASE WHEN display_name = '' THEN $2 ELSE display_name END WHERE id = $1`, [id, social.name]);
+    const e = social.email.toLowerCase();
+    if (e) await tx.count('UPDATE guests SET email_enc = $2, email_mask = $3 WHERE id = $1 AND email_enc IS NULL', [id, seal('pii', e, id), maskEmail(e)]);
+  }
+  if (consent.purposes.includes('marketing')) await tx.count('UPDATE guests SET marketing_off_at = NULL WHERE id = $1', [id]);
   await tx.count(`INSERT INTO guest_devices (tenant_id, device_hash, guest_id) VALUES ($1,$2,$3)
     ON CONFLICT (tenant_id, device_hash) DO UPDATE SET guest_id = $3, verified_at = now()`, [v.tenantId, v.device, id]);
   await tx.count('UPDATE guests SET last_seen_at = now() WHERE id = $1', [id]);
@@ -144,13 +168,15 @@ export async function fullGuest(tx: Tx, id: string) {
   return {
     id, display_name: g.display_name, gender: g.gender, birth_year: g.birth_year, source: g.source, first_seen_at: g.first_seen_at, last_seen_at: g.last_seen_at,
     phone: g.phone_enc ? open('pii', g.phone_enc, id).replace('+84', '0') : '', email: g.email_enc ? open('pii', g.email_enc, id) : '',
+    logins: (await tx.rows('SELECT DISTINCT provider FROM guest_identities WHERE guest_id = $1 ORDER BY 1', [id])).map((i) => SOCIAL_NAMES[i.provider as Social]), marketing_off_at: g.marketing_off_at,
+    messages: await tx.rows(`SELECT m.name, m.channel, r.sent_at FROM care_recipients r JOIN care_messages m ON m.id = r.message_id WHERE r.guest_id = $1 AND r.status = 'sent' ORDER BY r.sent_at DESC LIMIT 50`, [id]),
     answers: await tx.rows('SELECT question, value, answered_at FROM survey_answers WHERE guest_id = $1 ORDER BY answered_at DESC', [id]),
     consents: await tx.rows('SELECT policy_version, purposes, channel, granted_at, withdrawn_at FROM consents WHERE guest_id = $1 ORDER BY granted_at DESC LIMIT 50', [id]),
   };
 }
 
 const query = listQuery.extend({
-  source: z.enum(['survey', 'otp', 'voucher']).optional(), gender: z.enum(['male', 'female', 'other']).optional(), location_id: z.uuid().optional(), segment_id: z.uuid().optional(),
+  source: z.enum(['survey', 'otp', ...SOCIAL]).optional(), gender: z.enum(['male', 'female', 'other']).optional(), location_id: z.uuid().optional(), segment_id: z.uuid().optional(),
 });
 const exportBody = z.object({ reason: z.string().trim().min(5, 'Hãy ghi rõ lý do xuất').max(500), segment_id: z.uuid().nullish() });
 const EXPORT_MAX = 50_000;
@@ -211,7 +237,7 @@ export class GuestController {
       const p: unknown[] = [EXPORT_MAX];
       const segment = await segmentSql(tx, b.segment_id, p);
       const list = await tx.rows(
-        `SELECT g.* FROM guests g WHERE ${segment} AND EXISTS (SELECT 1 FROM consents c WHERE c.guest_id = g.id AND c.withdrawn_at IS NULL AND 'marketing' = ANY(c.purposes)) ORDER BY g.id DESC LIMIT $1`, p);
+        `SELECT g.* FROM guests g WHERE ${segment} AND ${MARKETING_OK} ORDER BY g.id DESC LIMIT $1`, p);
       await audit(tx, me, 'export', 'guest', null, null, { reason: b.reason, segment_id: b.segment_id ?? undefined, count: list.length });
       return list;
     });

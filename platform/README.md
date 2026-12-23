@@ -38,16 +38,20 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Nhóm khách đã lưu: một bộ điều kiện dùng để lọc, xuất danh sách và nhắm chiến dịch.
 - Báo cáo tuần, tháng gửi qua email cho từng người theo đúng phạm vi họ được xem, kèm file Excel (cần `SMTP_URL`).
 - Kết nối phần mềm khác: khóa API có giới hạn quyền, webhook ký HMAC-SHA256 (khách chia sẻ thông tin, voucher được dùng, chiến dịch đạt KPI) có gửi lại khi lỗi. Hướng dẫn nằm trong trang Kết nối phần mềm.
+- Khách vào WiFi bằng Google, Facebook, Zalo (đang giả lập, xem dưới): đồng ý trước khi đăng nhập, gộp hồ sơ theo tài khoản, tự xem và xóa dữ liệu bằng chính tài khoản đó.
+- Gửi tin SMS, Zalo cho khách theo nhóm (đang giả lập): chỉ tới khách còn đồng ý nhận ưu đãi, nhãn [QC], liên kết từ chối, từ 7 đến 22 giờ, tối đa 3 tin mỗi khách trong 24 giờ theo Nghị định 91/2020/NĐ-CP, hẹn giờ, hủy, xem kết quả từng người.
 - Mục Cần chú ý ở trang tổng quan; xem và đổi ưu tiên chiến dịch theo địa điểm.
 
 ## Đang giả lập
 
 - Thiết bị WiFi: ngoài Ruijie Cloud còn có thiết bị giả lập để chạy thử. UniFi, MikroTik mỗi hãng sẽ là một file trong `apps/api/src/adapters`.
+- Google, Facebook, Zalo: khách tự gõ tên trên một trang thử, không qua tài khoản thật, nên ai cũng nhận là người khác được. Nối thật là thêm một mục vào `apps/api/src/social-providers.ts`, cần ứng dụng đăng ký với từng nhà cung cấp và mở các tên miền của họ trong danh sách cho phép của thiết bị WiFi.
+- Tin chăm sóc khách: chạy đủ các bước nhưng không tin nào tới khách. Trước khi gửi thật cần tên định danh (brandname) và cách từ chối bằng tin nhắn trả lời theo yêu cầu của nhà cung cấp.
 - Tin OTP: mã hiện ngay trên màn hình, không gửi SMS hay Zalo thật. Nhà cung cấp mới được thêm vào `apps/api/src/messaging.ts`. Không bật kênh giả lập cho khách thật, vì ai cũng đọc được mã.
 
 ## Chưa có
 
-- Đăng nhập Google, Facebook, Zalo; gửi tin chăm sóc khách (SRS không yêu cầu); A/B; trang quảng cáo HTML tải lên; pixel theo dõi của bên thứ ba.
+- A/B; trang quảng cáo HTML tải lên; pixel theo dõi của bên thứ ba.
 - Bản đồ địa điểm.
 - RADIUS, ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
 - Redis, ClickHouse, tài liệu OpenAPI, giao diện quản trị tiếng Anh.

@@ -5,6 +5,7 @@ import { api, ApiError, getTenant, login, logout, refresh, Row, setSignedOut, se
 import { CreativeEditor, Creatives } from './creatives';
 import { Dashboard } from './dashboard';
 import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from './marketing';
+import { Care } from './care';
 import { Integrations } from './integrations';
 import { AccessPoints, Audit, Locations, Networks, ROLES, Tenants, User, Users } from './pages';
 import { TwoFactor } from './two-factor';
@@ -79,7 +80,7 @@ function Shell({ me, onSignOut }: { me: User; onSignOut: () => void }) {
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
         {/* key: đổi đơn vị thì dựng lại trang, không giữ dữ liệu của đơn vị trước trên màn hình. */}
         <Routes key={tenant}>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
-              {inTenant && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}{inTenant && has('guest:read') && <Route path="/segments" element={<Segments me={me} />} />}{inTenant && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}<Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
+              {inTenant && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}{inTenant && has('care:write') && <Route path="/care" element={<Care />} />}{inTenant && has('guest:read') && <Route path="/segments" element={<Segments me={me} />} />}{inTenant && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}<Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
       </main>
       {account && <Account me={me} onClose={() => setAccount(false)} onSignOut={onSignOut} />}
     </div>

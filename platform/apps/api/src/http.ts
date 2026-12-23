@@ -68,9 +68,9 @@ export type Role = 'super_admin' | 'tenant_admin' | 'location_owner' | 'brand';
 const MARKETING = ['creative:read', 'creative:write', 'creative:approve', 'campaign:read', 'campaign:write', 'voucher:read', 'voucher:write',
   'guest:read', 'guest:write', 'guest:export', 'settings:read', 'settings:write'] as const;
 const PERMISSIONS: Record<Role, readonly string[]> = {
-  super_admin: ['integration:write', 'tenant:read', 'tenant:write', 'license:read', 'license:write', 'user:read', 'user:write',
+  super_admin: ['care:write', 'integration:write', 'tenant:read', 'tenant:write', 'license:read', 'license:write', 'user:read', 'user:write',
     'network:read', 'network:write', 'location:read', 'location:write', 'report:read', 'audit:read', ...MARKETING],
-  tenant_admin: ['integration:write', 'license:read', 'user:read', 'user:write', 'network:read', 'network:write',
+  tenant_admin: ['care:write', 'integration:write', 'license:read', 'user:read', 'user:write', 'network:read', 'network:write',
     'location:read', 'location:write', 'report:read', 'audit:read', ...MARKETING],
   location_owner: ['location:read', 'report:read', 'creative:read', 'creative:write', 'campaign:read', 'voucher:read', 'voucher:write', 'guest:read'],
   brand: ['report:read', 'creative:read', 'creative:write', 'campaign:read'],

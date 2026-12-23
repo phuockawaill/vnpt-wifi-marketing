@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SOCIAL } from './social-providers.js';
 import { httpUrl } from './util.js';
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Màu phải có dạng #RRGGBB');
@@ -31,10 +32,11 @@ const block = z.discriminatedUnion('type', [
   z.object({ type: z.literal('connect'), label: label('Kết nối Internet'), ...style }),
   z.object({ type: z.literal('survey'), title: z.string().trim().max(200).default(''), label: label('Gửi và kết nối'), purpose, questions: z.array(question).min(1, 'Hãy thêm ít nhất một câu hỏi').max(10), ask_gender: z.boolean().default(false), ...style }),
   z.object({ type: z.literal('otp'), label: label('Nhận mã'), channel: z.enum(['sms', 'zalo']).default('sms'), purpose, ...style }),
+  z.object({ type: z.literal('social'), providers: z.array(z.enum(SOCIAL)).min(1, 'Hãy chọn ít nhất một nơi đăng nhập').transform((p) => SOCIAL.filter((x) => p.includes(x))), purpose, ...style }),
   z.object({ type: z.literal('voucher'), label: label('Dùng voucher'), ...style }),
 ]);
 export type Block = z.infer<typeof block>;
-const METHODS = { connect: 'click', survey: 'survey', otp: 'otp', voucher: 'voucher' } as const;
+const METHODS = { connect: 'click', survey: 'survey', otp: 'otp', social: 'social', voucher: 'voucher' } as const;
 export type Method = (typeof METHODS)[keyof typeof METHODS];
 const methodOf = (b: Block): Method | undefined => METHODS[b.type as keyof typeof METHODS];
 
@@ -45,7 +47,9 @@ export const creativeDocument = z.object({
   blocks: z.array(block).min(1, 'Hãy thêm ít nhất một khối').max(30),
 }).superRefine((d, ctx) => {
   const methods = d.blocks.map(methodOf).filter(Boolean);
-  if (!methods.length) ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Cần ít nhất một cách kết nối: nút kết nối, khảo sát, OTP hoặc voucher' });
+  if (!methods.length) ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Cần ít nhất một cách kết nối: nút kết nối, khảo sát, OTP, mạng xã hội hoặc voucher' });
+  // FR-GA-05: trình duyệt cổng của điện thoại có thể chặn trang đăng nhập.
+  if (methods.includes('social') && !methods.includes('click') && !methods.includes('otp')) ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Đăng nhập mạng xã hội cần thêm nút kết nối hoặc OTP, phòng khi điện thoại chặn trang đăng nhập' });
   if (new Set(methods).size !== methods.length || d.blocks.filter((b) => b.type === 'video').length > 1) {
     ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Mỗi loại khối kết nối và video chỉ dùng một lần trong một trang' });
   }
@@ -78,4 +82,6 @@ export const TEMPLATES = [
     text('WiFi dành cho khách lưu trú', { size: 'l', bold: true }), text('Nhập mã trên phiếu nhận tại quầy lễ tân.'), { type: 'voucher', label: 'Kết nối' }] } },
   { id: 'otp', name: 'Đăng nhập bằng số điện thoại', document: { blocks: [
     text('Kết nối WiFi miễn phí', { size: 'l', bold: true }), { type: 'otp', purpose: 'Xác thực khách và gửi thông tin ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Kết nối không cần số điện thoại' }] } },
+  { id: 'social', name: 'Đăng nhập bằng mạng xã hội', document: { blocks: [
+    text('Kết nối WiFi miễn phí', { size: 'l', bold: true }), { type: 'social', providers: ['google', 'facebook', 'zalo'], purpose: 'Nhận ra khách quay lại và gửi thông tin ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Kết nối không cần đăng nhập' }] } },
 ].map((t) => ({ ...t, document: creativeDocument.parse(t.document) }));

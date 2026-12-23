@@ -4,12 +4,17 @@ import { Row } from './db.js';
 import { Actor, audit, inTenant, Me, Need, valid } from './http.js';
 import { CHANNELS } from './messaging.js';
 import { thenRefreshPortal } from './portal-cache.js';
+import { SOCIAL_CHANNELS } from './social-providers.js';
 
 const provider = z.enum(['off', ...CHANNELS.map((c) => c.id)]).default('off');
+const social = z.enum(['off', ...SOCIAL_CHANNELS.map((c) => c.id)]).default('off');
 /** Cấu hình riêng của từng tenant, nằm trong tenants.settings. */
 export const tenantSettings = z.object({
   otp_sms: provider,
   otp_zalo: provider,
+  social_google: social,
+  social_facebook: social,
+  social_zalo: social,
   /** Số tháng giữ hồ sơ khách không quay lại (FR-CRM-07). */
   retention_months: z.number().int().min(1).max(120).default(24),
   privacy_contact: z.string().trim().max(200).default(''),
@@ -24,7 +29,7 @@ export class SettingsController {
     return inTenant(me, async (tx, id) => {
       const t = (await tx.one('SELECT settings FROM tenants WHERE id = $1', [id]))!;
       const p = await tx.one('SELECT version, body, created_at FROM privacy_policies WHERE tenant_id = $1 ORDER BY version DESC LIMIT 1', [id]);
-      return { ...tenantSettings.parse(t.settings), policy: p?.body ?? '', policy_version: p?.version ?? null, policy_at: p?.created_at ?? null, channels: CHANNELS.map(({ id, name }) => ({ id, name })) };
+      return { ...tenantSettings.parse(t.settings), policy: p?.body ?? '', policy_version: p?.version ?? null, policy_at: p?.created_at ?? null, channels: CHANNELS.map(({ id, name }) => ({ id, name })), social_channels: SOCIAL_CHANNELS.map(({ id, name }) => ({ id, name })) };
     });
   }
 

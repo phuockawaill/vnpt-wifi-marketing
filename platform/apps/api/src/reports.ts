@@ -5,6 +5,7 @@ import { Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, page, Problem, valid } from './http.js';
 import { GENDERS } from './guests.js';
 import { ownerOf } from './locations.js';
+import { SOCIAL_NAMES } from './social-providers.js';
 import { xlsx, XLSX_TYPE } from './xlsx.js';
 
 const date = z.iso.date('Ngày không hợp lệ');
@@ -43,7 +44,7 @@ async function totals(tx: Tx, p: unknown[]): Promise<Row> {
        FROM events e WHERE ${WHERE}`, p))!;
 }
 
-const METHOD_NAMES: Record<string, string> = { click: 'Bấm nút', survey: 'Khảo sát', otp: 'Mã điện thoại', voucher: 'Voucher' };
+const METHOD_NAMES: Record<string, string> = { click: 'Bấm nút', survey: 'Khảo sát', otp: 'Mã điện thoại', voucher: 'Voucher', ...SOCIAL_NAMES };
 
 export async function overview(tx: Tx, me: Pick<Actor, 'role' | 'userId'>, tenantId: string, q: ReportQuery) {
   const days = lengthOf(q);

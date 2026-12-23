@@ -13,6 +13,9 @@ export interface GuestProfile {
   gender: string;
   age: number | null;
   has_phone: boolean;
+  has_email: boolean;
+  /** Đã đăng nhập bằng: google, facebook, zalo. */
+  social: string[];
   used_voucher: boolean;
   hour: number;
   weekday: number;
@@ -22,8 +25,8 @@ const COMPARE = ['=', '!=', '>', '<', 'between'] as const;
 const FIELDS = {
   os: 'text', device_type: 'text', browser: 'text', gender: 'text',
   visits_total: 'number', visits_30d: 'number', age: 'number', hour: 'number', weekday: 'number',
-  seen: 'set', clicked: 'set', locations: 'set', segment: 'set',
-  returning: 'flag', has_phone: 'flag', used_voucher: 'flag',
+  seen: 'set', clicked: 'set', locations: 'set', segment: 'set', social: 'set',
+  returning: 'flag', has_phone: 'flag', has_email: 'flag', used_voucher: 'flag',
 } as const;
 export type FieldName = keyof typeof FIELDS;
 

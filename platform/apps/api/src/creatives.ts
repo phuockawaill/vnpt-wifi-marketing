@@ -6,6 +6,7 @@ import { uuid7 } from './crypto.js';
 import { Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { thenRefreshPortal } from './portal-cache.js';
+import { SOCIAL_NAMES } from './social-providers.js';
 
 const FIRST_LOAD_MAX = 1.5 * 1024 * 1024;
 const body = z.object({ name: z.string().trim().min(1, 'Hãy nhập tên').max(200), document: creativeDocument });
@@ -49,11 +50,13 @@ export class CreativeController {
     const doc = await this.documentOf(tx, c.current_version_id);
     const { bytes } = (await tx.one(`SELECT coalesce(sum(octet_length(data)), 0) AS bytes FROM asset_files WHERE asset_id = ANY($1) AND variant = '960'`, [assetsOf(doc)]))!;
     if (Number(bytes) > FIRST_LOAD_MAX) throw new Problem(422, 'CREATIVE_TOO_HEAVY', 'Tổng dung lượng ảnh vượt 1,5 MB, khách sẽ phải chờ lâu. Hãy bớt hoặc đổi ảnh.');
-    const otp = find(doc, 'otp');
-    if (!otp && !find(doc, 'survey')) return;
+    const otp = find(doc, 'otp'), social = find(doc, 'social');
+    if (!otp && !social && !find(doc, 'survey')) return;
     const t = (await tx.one('SELECT settings, EXISTS (SELECT 1 FROM privacy_policies WHERE tenant_id = $1) AS policy FROM tenants WHERE id = $1', [tenantId]))!;
     if (!t.policy) throw new Problem(422, 'POLICY_REQUIRED', 'Trang này thu dữ liệu cá nhân. Hãy nhập chính sách dữ liệu ở mục Cấu hình trước.');
     if (otp && (t.settings[`otp_${otp.channel}`] ?? 'off') === 'off') throw new Problem(422, 'CHANNEL_OFF', `Kênh gửi mã ${otp.channel === 'sms' ? 'SMS' : 'Zalo'} chưa bật ở mục Cấu hình`);
+    const off = social?.providers.filter((p) => (t.settings[`social_${p}`] ?? 'off') === 'off') ?? [];
+    if (off.length) throw new Problem(422, 'CHANNEL_OFF', `Đăng nhập bằng ${off.map((p) => SOCIAL_NAMES[p]).join(', ')} chưa bật ở mục Cấu hình`);
   }
   private async move(tx: Tx, me: Actor, c: Row, action: string, status: string, extra: Row = {}) {
     const after = await tx.one(

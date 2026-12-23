@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { audienceRules, Group, Leaf, leavesOf } from './audience.js';
 import { uuid7 } from './crypto.js';
 import { Tx } from './db.js';
+import { MARKETING_OK } from './guests.js';
 import { Actor, audit, inTenant, like, ListQuery, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { thenRefreshPortal } from './portal-cache.js';
 
@@ -39,6 +40,8 @@ function leafSql(r: Leaf, arg: (v: unknown) => string): string {
     case 'visits_30d': return number(`(SELECT count(*) ${MINE} AND e.type = 'auth_success' AND e.ts > now() - interval '30 days')`);
     case 'returning': return flag(`(${VISITS} > 0)`);
     case 'has_phone': return flag('(g.phone_hash IS NOT NULL)');
+    case 'has_email': return flag('(g.email_enc IS NOT NULL)');
+    case 'social': return member(`EXISTS (SELECT 1 FROM guest_identities i WHERE i.guest_id = g.id AND i.provider = ${arg(r.value)})`);
     case 'used_voucher': return flag('EXISTS (SELECT 1 FROM guest_devices x JOIN voucher_devices v ON v.tenant_id = x.tenant_id AND v.device_hash = x.device_hash WHERE x.guest_id = g.id)');
     default: return 'false';
   }
@@ -73,7 +76,7 @@ export class SegmentController {
       const where = groupSql(b.rules, params);
       return tx.one(
         `SELECT count(*) AS guests,
-                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM consents c WHERE c.guest_id = g.id AND c.withdrawn_at IS NULL AND 'marketing' = ANY(c.purposes))) AS marketing
+                count(*) FILTER (WHERE ${MARKETING_OK}) AS marketing
            FROM guests g WHERE ${where}`, params);
     });
   }
@@ -103,6 +106,8 @@ export class SegmentController {
     await inTenant(me, async (tx) => {
       const s = await tx.one('SELECT * FROM segments WHERE id = $1 FOR UPDATE', [id]);
       if (!s) throw notFound('nhóm khách');
+      const waiting = await tx.one(`SELECT name FROM care_messages WHERE segment_id = $1 AND status IN ('draft', 'scheduled') LIMIT 1`, [id]);
+      if (waiting) throw new Problem(409, 'IN_USE', `Nhóm này đang dùng ở tin chưa gửi: ${waiting.name}. Hãy đổi nhóm hoặc xóa tin trước.`);
       const used = await tx.rows('SELECT name FROM campaigns WHERE deleted_at IS NULL AND strpos(audience::text, $1) > 0 ORDER BY id DESC LIMIT 3', [id]);
       if (used.length) throw new Problem(409, 'IN_USE', `Nhóm này đang dùng ở chiến dịch: ${used.map((c) => c.name).join(', ')}. Hãy bỏ khỏi chiến dịch trước.`);
       await tx.count('DELETE FROM segments WHERE id = $1', [id]);
