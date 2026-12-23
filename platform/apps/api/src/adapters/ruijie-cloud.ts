@@ -1,0 +1,90 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { isIPv4 } from 'node:net';
+import { portalTokenKey } from '../crypto.js';
+import { httpUrl, normalizeMac } from '../util.js';
+import type { ControllerAdapter } from './types.js';
+
+/**
+ * AP Ruijie (RG-AP720-L và các AP doanh nghiệp khác) quản lý bằng Ruijie Cloud, cổng khách ngoài theo chuẩn WiFiDog:
+ *  1. AP chuyển trình duyệt của khách tới <cổng>/login/?gw_id&gw_address&gw_port&mac&apmac&ssid&url
+ *  2. Khách bấm kết nối, trình duyệt mở http://gw_address:gw_port/wifidog/auth?token=…
+ *  3. AP tự gọi <cổng>/auth/?stage=login&mac&token, và gọi lại định kỳ với stage=counters. "Auth: 0" thì AP ngắt khách.
+ * Mã không cần lưu ở máy chủ: hạn dùng và dung lượng nằm ngay trong mã, có chữ ký gắn với mạng và MAC của khách,
+ * nên cơ sở dữ liệu lỗi hay máy chủ khởi động lại thì khách đang dùng vẫn không bị ngắt.
+ */
+const sign = (body: Buffer, networkKey: string, mac: string) =>
+  createHmac('sha256', portalTokenKey).update(body).update(`${networkKey}|${mac}`).digest().subarray(0, 16);
+
+/** 32 ký tự, bằng độ dài mã của WiFiDog gốc. */
+export function issueToken(networkKey: string, mac: string, durationMin: number, quotaMb: number, now = Date.now()): string {
+  const body = Buffer.alloc(8);
+  body.writeUInt32BE(Math.floor(now / 1000) + durationMin * 60, 0);
+  body.writeUInt32BE(quotaMb, 4);
+  return Buffer.concat([body, sign(body, networkKey, mac)]).toString('base64url');
+}
+export function tokenAllows(networkKey: string, rawMac: unknown, token: unknown, usedBytes: number, now = Date.now()): boolean {
+  const mac = normalizeMac(rawMac);
+  if (!mac || typeof token !== 'string' || !/^[\w-]{32}$/.test(token)) return false;
+  const data = Buffer.from(token, 'base64url');
+  const body = data.subarray(0, 8);
+  if (!timingSafeEqual(data.subarray(8), sign(body, networkKey, mac))) return false;
+  const quota = body.readUInt32BE(4) * 1_000_000;
+  return body.readUInt32BE(0) * 1000 > now && (!quota || usedBytes < quota);
+}
+
+/** Lần gần nhất thiết bị gọi tới từng địa chỉ, để người cài đặt biết đang vướng ở bước nào. */
+interface Seen { login?: number; auth?: number; ping?: number; device?: string }
+const seen = new Map<string, Seen>();
+const startedAt = Date.now();
+export function noteCall(networkKey: string, call: 'login' | 'auth' | 'ping', device: string) {
+  if (!seen.has(networkKey) && seen.size > 5000) seen.delete(seen.keys().next().value!);
+  const s = seen.get(networkKey) ?? {};
+  s[call] = Date.now();
+  if (device) s.device = device.slice(0, 80);
+  seen.set(networkKey, s);
+}
+const ago = (t: number) => {
+  const m = Math.round((Date.now() - t) / 60_000);
+  return m < 1 ? 'vừa xong' : m < 60 ? `${m} phút trước` : `${Math.round(m / 60)} giờ trước`;
+};
+
+export const ruijieCloud: ControllerAdapter = {
+  id: 'ruijie-cloud',
+  displayName: 'Ruijie Cloud (AP doanh nghiệp, chuẩn WiFiDog)',
+  portalPath: 'wifidog',
+  configFields: [],
+  parseRedirect: (q) => {
+    const port = Number(q.gw_port);
+    // Chỉ nhận địa chỉ IP, để không ai mượn cổng khách chuyển người dùng sang trang lạ.
+    const gateway = isIPv4(q.gw_address ?? '') && Number.isInteger(port) && port > 0 && port < 65536 ? `http://${q.gw_address}:${port}/wifidog/auth` : null;
+    return {
+      clientMac: normalizeMac(q.mac), apMac: normalizeMac(q.apmac) ?? normalizeMac(q.ap_mac) ?? normalizeMac(q.gw_id),
+      ssid: q.ssid ?? '', clientIp: q.ip ?? '', loginUrl: gateway, originalUrl: httpUrl(q.url),
+    };
+  },
+  async authorize(_cfg, ctx, grant, _signal, networkKey) {
+    if (!ctx.loginUrl || !ctx.clientMac) return { ok: false, errorCode: 'NOT_FROM_DEVICE' };
+    return { ok: true, mode: 'browser_get', url: `${ctx.loginUrl}?token=${issueToken(networkKey, ctx.clientMac, grant.durationMin, grant.quotaMb)}` };
+  },
+  async verify(_cfg, _signal, networkKey) {
+    const s = seen.get(networkKey);
+    if (!s) return { ok: false, message: `Chưa có AP nào gọi tới, tính từ khi máy chủ khởi động (${ago(startedAt)}). Hãy cho một điện thoại vào WiFi rồi kiểm tra lại` };
+    const who = s.device ? ` Thiết bị: ${s.device}.` : '';
+    if (s.auth) return { ok: true, message: `Đang hoạt động. AP hỏi xác nhận khách: ${ago(s.auth)}.${who}` };
+    if (s.login) return { ok: false, message: `Khách đã thấy trang chào (${ago(s.login)}) nhưng AP chưa hỏi xác nhận, nên chưa mở mạng.${who} Xem bước cuối trong Hướng dẫn` };
+    return { ok: true, message: `AP đã liên lạc được với máy chủ (${ago(s.ping!)}).${who} Chưa có khách nào mở trang chào` };
+  },
+  walledGarden: () => [],
+  setupSteps: (portalUrl) => [
+    'Ở đây, tạo địa điểm và khai báo AP bằng địa chỉ MAC ghi trên tem của AP.',
+    'Trên cloud.ruijienetworks.com, mở dự án có AP, vào Device Config, Wireless, SSID. Tạo SSID cho khách, để mở, không đặt mật khẩu.',
+    'Vào Auth & Accounts, Authentication, Captive Portal, bấm Add Captive Portal. Đặt tên bất kỳ, Policy Mode chọn External, chọn đúng SSID vừa tạo. Nếu có mục Authentication Device thì chọn Ruijie Enterprise AP.',
+    `Ô Portal Server URL nhập ${portalUrl}. Ô Portal IP nhập một địa chỉ IP ở trên.`,
+    'Nếu đang dùng giao diện cũ của Ruijie Cloud: vào Configuration, Wireless, Basic, sửa SSID, chọn xác thực External Portal rồi điền hai ô trên ngay trong đó.',
+    'Tắt Seamless Online nếu muốn khách xem trang chào mỗi lần kết nối lại.',
+    'Vào Auth & Accounts, Authentication, Allowlist, thêm tên miền ở trên vào danh sách được vào trước khi xác thực.',
+    'Vào Device Config, General, CLI Config Task, thêm bộ lệnh gồm hai dòng: config t, rồi ip dns snooping enable. Thiếu lệnh này thì AP có thể không nhận ra tên miền đã cho phép.',
+    'Giới hạn tốc độ đặt trong Ruijie Cloud, ở mục SSID. Thời gian phiên và dung lượng thì phần mềm này điều khiển.',
+    'Cho điện thoại vào WiFi, bấm kết nối, rồi bấm Kiểm tra ở danh sách Wifi Network. Nếu báo AP chưa hỏi xác nhận: AP gọi máy chủ qua HTTP cổng 80, nên máy chủ phải trả lời được ở cổng đó mà không chuyển sang HTTPS.',
+  ],
+};

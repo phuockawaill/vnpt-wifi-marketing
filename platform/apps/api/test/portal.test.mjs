@@ -78,6 +78,62 @@ test('thiết bị lỗi hoặc không trả lời: báo khách thử lại, ghi
   assert.equal((await overview()).current.errors, 2);
 });
 
+test('Ruijie Cloud: trọn luồng WiFiDog, mã gắn với MAC và mạng, hết hạn hay hết dung lượng thì bị ngắt', async () => {
+  const n = (await t.api('POST', '/api/v1/networks', { name: 'Ruijie', vendor: 'ruijie-cloud', config: {}, session_defaults: { duration_min: 60, quota_mb: 10 } })).body;
+  const l = (await t.api('POST', '/api/v1/locations', { name: 'Quán', network_id: n.id })).body;
+  await t.api('POST', '/api/v1/access-points', { location_id: l.id, name: 'AP720', mac_lan: '70:85:C4:D2:3E:6F' });
+  assert.match(n.portal_url, /\/wifidog\//);
+  const base = `/wifidog/${n.network_key}`;
+  const verify = async () => (await t.api('POST', `/api/v1/networks/${n.id}/verify`)).body;
+  assert.equal((await verify()).ok, false);
+  assert.equal((await s.call('GET', `${base}/ping/?gw_id=G1&sys_uptime=9`)).body.toString(), 'Pong');
+  assert.match((await verify()).message, /đã liên lạc được/);
+
+  // Tham số lấy theo nhật ký truy cập của một thiết bị Ruijie thật.
+  const from = 'gw_id=G1RP6TP081524&gw_sn=G1RP6TP081524&gw_address=1.2.3.4&gw_port=2060&ip=192.168.200.29&mac=a2:8f:4f:10:27:5c&apmac=7085.c4d2.3e6f&ssid=Ruijie&url=http%3A%2F%2Fexample.com%2F&vlanid=1';
+  const login = await s.call('GET', `${base}//login/?${from}`);
+  assert.equal(login.status, 302);
+  assert.equal(login.headers.get('location'), `/p/${n.network_key}?${from}`);
+  assert.match((await verify()).message, /chưa hỏi xác nhận/);
+
+  const query = Object.fromEntries(new URLSearchParams(from));
+  const o = await open(n.network_key, query);
+  assert.equal(o.body.location_name, 'Quán', 'nhận ra AP dù MAC viết kiểu có dấu chấm');
+  const r = (await connect(o.body.session_token)).body;
+  assert.equal(r.mode, 'browser_get');
+  assert.match(r.url, /^http:\/\/1\.2\.3\.4:2060\/wifidog\/auth\?token=[\w-]{32}$/);
+  const token = r.url.split('token=')[1];
+
+  const ask = async (more, key = n.network_key) => (await s.call('GET', `/wifidog/${key}/auth/?${new URLSearchParams({ stage: 'login', gw_id: 'G1', ip: '192.168.200.29', mac: 'a2:8f:4f:10:27:5c', token, incoming: 0, outgoing: 0, ...more })}`)).body.toString().trim();
+  assert.equal(await ask({}), 'Auth: 1');
+  assert.equal((await verify()).ok, true);
+  assert.equal(await ask({ stage: 'counters', incoming: 4_000_000, outgoing: 5_000_000 }), 'Auth: 1');
+  assert.equal(await ask({ stage: 'counters', incoming: 6_000_000, outgoing: 5_000_000 }), 'Auth: 0', 'quá 10 MB');
+  assert.equal(await ask({ mac: 'a2:8f:4f:10:27:5d' }), 'Auth: 0', 'máy khác dùng lại mã');
+  assert.equal(await ask({}, t.network.network_key), 'Auth: 0', 'mạng khác');
+  assert.equal(await ask({ token: (token[0] === 'z' ? 'y' : 'z') + token.slice(1) }), 'Auth: 0', 'tự sửa hạn dùng');
+  assert.equal(await ask({ token: '' }), 'Auth: 0');
+
+  // Địa chỉ thiết bị không phải IP, hoặc mở thẳng trang chào: không chuyển khách đi đâu cả.
+  for (const q of [{ ...query, gw_address: 'evil.example' }, {}]) {
+    assert.equal((await connect((await open(n.network_key, q)).body.session_token)).status, 503);
+  }
+  assert.match((await s.call('GET', `${base}/portal/?gw_id=G1`)).headers.get('location'), /wifi=connected$/);
+  const guide = (await t.api('GET', `/api/v1/networks/${n.id}/setup-guide`)).body;
+  assert.ok(guide.steps.some((x) => x.includes(n.portal_url)));
+});
+
+test('mã WiFiDog hết hạn đúng thời gian phiên', async () => {
+  process.env.DATABASE_URL ??= process.env.TEST_DATABASE_URL;
+  process.env.MASTER_KEY ??= Buffer.alloc(32, 7).toString('base64');
+  process.env.PUBLIC_URL ??= 'http://127.0.0.1';
+  const { issueToken, tokenAllows } = await import('../dist/adapters/ruijie-cloud.js');
+  const at = 1_800_000_000_000, m = '02:00:00:00:00:01';
+  const k = issueToken('mang', m, 30, 0, at);
+  assert.equal(tokenAllows('mang', m, k, 9e12, at + 29 * 60_000), true);
+  assert.equal(tokenAllows('mang', m, k, 0, at + 30 * 60_000), false);
+});
+
 test('một thiết bị bị giới hạn 30 yêu cầu mỗi phút, thiết bị khác cùng IP thì không', async () => {
   let last;
   for (let i = 0; i < 31; i++) last = await open(t.network.network_key, { client_mac: mac(6) });

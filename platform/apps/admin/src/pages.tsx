@@ -135,7 +135,7 @@ export function Networks({ me }: Props) {
   };
   const fields = (v: Row): Field[] => [
     { name: 'name', label: 'Tên', required: true },
-    ...(edit?.id ? [] : [{ name: 'vendor', label: 'Hãng thiết bị', type: 'select' as const, required: true, options: adapters!.data.map((a) => ({ value: a.id, label: a.name })), help: 'UniFi, MikroTik và Ruijie sẽ có trong đợt tiếp theo.' }]),
+    ...(edit?.id ? [] : [{ name: 'vendor', label: 'Hãng thiết bị', type: 'select' as const, required: true, options: adapters!.data.map((a) => ({ value: a.id, label: a.name })), help: 'UniFi và MikroTik chưa có.' }]),
     ...((adapters!.data.find((a) => a.id === v.vendor)?.fields ?? []) as Row[]).map((f): Field => ({
       name: `config.${f.key}`, label: f.label, required: f.required, options: f.options,
       type: f.secret ? 'password' : f.type === 'select' ? 'select' : 'text',
@@ -160,6 +160,7 @@ export function Networks({ me }: Props) {
         <Form fields={fields} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/networks${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
       {guide && <Dialog title={`Cấu hình thiết bị cho ${guide.name}`} onClose={() => setGuide(null)} wide><div className="form guide">
         <h3>Địa chỉ cổng khách</h3><Copy text={guide.portal_url} />
+        {guide.portal_ips?.length > 0 && <><h3>Địa chỉ IP của cổng khách</h3><Copy text={guide.portal_ips.join('\n')} /></>}
         <h3>Tên miền cho phép trước khi đăng nhập</h3><Copy text={guide.walled_garden.join('\n')} />
         <h3>Các bước</h3><ol>{guide.steps.map((s: string) => <li key={s}>{s}</li>)}</ol></div></Dialog>}
       {remove && <Confirm title="Xóa Wifi Network" text={`Xóa "${remove.name}"? Cổng khách của mạng này sẽ ngừng hoạt động.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/networks/${remove.id}`).then(done)} />}

@@ -33,12 +33,13 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Khách: hồ sơ từ khảo sát và OTP, số điện thoại và email được mã hóa, xuất Excel có lý do, khách tự xem, rút đồng ý và xóa dữ liệu, tự xóa khi quá hạn lưu.
 - Trang chào khách tiếng Việt và tiếng Anh, vẫn cho kết nối khi phần quảng cáo hoặc cơ sở dữ liệu gặp lỗi.
 - Báo cáo kết nối và quảng cáo (xem, bấm, CTR), theo giờ, địa điểm, chiến dịch, cách kết nối; xuất Excel.
+- Kết nối AP Ruijie quản lý bằng Ruijie Cloud theo chuẩn WiFiDog (viết theo RG-AP720-L): thời gian phiên, dung lượng, ngắt khách khi hết hạn. Tốc độ đặt trên Ruijie Cloud. Chưa thử trên thiết bị thật.
 - Liên kết công khai có hạn: xem trước trang quảng cáo (7 ngày), số liệu tổng hợp của chiến dịch (30 ngày), thu hồi được.
 - Mục Cần chú ý ở trang tổng quan; xem và đổi ưu tiên chiến dịch theo địa điểm.
 
 ## Đang giả lập
 
-- Thiết bị WiFi: chỉ có thiết bị giả lập. UniFi, MikroTik, Ruijie mỗi hãng sẽ là một file trong `apps/api/src/adapters`.
+- Thiết bị WiFi: ngoài Ruijie Cloud còn có thiết bị giả lập để chạy thử. UniFi, MikroTik mỗi hãng sẽ là một file trong `apps/api/src/adapters`.
 - Tin OTP: mã hiện ngay trên màn hình, không gửi SMS hay Zalo thật. Nhà cung cấp mới được thêm vào `apps/api/src/messaging.ts`. Không bật kênh giả lập cho khách thật, vì ai cũng đọc được mã.
 
 ## Chưa có
@@ -59,6 +60,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 
 Xem `.env.example`. Khi chạy thật:
 
+- AP Ruijie gọi máy chủ qua HTTP cổng 80 (`/wifidog/<mã mạng>/auth`), nên proxy đứng trước phải cho đường dẫn `/wifidog/` chạy cả HTTP, không chuyển hướng sang HTTPS.
 - `PUBLIC_URL` phải là địa chỉ HTTPS mà điện thoại khách mở được.
 - `TRUST_PROXY` là số lớp proxy đứng trước, ví dụ 1 khi có Nginx. Sai số này thì giới hạn truy cập tính nhầm IP.
 - Sao lưu `MASTER_KEY`. Mất khóa này thì không giải mã được mật khẩu thiết bị đã lưu.

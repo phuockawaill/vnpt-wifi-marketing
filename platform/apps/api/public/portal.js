@@ -111,6 +111,8 @@
     say(T.connecting); if (!ad) $('connect').disabled = true; busy(true);
     post('/' + token + '/auth', body).then(function (r) {
       busy(false);
+      // Trang này sẽ được mở lại sau khi thiết bị trả lời, nên nhớ nơi cần tới.
+      if (r.mode === 'browser_get') { save({ go: r.redirect_url, again: location.search }); location.href = r.url; return; }
       if (r.mode === 'browser_post') return submit(r);
       say(T.done);
       var go = r.redirect_url && function () { location.href = r.redirect_url; };
@@ -130,5 +132,16 @@
     document.body.appendChild(f);
     f.submit();
   }
-  start();
+  function save(v) { try { sessionStorage.setItem('wifi', JSON.stringify(v)); } catch (e) { /* chế độ riêng tư */ } }
+  function saved() { try { return JSON.parse(sessionStorage.getItem('wifi')) || {}; } catch (e) { return {}; } }
+  var state = new URLSearchParams(location.search).get('wifi');
+  if (state === 'connected') {
+    say(T.done);
+    var to = saved().go;
+    if (to) { button(T.go, function () { location.href = to; }); setTimeout(function () { location.href = to; }, 1500); }
+  } else if (state === 'denied') {
+    var query = saved().again;
+    say(T.device, true);
+    if (query) button(T.retry, function () { location.search = query; });
+  } else start();
 })();

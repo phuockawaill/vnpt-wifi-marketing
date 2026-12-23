@@ -31,6 +31,7 @@ import { SettingsController } from './settings.js';
 import { ShareController, SharedController } from './shares.js';
 import { TenantController } from './tenants.js';
 import { UserController } from './users.js';
+import { WifidogController } from './wifidog.js';
 import { VoucherController } from './vouchers.js';
 
 @Public()
@@ -45,7 +46,7 @@ class RootController {
 
 @Module({
   controllers: [RootController, AuthController, TwoFactorController, TenantController, UserController, NetworkController, LocationController,
-    AccessPointController, ReportController, PortalController, PrivacyController, AssetController, CreativeController, CampaignController,
+    AccessPointController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
     GuestController, VoucherController, SettingsController, ShareController, SharedController, AttentionController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
 })
@@ -61,6 +62,11 @@ app.set('trust proxy', config.TRUST_PROXY);
 app.disable('x-powered-by');
 app.useBodyParser('json', { limit: '200kb' });
 app.use(cookieParser());
+// Có AP nối thừa dấu gạch chéo khi địa chỉ cổng khách khai báo kết thúc bằng "/".
+app.use((req: Request, _res: Response, next: NextFunction) => {
+  if (req.url.startsWith('/wifidog/')) req.url = req.url.replace(/^[^?]+/, (p) => p.replace(/\/{2,}/g, '/'));
+  next();
+});
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');

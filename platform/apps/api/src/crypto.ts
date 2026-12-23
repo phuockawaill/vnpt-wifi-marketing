@@ -5,6 +5,7 @@ const master = Buffer.from(config.MASTER_KEY, 'base64');
 const derive = (purpose: string) => Buffer.from(hkdfSync('sha256', master, '', `wifi:${purpose}`, 32));
 
 export const jwtKey = derive('jwt');
+export const portalTokenKey = derive('wifidog-token');
 const macKey = derive('device-hash');
 const piiKey = derive('pii-hash');
 const boxKeys = { secrets: derive('secrets'), portal: derive('portal-session'), pii: derive('pii') };

@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { resolve4 } from 'node:dns/promises';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { AdapterConfig, adapters, ControllerAdapter } from './adapters/index.js';
@@ -51,7 +52,7 @@ function adapterOf(vendor: string) {
   if (!a) throw new Problem(422, 'VALIDATION', 'Dữ liệu chưa hợp lệ', [{ field: 'vendor', message: 'Hãng này chưa được hỗ trợ' }]);
   return a;
 }
-const portalUrl = (n: Row) => `${config.PUBLIC_URL}/p/${n.network_key}`;
+const portalUrl = (n: Row) => `${config.PUBLIC_URL}/${adapters.get(n.vendor)?.portalPath ?? 'p'}/${n.network_key}`;
 function show(n: Row) {
   const { secrets_enc, ...rest } = n;
   return { ...rest, saved_secrets: Object.keys(readSecrets(n)), portal_url: portalUrl(n) };
@@ -128,7 +129,7 @@ export class NetworkController {
   async verify(@Me() me: Actor, @Param('id', uuidParam) id: string) {
     const n = await inTenant(me, (tx) => this.load(tx, id));
     try {
-      return await adapterOf(n.vendor).verify(fullConfig(n), AbortSignal.timeout(10_000));
+      return await adapterOf(n.vendor).verify(fullConfig(n), AbortSignal.timeout(10_000), n.network_key);
     } catch (e) {
       return { ok: false, message: `Không kết nối được tới thiết bị: ${(e as Error).message}` };
     }
@@ -138,9 +139,10 @@ export class NetworkController {
   async guide(@Me() me: Actor, @Param('id', uuidParam) id: string) {
     const n = await inTenant(me, (tx) => this.load(tx, id));
     const a = adapterOf(n.vendor);
+    const host = new URL(config.PUBLIC_URL).hostname;
     return {
-      portal_url: portalUrl(n), steps: a.setupSteps(portalUrl(n)),
-      walled_garden: [new URL(config.PUBLIC_URL).hostname, ...a.walledGarden()],
+      portal_url: portalUrl(n), portal_ips: a.portalPath ? await resolve4(host).catch(() => []) : [], steps: a.setupSteps(portalUrl(n)),
+      walled_garden: [host, ...a.walledGarden()],
     };
   }
 }

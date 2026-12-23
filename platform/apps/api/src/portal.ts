@@ -87,7 +87,7 @@ async function authorize(n: Row, s: Session): Promise<AuthResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const signal = AbortSignal.timeout(AUTHORIZE_MS);
     try {
-      last = await adapter.authorize(cfg, s.ctx, s.grant, signal);
+      last = await adapter.authorize(cfg, s.ctx, s.grant, signal, s.key);
       if (last.ok) return last;
     } catch (e) {
       last = { ok: false, errorCode: signal.aborted ? 'TIMEOUT' : 'UNREACHABLE' };
@@ -302,6 +302,7 @@ export class PortalController {
       record(s, 'click', { auth_method: b.method });
     }
     const redirect_url = httpUrl(s.landing) ?? s.ctx.originalUrl;
+    if (r.mode === 'browser_get') return { mode: r.mode, url: r.url, redirect_url };
     return r.mode === 'done' ? { mode: 'done', redirect_url } : { mode: r.mode, post_url: r.postUrl, fields: r.fields, redirect_url };
   }
 }

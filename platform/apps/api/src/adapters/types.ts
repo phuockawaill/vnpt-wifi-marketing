@@ -29,15 +29,19 @@ export interface Grant {
 export type AuthResult =
   | { ok: true; mode: 'done' }
   | { ok: true; mode: 'browser_post'; postUrl: string; fields: Record<string, string> }
+  /** Trình duyệt của khách mở địa chỉ này trên thiết bị để nhận quyền vào mạng. */
+  | { ok: true; mode: 'browser_get'; url: string }
   | { ok: false; errorCode: string };
 
 export interface ControllerAdapter {
   id: string;
   displayName: string;
+  /** Đoạn đầu địa chỉ cổng khách khai báo trên thiết bị. Mặc định là 'p'. */
+  portalPath?: string;
   configFields: ConfigField[];
   parseRedirect(query: Record<string, string>): RedirectContext;
-  authorize(cfg: AdapterConfig, ctx: RedirectContext, grant: Grant, signal: AbortSignal): Promise<AuthResult>;
-  verify(cfg: AdapterConfig, signal: AbortSignal): Promise<{ ok: boolean; message: string }>;
+  authorize(cfg: AdapterConfig, ctx: RedirectContext, grant: Grant, signal: AbortSignal, networkKey: string): Promise<AuthResult>;
+  verify(cfg: AdapterConfig, signal: AbortSignal, networkKey: string): Promise<{ ok: boolean; message: string }>;
   walledGarden(): string[];
   setupSteps(portalUrl: string): string[];
 }
