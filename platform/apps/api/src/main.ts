@@ -83,14 +83,20 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
   if (req.url.startsWith('/wifidog/')) req.url = req.url.replace(/^[^?]+/, (p) => p.replace(/\/{2,}/g, '/'));
   next();
 });
+/** Nguồn mà Google Maps cần, chỉ mở ở trang quản trị và chỉ khi có khóa. */
+const GOOGLE_CSP = {
+  img: ' https://*.googleapis.com https://*.gstatic.com', style: ' https://fonts.googleapis.com',
+  rest: " script-src 'self' https://maps.googleapis.com; connect-src 'self' https://*.googleapis.com https://*.gstatic.com data: blob:; font-src 'self' https://fonts.gstatic.com; worker-src blob:;",
+};
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   // Ảnh nền bản đồ chỉ dùng ở trang quản trị.
   const images = req.path.startsWith('/admin') ? ` ${new URL(config.MAP_TILES).origin}` : '';
+  const google = req.path.startsWith('/admin') && config.GOOGLE_MAPS_KEY ? GOOGLE_CSP : null;
   // Không đặt form-action: một số hãng cần trình duyệt gửi form thẳng tới router.
   res.setHeader('Content-Security-Policy',
-    `default-src 'self'; img-src 'self' data:${images}; style-src 'self' 'unsafe-inline'; frame-ancestors ${req.path === '/static/preview.html' ? "'self'" : "'none'"}; base-uri 'none'; object-src 'none'`);
+    `default-src 'self'; img-src 'self' data:${images}${google?.img ?? ''}; style-src 'self' 'unsafe-inline'${google?.style ?? ''};${google?.rest ?? ''} frame-ancestors ${req.path === '/static/preview.html' ? "'self'" : "'none'"}; base-uri 'none'; object-src 'none'`);
   if (isHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   if (req.path.startsWith('/api/') || req.path.startsWith('/portal/')) res.setHeader('Cache-Control', 'no-store');
   next();

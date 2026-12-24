@@ -29,6 +29,8 @@ const schema = z.object({
   MAP_TILES: z.url().default('https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
   MAP_CREDIT: z.string().default('© OpenStreetMap'),
   MAP_CREDIT_URL: z.url().default('https://www.openstreetmap.org/copyright'),
+  // Có khóa Maps JavaScript API thì bản đồ dùng nền Google Maps. Khóa này trình duyệt nào mở trang quản trị cũng thấy, nên phải giới hạn theo tên miền trong Google Cloud.
+  GOOGLE_MAPS_KEY: z.string().trim().default(''),
   // Có giá trị thì nạp dữ liệu giả ở lần chạy đầu. Chỉ dùng cho bản xem thử.
   DEMO_PASSWORD: z.string().default(''),
 });

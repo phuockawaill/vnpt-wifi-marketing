@@ -108,7 +108,7 @@ export class LocationController {
   @Need('location:read') @Get('locations/status')
   status(@Me() me: Actor) {
     return inTenant(me, async (tx) => ({
-      tiles: { url: config.MAP_TILES, credit: config.MAP_CREDIT, credit_url: config.MAP_CREDIT_URL },
+      tiles: { url: config.MAP_TILES, credit: config.MAP_CREDIT, credit_url: config.MAP_CREDIT_URL, google: config.GOOGLE_MAPS_KEY },
       data: (await tx.rows(
         `SELECT l.id, l.name, l.address, l.ward, l.province, l.lat, l.lng, n.check_failures >= $2 AS network_down, a.*, e.connections,
                 (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'lat', p.lat, 'lng', p.lng) ORDER BY p.name), '[]') FROM access_points p WHERE p.location_id = l.id AND p.deleted_at IS NULL AND p.lat IS NOT NULL) AS points
