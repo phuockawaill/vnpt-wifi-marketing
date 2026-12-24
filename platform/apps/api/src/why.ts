@@ -5,7 +5,7 @@ import { ownerOf } from './locations.js';
 import { GRACE_DAYS } from './tenants.js';
 
 /** stop: không khách nào thấy. part: một số nơi hoặc một số khách không thấy. note: đang chạy đúng, nhưng dễ tưởng là lỗi khi tự thử. */
-export interface Reason { level: 'stop' | 'part' | 'note'; text: string; help: string; fix?: 'start' | 'edit' | 'creatives' | 'locations' | 'priority' | 'networks' }
+export interface Reason { level: 'stop' | 'part' | 'note'; text: string; help: string; fix?: 'start' | 'edit' | 'creatives' | 'locations' | 'priority' }
 export interface Spot extends Place { name: string }
 export interface Rival { campaign: Campaign; name: string }
 
@@ -82,7 +82,7 @@ export function explain(o: {
     if (!list.length) continue;
     const soon = b === 'net_time' && nextOnAir(c, now, list.map((x) => x.spot));
     add(list.length === inScope.length ? 'stop' : 'part', `${text} ${names(list.map((x) => x.spot.name))}`,
-      soon ? `Lần hiện tới: ${soon}.` : todo(b === 'net_goal' ? 'Mở Chiến dịch ở Wifi Network đó để tăng mục tiêu hoặc cho chạy tiếp.' : 'Mở Chiến dịch ở Wifi Network đó để sửa giờ hẹn.'), 'networks');
+      soon ? `Lần hiện tới: ${soon}.` : todo(b === 'net_goal' ? 'Sửa chiến dịch để tăng mục tiêu hoặc cho chạy tiếp ở mạng đó.' : 'Sửa chiến dịch nếu muốn đổi giờ hẹn ở mạng đó.'), 'edit');
   }
   if (empty.length) {
     const soon = nextOnAir(c, now, empty.map((x) => x.spot));

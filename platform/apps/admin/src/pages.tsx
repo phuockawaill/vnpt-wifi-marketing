@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, download, Row } from './api';
-import { CampaignForm, newCampaign } from './marketing';
-import { FormGuide, GuideBody, Plans, plansFrom, plansToSave } from './network-campaigns';
+import { FormGuide, GuideBody, NetworkCampaigns } from './network-campaigns';
 import { PLACE_STATE, Position } from './places';
 import { Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
@@ -124,25 +123,8 @@ export function Networks({ me }: Props) {
   const [verify, setVerify] = useState<Record<string, { ok?: boolean; message: string }>>({});
   const write = can(me, 'network:write');
   const names = Object.fromEntries((adapters?.data ?? []).map((a) => [a.id, a.name]));
-  const ads = can(me, 'campaign:write');
-  /** Chiến dịch chọn được cho mạng đang mở. */
-  const [choices, setChoices] = useState<Row[]>([]);
-  const [plans, setPlans] = useState<Row | null>(null);
-  const [making, setMaking] = useState<Row | null>(null);
-  const begin = async (n: Row, show: (n: Row) => void) => {
-    try {
-      const data = ads ? (await api<{ data: Row[] }>('GET', n.id ? `/networks/${n.id}/campaigns` : '/network-campaigns')).data : [];
-      setChoices(data);
-      show(ads ? { ...n, campaigns: plansFrom(data), then_make: false } : n);
-    } catch (e) { alertError(e); }
-  };
-  const done = () => { setEdit(null); setRemove(null); setPlans(null); setMaking(null); list.reload(); };
-  /** Lưu mạng xong thì mở luôn biểu mẫu tạo chiến dịch chỉ chạy ở mạng này, nếu người dùng đã chọn. */
-  const saved = (n: Row, make: boolean) => { done(); if (make) setMaking(newCampaign([{ type: 'network', target: n.id, kpi_daily: 0 }])); };
-  const adFields: Field[] = ads ? [
-    { name: 'campaigns', label: 'Chiến dịch ở mạng này', type: 'custom', section: 'Chiến dịch quảng cáo', render: (v, set) => <Plans value={v} set={set} choices={choices} /> },
-    { name: 'then_make', label: 'Chiến dịch mới', type: 'custom', render: (v, set) => <label className="check"><input type="checkbox" checked={!!v} onChange={(e) => set(e.target.checked)} /> Lưu xong thì tạo chiến dịch mới cho mạng này</label> },
-  ] : [];
+  const [ads, setAds] = useState<Row | null>(null);
+  const done = () => { setEdit(null); setRemove(null); list.reload(); };
   const test = async (n: Row) => {
     setVerify((v) => ({ ...v, [n.id]: { message: 'Đang kiểm tra…' } }));
     const r = await api<{ ok: boolean; message: string }>('POST', `/networks/${n.id}/verify`).catch((e) => ({ ok: false, message: messageOf(e) }));
@@ -159,12 +141,11 @@ export function Networks({ me }: Props) {
     ...(v.vendor && write ? [{ name: 'draft', label: 'Hướng dẫn cấu hình', type: 'custom' as const, section: `Cài đặt trên thiết bị ${names[v.vendor] ?? ''}`, render: (draft: string | undefined, set: (x: unknown) => void) =>
       <FormGuide network={edit?.id} vendor={v.vendor} draft={draft} setDraft={set}
         config={Object.fromEntries(((adapters!.data.find((a) => a.id === v.vendor)?.fields ?? []) as Row[]).filter((f) => f.type === 'select' && v.config?.[f.key]).map((f) => [f.key, v.config[f.key]]))} /> }] : []),
-    ...adFields,
     ...sessionFields('session_defaults', false), landing, { name: 'note', label: 'Ghi chú', type: 'textarea' },
   ];
   return (
     <Page title="Wifi Network" intro="Nhóm địa điểm dùng chung một thiết bị điều khiển và một cổng khách."
-      actions={write && <button disabled={!adapters} onClick={() => begin({ vendor: '', session_defaults: { duration_min: 60, down_kbps: 0, up_kbps: 0, quota_mb: 0, returning_days: 0 } }, setEdit)}>Thêm Wifi Network</button>}>
+      actions={write && <button disabled={!adapters} onClick={() => setEdit({ vendor: '', session_defaults: { duration_min: 60, down_kbps: 0, up_kbps: 0, quota_mb: 0, returning_days: 0 } })}>Thêm Wifi Network</button>}>
       {note && <Notice kind="ok">{note}</Notice>}
       <List list={list} search="Tìm theo tên" empty="Chưa có Wifi Network nào. Thêm một mạng để bắt đầu khai báo địa điểm."
         columns={[
@@ -177,13 +158,11 @@ export function Networks({ me }: Props) {
             return n.down ? <div className="verdict"><Tag kind="bad">Mất kết nối</Tag> {again}<small>{n.check_message}. Kiểm tra gần nhất {fmtTime(n.checked_at)}</small></div> : n.checked_at && !n.check_failures ? <div className="verdict"><Tag kind="ok">Đang nối</Tag> {again}</div> : again; } },
         ]}
         actions={(n) => <><button className="link" onClick={() => api('GET', `/networks/${n.id}/setup-guide`).then((g) => setGuide({ ...g, name: n.name }), (e) => alertError(e))}>Hướng dẫn</button>
-          {ads && <button className="link" onClick={() => begin(n, setPlans)}>Chiến dịch</button>}
-          {write && <><button className="link" onClick={() => begin(n, setEdit)}>Sửa</button><More label={n.name} items={[n.can_list && ['Lấy AP từ thiết bị', () => setImporting(n)], ['Xóa', () => setRemove(n)]]} /></>}</>} />
+          {n.campaigns_running && <button className="link" onClick={() => setAds(n)}>Chiến dịch</button>}
+          {write && <><button className="link" onClick={() => setEdit(n)}>Sửa</button><More label={n.name} items={[n.can_list && ['Lấy AP từ thiết bị', () => setImporting(n)], ['Xóa', () => setRemove(n)]]} /></>}</>} />
       {edit && adapters && <Dialog title={edit.id ? 'Sửa Wifi Network' : 'Thêm Wifi Network'} onClose={() => setEdit(null)} wide>
-        <Form fields={fields} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api<Row>(edit.id ? 'PATCH' : 'POST', `/networks${edit.id ? `/${edit.id}` : ''}`, { ...v, campaigns: ads ? plansToSave(v.campaigns) : undefined }).then((n) => saved(n, !!v.then_make))} /></Dialog>}
-      {plans && <Dialog title={`Chiến dịch ở ${plans.name}`} onClose={() => setPlans(null)} wide>
-        <Form fields={adFields.map((f) => ({ ...f, section: undefined }))} initial={plans} onCancel={() => setPlans(null)} submit={(v) => api('PUT', `/networks/${plans.id}/campaigns`, { campaigns: plansToSave(v.campaigns) }).then(() => saved(plans, !!v.then_make))} /></Dialog>}
-      {making && <Dialog title="Tạo chiến dịch cho mạng này" onClose={() => setMaking(null)} wide><CampaignForm initial={making} onClose={() => setMaking(null)} onDone={(c) => { done(); setNote(`Đã tạo chiến dịch "${c.name}" ở dạng bản nháp. Mở mục Chiến dịch và bấm Chạy để khách thấy.`); }} /></Dialog>}
+        <Form fields={fields} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api<Row>(edit.id ? 'PATCH' : 'POST', `/networks${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
+      {ads && <Dialog title={`Chiến dịch ở ${ads.name}`} onClose={() => setAds(null)} wide><NetworkCampaigns network={ads} write={can(me, 'campaign:write')} /></Dialog>}
       {guide && <Dialog title={`Cấu hình thiết bị cho ${guide.name}`} onClose={() => setGuide(null)} wide><div className="form guide">
         <GuideBody guide={guide} /></div></Dialog>}
       {importing && <Dialog title={`AP của ${importing.name}`} onClose={() => setImporting(null)} wide><DeviceImport network={importing} onClose={() => setImporting(null)} onDone={(m) => { setImporting(null); setNote(m); list.reload(); }} /></Dialog>}

@@ -150,15 +150,11 @@ test('nhận ra đầu số Vinaphone', async () => {
 
 test('Wifi Network có giờ hẹn, mục tiêu và nơi chạy riêng', async () => {
   const { explain } = await import('../dist/why.js');
-  const plan = (o = {}) => ({ network_id: 'n1', attached: false, off: false, starts_at: null, ends_at: null, weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], goal_type: 'time', goal_value: 0, on_goal: 'stop', done: 0, ...o });
+  const plan = (o = {}) => ({ network_id: 'n1', starts_at: null, ends_at: null, weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], goal_type: 'time', goal_value: 0, on_goal: 'stop', done: 0, ...o });
   const elsewhere = [{ type: 'ward', target: 'Khác' }], morning = [{ from: '06:00', to: '09:00' }], evening = [{ from: '18:00', to: '21:00' }];
   const at = (p, c = {}, o = {}) => pick([make({ ...c, plans: [plan(p)] })], o);
   const far = { place: { ...place, network_id: 'n2' } };
-  assert.equal(at({ off: true }), null);
-  assert.equal(at({ off: true }, {}, far), 'c', 'nơi khác không đổi');
-  assert.equal(at({ attached: true }, { targets: elsewhere }), 'c');
-  assert.equal(at({ attached: true }, { targets: elsewhere }, far), null);
-  assert.equal(at({}, { targets: elsewhere }), null, 'chỉ đặt giờ thì không mở rộng nơi áp dụng');
+  assert.equal(at({}, { targets: elsewhere }), null, 'đặt giờ không mở rộng nơi áp dụng');
   // 19:00 ngày 22/12, thứ Ba.
   assert.deepEqual([at({ starts_at: '2026-12-22T19:01' }), at({ starts_at: '2026-12-22T19:00' }), at({ ends_at: '2026-12-22T19:00' }), at({ ends_at: '2026-12-22T19:01' })], [null, 'c', null, 'c']);
   assert.deepEqual([at({ day_parts: evening }, { day_parts: morning }), at({ day_parts: morning }, { day_parts: evening }), at({ day_parts: evening }, { day_parts: morning }, far)], ['c', null, null], 'giờ riêng thay cho giờ của chiến dịch');

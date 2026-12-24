@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, download, Row } from './api';
 import { Contents, Days, hasPlan, Hours, Places, TARGETS, Where } from './contents';
 import { alertError, can, Share, useLoad, User } from './pages';
+import { Networks, plansToSave } from './network-campaigns';
 import { Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
 type Props = { me: User };
@@ -77,7 +78,8 @@ export function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDon
       <Contents value={v} set={set} pages={pages} places={places} hours={now.day_parts} split={now.split} onCreate={(p) => setMade((old) => [...old, p])} /> },
     ...(now.creatives.length > 1 && !now.creatives.some(hasPlan) ? [{ name: 'split', label: 'Cách chia nội dung', type: 'select' as const, required: true, options: Object.entries(SPLITS).map(([value, x]) => ({ value, label: x[0] })), help: SPLITS[now.split]![1] }] : []),
     { name: 'starts_on', label: 'Từ ngày', type: 'date', required: true, half: true }, { name: 'ends_on', label: 'Đến hết ngày', type: 'date', required: true, half: true },
-    { name: 'targets', label: 'Nơi áp dụng của cả chiến dịch', type: 'custom', help: `${initial.plan_networks?.length ? `Có cách chạy riêng ở Wifi Network: ${initial.plan_networks.join(', ')}. ` : ''}Không chọn nơi nào thì chạy ở mọi địa điểm. Chọn theo loại, xã phường hoặc Wifi Network thì địa điểm thêm sau cũng được áp dụng.`, render: (v: Row[], set) => <Where value={v} set={set} places={places} limits /> },
+    { name: 'wifi', label: 'Chạy ở mạng WiFi nào', type: 'custom', help: now.wifi.picked.length ? undefined : now.targets.length ? 'Chỉ chạy ở các nơi đã chọn trong "Tùy chọn thêm".' : 'Chưa chọn mạng nào thì chạy ở mọi mạng WiFi.', render: (v, set) => <Networks value={v} set={set} networks={places.network!} /> },
+    { name: 'targets', label: 'Chọn theo địa điểm, loại hoặc khu vực', extra: true, section: 'Nơi khác', type: 'custom', help: now.wifi.picked.length ? 'Chạy thêm ở các nơi này, ngoài các mạng WiFi đã chọn ở trên.' : 'Chọn theo loại hoặc xã phường thì địa điểm thêm sau cũng được áp dụng.', render: (v: Row[], set) => <Where value={v} set={set} places={{ ...places, network: [] }} limits /> },
     { name: 'audience', extra: true, label: 'Ai được xem', type: 'custom', section: 'Đối tượng', render: (v: Row | null, set) => v ? <Rules value={v} set={set} remove={() => set(null)} choices={ready} /> : <><p className="muted">Mọi khách.</p><button type="button" className="link" onClick={() => set({ op: 'and', rules: [fresh('os', ready)] })}>Chỉ hiện cho một nhóm khách</button></> },
     { name: 'weekdays', label: 'Ngày trong tuần', extra: true, section: 'Ngày và giờ', type: 'custom', render: (v: number[], set) => <Days value={v} set={set} /> },
     { name: 'day_parts', label: 'Khung giờ', extra: true, type: 'custom', help: 'Không có khung nào thì chạy cả ngày. Nhập 24:00 cho cuối ngày.', render: (v: Row[], set) => <Hours value={v} set={set} /> },
@@ -88,11 +90,12 @@ export function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDon
     { name: 'pixel_partner', extra: true, label: 'Tên đối tác', section: 'Pixel theo dõi của bên thứ ba', help: 'Khách đọc tên này khi được hỏi. Pixel chỉ chạy với khách đánh dấu cho phép, nên số của đối tác thấp hơn số trong báo cáo.' },
     { name: 'pixel_impression', extra: true, label: 'Địa chỉ gọi khi khách xem' }, { name: 'pixel_click', extra: true, label: 'Địa chỉ gọi khi khách kết nối', help: 'Bắt đầu bằng https://. Biến dùng được: {campaign_id}, {location_id}, {ts}.' },
   ];
-  const v: Row = { ...initial, split: initial.split ?? 'rotate', creatives: initial.creatives ?? [] };
+  const isNetwork = (g: Row) => g.type === 'network';
+  const v: Row = { ...initial, split: initial.split ?? 'rotate', creatives: initial.creatives ?? [], targets: initial.targets.filter((g: Row) => !isNetwork(g)), wifi: { picked: initial.targets.filter(isNetwork).map((g: Row) => g.target), plans: initial.plans ?? [] } };
   // Sửa chiến dịch đã đặt gì trong phần ít dùng thì mở sẵn, để không ai tưởng là chưa đặt.
-  const customised = !!(v.audience || v.day_parts?.length || v.weekdays?.length < 7 || v.kpi_total || v.kpi_daily || v.freq_cap_daily || v.priority !== 5 || v.brand_user_id || v.landing_url || v.pixel_partner);
+  const customised = !!(v.targets.length || v.audience || v.day_parts?.length || v.weekdays?.length < 7 || v.kpi_total || v.kpi_daily || v.freq_cap_daily || v.priority !== 5 || v.brand_user_id || v.landing_url || v.pixel_partner);
   return <Form fields={fields} extraOpen={customised} initial={v} onCancel={onClose} submit={(x) => api(x.id ? 'PATCH' : 'POST', `/campaigns${x.id ? `/${x.id}` : ''}`, {
-    ...x, split: x.creatives.length > 1 && !x.creatives.some(hasPlan) ? x.split : 'rotate', kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map(({ name: _, approved: _a, ...c }: Row) => c) }).then((r) => onDone(r as Row))} />;
+    ...x, wifi: undefined, targets: [...x.wifi.picked.map((target: string) => ({ type: 'network', target, kpi_daily: 0 })), ...x.targets], networks: plansToSave(x.wifi.plans, x.wifi.picked), split: x.creatives.length > 1 && !x.creatives.some(hasPlan) ? x.split : 'rotate', kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map(({ name: _, approved: _a, ...c }: Row) => c) }).then((r) => onDone(r as Row))} />;
 }
 
 const SPLITS: Record<string, [string, string]> = {
@@ -123,7 +126,7 @@ export function newCampaign(targets: Row[] = []): Row {
   return { starts_on: iso(0), ends_on: iso(30), weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], targets, priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null };
 }
 export function Campaigns({ me }: Props) {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [state, setState] = useState(params.get('status') ?? '');
   const [share, setShare] = useState<Row | null>(null);
   const [results, setResults] = useState<Row | null>(null);
@@ -132,6 +135,14 @@ export function Campaigns({ me }: Props) {
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
   const write = can(me, 'campaign:write');
+  // Mở từ danh sách Wifi Network: sửa một chiến dịch, hoặc tạo chiến dịch cho mạng đó.
+  const editId = params.get('edit'), network = params.get('network');
+  useEffect(() => {
+    if (!write) return;
+    if (editId) api<Row>('GET', `/campaigns/${editId}`).then(setEdit, alertError);
+    else if (network) setEdit(newCampaign([{ type: 'network', target: network, kpi_daily: 0 }]));
+    if (editId || network) setParams({}, { replace: true });
+  }, [editId, network]);
   const done = () => { setEdit(null); setRemove(null); list.reload(); };
   const act = (c: Row, what: string) => api('POST', `/campaigns/${c.id}/${what}`).then(list.reload, alertError);
   const kpi = (n: number, max: number, unit: string) => max ? <div className="kpi"><span>{num(n)} / {num(max)} {unit}</span><i><b style={{ width: `${Math.min(100, (n / max) * 100)}%` }} /></i></div> : null;
@@ -168,7 +179,6 @@ function Why({ campaign, write, onEdit, onStart }: { campaign: Row; write: boole
   const fix = (r: Row) => !write || !r.fix ? null
     : r.fix === 'start' ? <button className="link" onClick={onStart}>Chạy</button>
       : r.fix === 'creatives' ? <Link to="/creatives">Mở Trang quảng cáo</Link>
-        : r.fix === 'networks' ? <Link to="/networks">Mở Wifi Network</Link>
         : r.fix === 'locations' ? <Link to="/locations">Mở Địa điểm</Link>
           : <button className="link" onClick={onEdit}>{r.fix === 'priority' ? 'Đổi mức ưu tiên' : 'Sửa chiến dịch'}</button>;
   const [kind, title] = WHY_TITLE[data.state]!;

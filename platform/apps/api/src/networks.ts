@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { resolve4 } from 'node:dns/promises';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -9,7 +9,7 @@ import { FAILURES_TO_WARN } from './state.js';
 import { open, seal, uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, ListQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
-import { plansBody, plansOf, runningAt, savePlans } from './network-campaigns.js';
+import { plansOf, runningAt } from './network-campaigns.js';
 import { ownerOf } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
 import { radiusSecret } from './radius.js';
@@ -22,12 +22,9 @@ const base = {
   session_defaults: sessionParams,
   landing_url: landingUrl,
   note: z.string().trim().max(2000).default(''),
-  /** Chiến dịch ở mạng này. Không gửi thì giữ nguyên. */
-  campaigns: plansBody.optional(),
 };
 const createBody = z.object({ ...base, vendor: z.string(), draft: z.string().max(500).optional() });
 const guideBody = z.object({ vendor: z.string(), config: z.record(z.string(), z.string().max(2000)).default({}), draft: z.string().max(500).optional() });
-const plansOnly = z.object({ campaigns: plansBody });
 const updateBody = z.object(base);
 
 export function readSecrets(n: Row): AdapterConfig {
@@ -136,14 +133,13 @@ export class NetworkController {
         [id, tenantId, b.name, openDraft(tenantId, b.draft), b.vendor, plain, seal('secrets', JSON.stringify(secrets), id),
           b.session_defaults, b.landing_url, b.note, me.userId]);
       await audit(tx, me, 'create', 'network', id, null, n);
-      if (b.campaigns) await savePlans(tx, me, tenantId, id, b.campaigns);
       return show(n!);
     }));
   }
 
   @Need('network:write') @Patch('networks/:id')
   update(@Me() me: Actor, @Param('id', uuidParam) id: string, @Body(valid(updateBody)) b: z.infer<typeof updateBody>) {
-    return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
+    return thenRefreshPortal(inTenant(me, async (tx) => {
       const before = await this.load(tx, id, 'FOR UPDATE');
       const old = readSecrets(before);
       // Đổi địa chỉ thiết bị thì phải nhập lại mật khẩu, để mật khẩu đã lưu không bị gửi tới một máy khác.
@@ -155,7 +151,6 @@ export class NetworkController {
         [id, b.name, plain, seal('secrets', JSON.stringify(secrets), id), b.session_defaults, b.landing_url, b.note, me.userId]);
       const changed = Object.keys(secrets).filter((k) => secrets[k] !== old[k]);
       await audit(tx, me, 'update', 'network', id, before, { ...n, secrets_changed: changed });
-      if (b.campaigns) await savePlans(tx, me, tenantId, id, b.campaigns);
       return show(n!);
     }));
   }
@@ -217,25 +212,13 @@ export class NetworkController {
     });
   }
 
-  /** Chiến dịch chọn được cho một mạng chưa lưu và một mạng đã có. */
-  @Need('campaign:write') @Get('network-campaigns')
-  choices(@Me() me: Actor) {
-    return inTenant(me, async (tx) => ({ data: await plansOf(tx, null) }));
-  }
-  @Need('campaign:write') @Get('networks/:id/campaigns')
+  /** Chiến dịch chạy ở mạng này, chỉ để xem. Muốn đổi thì sửa ở chiến dịch. */
+  @Need('campaign:read') @Get('networks/:id/campaigns')
   campaigns(@Me() me: Actor, @Param('id', uuidParam) id: string) {
+    if (ownerOf(me) || !me.permissions.includes('network:read')) throw notFound('Wifi Network');
     return inTenant(me, async (tx) => {
       await this.load(tx, id);
       return { data: await plansOf(tx, id) };
     });
-  }
-
-  @Need('campaign:write') @Put('networks/:id/campaigns')
-  saveCampaigns(@Me() me: Actor, @Param('id', uuidParam) id: string, @Body(valid(plansOnly)) b: z.infer<typeof plansOnly>) {
-    return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
-      await this.load(tx, id, 'FOR UPDATE');
-      await savePlans(tx, me, tenantId, id, b.campaigns);
-      return { data: await plansOf(tx, id) };
-    }));
   }
 }

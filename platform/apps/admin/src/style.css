@@ -219,4 +219,6 @@ button.area-head:hover { background: var(--wash); } button.area-head::after { co
 @media (max-width: 480px) { .pair { grid-template-columns: 1fr; } }
 
 .guide-box { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--ground); } .guide-box .guide { display: grid; gap: 10px; margin-top: 12px; } .guide-box h3 { margin: 4px 0 0; }
-.contents > .is-off { background: var(--ground); } .contents > .is-off .strong { color: var(--soft); } .contents .kpi { max-width: 320px; margin-top: 8px; } .dates select { width: 100%; font-weight: 400; }
+.contents .kpi { max-width: 320px; margin-top: 8px; } .dates select { width: 100%; font-weight: 400; }
+.contents .row select { min-width: 0; flex: 1; }
+.contents { grid-template-columns: minmax(0, 1fr); } .contents .kpi { min-width: 0; }

@@ -46,7 +46,7 @@ export class AttentionController {
         push('campaign', '/campaigns?status=completed', c.done, `${c.done} chiến dịch đạt chỉ tiêu trong 7 ngày qua`);
         push('campaign', '/campaigns?status=running', c.ending, `${c.ending} chiến dịch kết thúc trong 3 ngày tới`);
         const goals = await goalsReached(tx);
-        push('campaign', '/networks', goals.length, goals.length === 1 ? `"${goals[0]!.name}" đã đạt mục tiêu ở ${goals[0]!.network}` : `${goals.length} mục tiêu chiến dịch ở Wifi Network đã đạt`);
+        push('campaign', '/campaigns?status=running', goals.length, goals.length === 1 ? `"${goals[0]!.name}" đã đạt mục tiêu ở ${goals[0]!.network}` : `${goals.length} mục tiêu chiến dịch ở Wifi Network đã đạt`);
       }
       if (can('settings:write')) {
         const t = await tx.one(`SELECT domain FROM tenants WHERE id = $1 AND domain_ok_at IS NOT NULL AND domain_error <> ''`, [tenantId]);

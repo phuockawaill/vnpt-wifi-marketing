@@ -32,11 +32,11 @@ export interface Campaign extends Pixels {
 }
 /** Cách chạy riêng của chiến dịch ở một Wifi Network. Ngày trong tuần và khung giờ đã đặt thì thay cho phần của chiến dịch ở network đó. */
 export interface Plan {
-  network_id: string; attached: boolean; off: boolean; starts_at: string | null; ends_at: string | null; weekdays: number[]; day_parts: DayPart[];
+  network_id: string; starts_at: string | null; ends_at: string | null; weekdays: number[]; day_parts: DayPart[];
   goal_type: 'time' | 'visits' | 'phones' | 'surveys'; goal_value: number; on_goal: 'stop' | 'report'; done: number;
 }
 /** Các Plan của chiến dịch c (thuộc tenant t), kèm số đã đạt tính từ lúc bắt đầu. */
-export const PLANS = `(SELECT coalesce(jsonb_agg(jsonb_build_object('network_id', p.network_id, 'attached', p.attached, 'off', p.off,
+export const PLANS = `(SELECT coalesce(jsonb_agg(jsonb_build_object('network_id', p.network_id,
     'starts_at', to_char(p.starts_at, 'YYYY-MM-DD"T"HH24:MI'), 'ends_at', to_char(p.ends_at, 'YYYY-MM-DD"T"HH24:MI'), 'weekdays', p.weekdays, 'day_parts', p.day_parts,
     'goal_type', p.goal_type, 'goal_value', p.goal_value, 'on_goal', p.on_goal, 'done', CASE WHEN p.goal_type = 'time' THEN 0 ELSE
       (SELECT CASE WHEN p.goal_type = 'phones' THEN count(DISTINCT e.device_hash) ELSE count(*) END FROM events e
@@ -79,10 +79,7 @@ const scheduleAt = (c: Campaign, p: Place): Schedule => {
 /** Lịch của chiến dịch ở một nơi, đã tính phần đặt riêng cho Wifi Network. */
 export const isOnAirAt = (c: Campaign, p: Place, now: Clock) => isOnAir(scheduleAt(c, p), now) && inWindow(planAt(c, p), now);
 
-export function appliesTo(c: { targets: Target[]; plans?: Plan[] }, p: Place) {
-  const own = planAt(c, p);
-  if (own?.off) return false;
-  if (own?.attached) return true;
+export function appliesTo(c: { targets: Target[] }, p: Place) {
   return !c.targets.length || c.targets.some((t) => t.target === (
     t.type === 'location' ? p.location_id : t.type === 'network' ? p.network_id : t.type === 'category' ? p.category : p.ward));
 }

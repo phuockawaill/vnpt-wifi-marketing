@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { api, Row } from './api';
 import { Days, DAYS, Hours } from './contents';
 import { STATES } from './marketing';
-import { Copy, controls, saveText } from './pages';
+import { Copy, controls, saveText, useLoad } from './pages';
 import { fmtDate, messageOf, Notice, num, Tag } from './ui';
 
 // ---- Hướng dẫn cấu hình thiết bị của từng hãng
@@ -43,11 +44,10 @@ const GOALS: Record<string, { name: string; unit: string }> = {
   time: { name: 'Theo thời gian, chạy tới lúc kết thúc', unit: '' }, visits: { name: 'Lượt truy cập', unit: 'lượt truy cập' },
   phones: { name: 'Khách để lại số điện thoại', unit: 'khách để lại số' }, surveys: { name: 'Phiếu khảo sát thu được', unit: 'phiếu khảo sát' },
 };
-const plain = { attached: false, off: false, starts_at: null, ends_at: null, weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], goal_type: 'time', goal_value: 0, on_goal: 'stop' };
-const custom = (p: Row) => !!(p.off || p.attached || p.starts_at || p.ends_at || p.weekdays.length < 7 || p.day_parts.length || p.goal_type !== 'time');
-export const plansFrom = (choices: Row[]): Row[] => choices.filter((c) => c.plan).map(({ id, plan: { network_id: _, done: _d, ...plan } }) => ({ ...plan, campaign_id: id }));
-/** Dòng không đặt gì thì không gửi, để chiến dịch theo đúng lịch chung của nó. */
-export const plansToSave = (list: Row[]) => list.filter(custom).map((p) => ({ ...p, goal_value: p.goal_type === 'time' ? 0 : Number(p.goal_value) || 0 }));
+const plain = { starts_at: null, ends_at: null, weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], goal_type: 'time', goal_value: 0, on_goal: 'stop' };
+const custom = (p: Row) => !!(p.starts_at || p.ends_at || p.weekdays.length < 7 || p.day_parts.length || p.goal_type !== 'time');
+/** Mạng không đặt gì thì không gửi, để theo đúng lịch chung của chiến dịch. */
+export const plansToSave = (list: Row[], picked: string[]) => list.filter((p) => picked.includes(p.network_id) && custom(p)).map(({ done: _, ...p }) => ({ ...p, goal_value: p.goal_type === 'time' ? 0 : Number(p.goal_value) || 0 }));
 
 const moment = (v: string) => `${v.slice(11)} ngày ${fmtDate(v.slice(0, 10))}`;
 const planText = (p?: Row) => p && [
@@ -55,44 +55,53 @@ const planText = (p?: Row) => p && [
   p.weekdays.length < 7 && p.weekdays.map((d: number) => DAYS[d - 1]).join(', '),
 ].filter(Boolean).join(', ');
 
-export function Plans({ value, set, choices }: { value: Row[]; set: (v: Row[]) => void; choices: Row[] }) {
+const Progress = ({ plan: p }: { plan: Row }) => p.goal_type === 'time' || !p.goal_value ? null
+  : <div className="kpi"><span>{num(p.done ?? 0)} / {num(Number(p.goal_value))} {GOALS[p.goal_type]!.unit}{p.done >= p.goal_value ? (p.on_goal === 'stop' ? ', đã dừng' : ', đã đạt') : ''}</span><i><b style={{ width: `${Math.min(100, ((p.done ?? 0) / p.goal_value) * 100)}%` }} /></i></div>;
+
+/** Chọn Wifi Network cho chiến dịch, kèm giờ chạy và mục tiêu ở từng mạng. */
+export function Networks({ value, set, networks }: { value: { picked: string[]; plans: Row[] }; set: (v: { picked: string[]; plans: Row[] }) => void; networks: [string, string][] }) {
   const [open, setOpen] = useState('');
-  const of = (id: string) => value.find((p) => p.campaign_id === id);
-  const [all, setAll] = useState(false);
-  const here = choices.filter((c) => c.by_target || of(c.id));
-  const free = choices.filter((c) => !here.includes(c));
-  // Bản nháp và chiến dịch tạm dừng không có gì riêng ở đây thì thu gọn, để thấy ngay những chiến dịch đang chạy.
-  const live = (c: Row) => ['running', 'scheduled'].includes(c.state) || !!of(c.id);
-  const idle = here.filter((c) => !live(c));
-  const shown = [...here.filter(live), ...(all ? idle : [])];
-  const put = (id: string, o: Row) => set(of(id) ? value.map((p) => (p.campaign_id === id ? { ...p, ...o } : p)) : [...value, { ...plain, campaign_id: id, ...o }]);
+  const { picked, plans } = value;
+  const free = networks.filter(([id]) => !picked.includes(id));
+  const add = (ids: string[]) => set({ picked: [...picked, ...ids], plans });
+  const put = (id: string, o: Row) => set({ picked, plans: plans.some((p) => p.network_id === id) ? plans.map((p) => (p.network_id === id ? { ...p, ...o } : p)) : [...plans, { ...plain, network_id: id, ...o }] });
   return <div className="contents">
-    {!shown.length && <p className="muted">Chưa có chiến dịch nào đang chạy ở mạng này. Khách thấy trang kết nối mặc định.</p>}
-    {shown.map((c) => {
-      const p: Row = of(c.id) ?? plain;
-      const goal = p.goal_type !== 'time' && !p.off;
-      const done = c.plan?.goal_type === p.goal_type ? c.plan.done : 0;
-      const on = open === c.id && !p.off;
-      return <section key={c.id} aria-label={c.name} className={p.off ? 'is-off' : ''}>
-        <header><div><span className="strong">{c.name}</span> <Tag kind={p.off ? '' : STATES[c.state]![0]}>{p.off ? 'Tắt ở mạng này' : STATES[c.state]![1]}</Tag>
-          <small>{p.off ? 'Vẫn chạy ở các nơi khác.' : planText(p) || `Theo lịch của chiến dịch, ${fmtDate(c.starts_on)} đến ${fmtDate(c.ends_on)}`}</small>
-          {goal && p.goal_value > 0 && <div className="kpi"><span>{num(done)} / {num(Number(p.goal_value))} {GOALS[p.goal_type]!.unit}{done >= p.goal_value ? (p.on_goal === 'stop' ? ', đã dừng' : ', đã đạt') : ''}</span><i><b style={{ width: `${Math.min(100, (done / p.goal_value) * 100)}%` }} /></i></div>}</div>
-          {!p.off && <button type="button" className="link nowrap" aria-expanded={on} onClick={() => setOpen(on ? '' : c.id)}>{on ? 'Xong' : 'Hẹn giờ, mục tiêu'}</button>}
-          {c.by_target ? <button type="button" className="link nowrap" onClick={() => put(c.id, { off: !p.off })}>{p.off ? 'Bật' : 'Tắt'}</button>
-            : <button type="button" className="icon" aria-label={`Bỏ ${c.name}`} onClick={() => set(value.filter((x) => x.campaign_id !== c.id))}>✕</button>}</header>
+    {picked.map((id) => {
+      const p: Row = plans.find((x) => x.network_id === id) ?? plain;
+      const name = networks.find(([x]) => x === id)?.[1] ?? 'Mạng đã xóa';
+      const goal = p.goal_type !== 'time';
+      const on = open === id;
+      return <section key={id} aria-label={name}>
+        <header><div><span className="strong">{name}</span><small>{planText(p) || 'Theo lịch của chiến dịch'}</small><Progress plan={p} /></div>
+          <button type="button" className="link nowrap" aria-expanded={on} onClick={() => setOpen(on ? '' : id)}>{on ? 'Xong' : 'Đặt giờ, mục tiêu'}</button>
+          <button type="button" className="icon" aria-label={`Bỏ ${name}`} onClick={() => set({ picked: picked.filter((x) => x !== id), plans })}>✕</button></header>
         {on && <div className="plan">
-          <div className="dates"><label>Bắt đầu<input type="datetime-local" value={p.starts_at ?? ''} onChange={(e) => put(c.id, { starts_at: e.target.value || null })} /></label>
-            <label>Kết thúc<input type="datetime-local" value={p.ends_at ?? ''} onChange={(e) => put(c.id, { ends_at: e.target.value || null })} /></label></div>
-          <div><span className="label">Khung giờ mỗi ngày</span><Hours value={p.day_parts} set={(day_parts) => put(c.id, { day_parts })} /></div>
-          <div><span className="label">Ngày trong tuần</span><Days value={p.weekdays} set={(weekdays) => put(c.id, { weekdays })} /></div>
-          <div className="dates"><label>Mục tiêu<select value={p.goal_type} onChange={(e) => put(c.id, { goal_type: e.target.value })}>{Object.entries(GOALS).map(([k, g]) => <option key={k} value={k}>{g.name}</option>)}</select></label>
-            {goal && <><label>Số cần đạt<input type="number" min={1} value={p.goal_value || ''} onChange={(e) => put(c.id, { goal_value: Number(e.target.value) })} /></label>
-              <label>Khi đạt<select value={p.on_goal} onChange={(e) => put(c.id, { on_goal: e.target.value })}><option value="stop">Dừng ở mạng này</option><option value="report">Vẫn chạy, chỉ báo</option></select></label></>}</div>
-          <p className="help">Để trống phần nào thì theo chiến dịch ({fmtDate(c.starts_on)} đến {fmtDate(c.ends_on)}).{goal && ' Mục tiêu đếm từ lúc bắt đầu, hoặc từ lúc gắn vào mạng.'}</p></div>}
+          <div className="dates"><label>Bắt đầu<input type="datetime-local" value={p.starts_at ?? ''} onChange={(e) => put(id, { starts_at: e.target.value || null })} /></label>
+            <label>Kết thúc<input type="datetime-local" value={p.ends_at ?? ''} onChange={(e) => put(id, { ends_at: e.target.value || null })} /></label></div>
+          <div><span className="label">Khung giờ mỗi ngày</span><Hours value={p.day_parts} set={(day_parts) => put(id, { day_parts })} /></div>
+          <div><span className="label">Ngày trong tuần</span><Days value={p.weekdays} set={(weekdays) => put(id, { weekdays })} /></div>
+          <div className="dates"><label>Mục tiêu<select value={p.goal_type} onChange={(e) => put(id, { goal_type: e.target.value, done: 0 })}>{Object.entries(GOALS).map(([k, g]) => <option key={k} value={k}>{g.name}</option>)}</select></label>
+            {goal && <><label>Số cần đạt<input type="number" min={1} value={p.goal_value || ''} onChange={(e) => put(id, { goal_value: Number(e.target.value) })} /></label>
+              <label>Khi đạt<select value={p.on_goal} onChange={(e) => put(id, { on_goal: e.target.value })}><option value="stop">Dừng ở mạng này</option><option value="report">Vẫn chạy, chỉ báo</option></select></label></>}</div>
+          <p className="help">Để trống phần nào thì theo lịch của chiến dịch.{goal && ' Mục tiêu đếm từ lúc bắt đầu, hoặc từ lúc lưu mục tiêu lần đầu.'}</p></div>}
       </section>;
     })}
-    {idle.length > 0 && !all && <button type="button" className="link" onClick={() => setAll(true)}>Hiện {num(idle.length)} chiến dịch còn nháp, tạm dừng hoặc đã xong</button>}
-    {free.length > 0 && <select aria-label="Thêm chiến dịch" value="" onChange={(e) => { put(e.target.value, { attached: true }); setOpen(e.target.value); }}>
-      <option value="" disabled>Thêm chiến dịch có sẵn…</option>{free.map((c) => <option key={c.id} value={c.id}>{c.name} ({STATES[c.state]![1].toLowerCase()})</option>)}</select>}
+    {free.length > 0 && <div className="row"><select aria-label="Thêm mạng WiFi" value="" onChange={(e) => { add([e.target.value]); setOpen(e.target.value); }}>
+      <option value="" disabled>{picked.length ? 'Thêm mạng WiFi…' : 'Chọn mạng WiFi…'}</option>{free.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+      {free.length > 1 && <button type="button" className="link nowrap" onClick={() => add(free.map(([id]) => id))}>Chọn tất cả</button>}</div>}
   </div>;
+}
+
+/** Xem từ phía mạng WiFi: chiến dịch nào đang chạy ở đây, bấm để sửa ở chính chiến dịch đó. */
+export function NetworkCampaigns({ network, write }: { network: Row; write: boolean }) {
+  const { data, error } = useLoad<{ data: Row[] }>(`/networks/${network.id}/campaigns`);
+  if (error) return <div className="form"><Notice kind="error">{error}</Notice></div>;
+  if (!data) return <p className="form muted">Đang tải…</p>;
+  return <div className="form"><div className="contents">
+    {!data.data.length && <p className="muted">Chưa có chiến dịch nào chạy ở mạng này. Khách thấy trang kết nối mặc định.</p>}
+    {data.data.map((c) => <section key={c.id} aria-label={c.name}><header><div><span className="strong">{c.name}</span> <Tag kind={STATES[c.state]![0]}>{STATES[c.state]![1]}</Tag>
+      <small>{planText(c.plan) || `${fmtDate(c.starts_on)} đến ${fmtDate(c.ends_on)}`}</small>{c.plan && <Progress plan={c.plan} />}</div>
+      {write && <Link className="nowrap" to={`/campaigns?edit=${c.id}`}>Sửa chiến dịch</Link>}</header></section>)}
+    {write && <Link to={`/campaigns?network=${network.id}`}>Tạo chiến dịch cho mạng này</Link>}
+  </div></div>;
 }
