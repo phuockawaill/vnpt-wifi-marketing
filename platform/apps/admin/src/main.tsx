@@ -136,13 +136,13 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
     <div className={`shell ${roles.length > 1 || system ? area : ''}`}>
       <nav aria-label="Chính" className={menu ? 'open' : ''}>
         <div className="brand">{me.brand_logo ? <img src={`/media/${me.brand_logo}/480`} alt="" /> : <Mark />}<span>{me.brand_name || 'WiFi Marketing'}</span><button type="button" className="quiet toggle" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? 'Đóng' : 'Menu'}</button></div>
-        {roles.length > 1 && <div className="role"><span>Vai trò đang dùng</span><div className="areas" role="group" aria-label="Chuyển vai trò">{roles.map((r) => <button key={r} type="button" aria-pressed={r === area} title={AREAS[r].about} onClick={() => take(r)}>{AREAS[r].name}</button>)}</div></div>}
+        {roles.length > 1 && <p className="role">{AREAS[area].name}</p>}
         {system ? <p className="tenant">Quản lý chung mọi đơn vị</p>
           : me.platform && (me.can_system || tenants.length > 1) ? <label className="tenant">Đơn vị đang làm việc<select value={me.tenant_id!} onChange={(e) => go(e.target.value)}>{!tenants.some((t) => t.id === me.tenant_id) && <option value={me.tenant_id!}>{me.tenant_name}</option>}{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
             : <p className="tenant">{me.tenant_name}</p>}
         <div className="links">{groups.map(([title, links]) => <section key={title}>{title && <h2>{title}</h2>}
           <ul>{links.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'} onClick={() => setMenu(false)}>{label}</NavLink></li>)}</ul></section>)}</div>
-        <button className="me" onClick={() => setAccount(true)}><span>{me.full_name}</span><small>{roleOf(me)}</small></button>
+        <button className="me" onClick={() => setAccount(true)}><span>{me.full_name}</span><small>{roles.length > 1 ? 'Tài khoản, đổi vai trò' : roleOf(me)}</small></button>
       </nav>
       <main>
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
@@ -161,7 +161,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
 function Account({ me, roles, area, onTake, onClose, onSignOut }: { me: User; roles: Area[]; area: Area; onTake: (a: Area) => void; onClose: () => void; onSignOut: () => void }) {
   const [done, setDone] = useState(false);
   return <Dialog title="Tài khoản của bạn" onClose={onClose}>
-    <div className="form"><p>{me.full_name}<br /><span className="muted">{me.email}</span></p>
+    <div className="form"><p>{me.full_name}, {roleOf(me)}<br /><span className="muted">{me.email}</span></p>
       <div className="buttons"><button className="quiet" onClick={() => logout().then(onSignOut)}>Đăng xuất</button><button className="quiet" onClick={() => logout(true).then(onSignOut)}>Đăng xuất mọi thiết bị</button></div>
       {roles.length > 1 && <><h3>Chuyển vai trò</h3><ul className="choose">{roles.map((r) => <li key={r}><button type="button" className="quiet" aria-pressed={r === area} onClick={() => { onClose(); onTake(r); }}>{AREAS[r].name}{r === area && <Tag kind="ok">Đang dùng</Tag>}<small>{AREAS[r].about}</small></button></li>)}</ul></>}
       <h3>Đổi mật khẩu</h3></div>
