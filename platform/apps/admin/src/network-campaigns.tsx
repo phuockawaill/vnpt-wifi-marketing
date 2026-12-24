@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { KeyboardEvent, useEffect, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { api, Row } from './api';
 import { Days, DAYS, Hours } from './contents';
@@ -58,37 +58,49 @@ const planText = (p?: Row) => p && [
 const Progress = ({ plan: p }: { plan: Row }) => p.goal_type === 'time' || !p.goal_value ? null
   : <div className="kpi"><span>{num(p.done ?? 0)} / {num(Number(p.goal_value))} {GOALS[p.goal_type]!.unit}{p.done >= p.goal_value ? (p.on_goal === 'stop' ? ', đã dừng' : ', đã đạt') : ''}</span><i><b style={{ width: `${Math.min(100, ((p.done ?? 0) / p.goal_value) * 100)}%` }} /></i></div>;
 
-/** Chọn Wifi Network cho chiến dịch, kèm giờ chạy và mục tiêu ở từng mạng. */
+/** Chọn Wifi Network cho chiến dịch. Mỗi mạng một tab, chứa giờ chạy và mục tiêu ở mạng đó. */
 export function Networks({ value, set, networks }: { value: { picked: string[]; plans: Row[] }; set: (v: { picked: string[]; plans: Row[] }) => void; networks: [string, string][] }) {
-  const [open, setOpen] = useState('');
+  const base = useId();
   const { picked, plans } = value;
-  const free = networks.filter(([id]) => !picked.includes(id));
-  const add = (ids: string[]) => set({ picked: [...picked, ...ids], plans });
-  const put = (id: string, o: Row) => set({ picked, plans: plans.some((p) => p.network_id === id) ? plans.map((p) => (p.network_id === id ? { ...p, ...o } : p)) : [...plans, { ...plain, network_id: id, ...o }] });
+  const [tab, setTab] = useState(picked[0] ?? '');
+  const id = picked.includes(tab) ? tab : picked[0] ?? '';
+  const planOf = (x: string): Row => plans.find((p) => p.network_id === x) ?? plain;
+  const nameOf = (x: string) => networks.find(([n]) => n === x)?.[1] ?? 'Mạng đã xóa';
+  const free = networks.filter(([x]) => !picked.includes(x));
+  const add = (ids: string[]) => { set({ picked: [...picked, ...ids], plans }); setTab(ids[0]!); };
+  const put = (o: Row) => set({ picked, plans: plans.some((p) => p.network_id === id) ? plans.map((p) => (p.network_id === id ? { ...p, ...o } : p)) : [...plans, { ...plain, network_id: id, ...o }] });
+  const p = planOf(id);
+  const goal = p.goal_type !== 'time';
+  const move = (e: KeyboardEvent) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = picked[(picked.indexOf(id) + step + picked.length) % picked.length]!;
+    setTab(next);
+    document.getElementById(`${base}-${next}`)?.focus();
+  };
   return <div className="contents">
-    {picked.map((id) => {
-      const p: Row = plans.find((x) => x.network_id === id) ?? plain;
-      const name = networks.find(([x]) => x === id)?.[1] ?? 'Mạng đã xóa';
-      const goal = p.goal_type !== 'time';
-      const on = open === id;
-      return <section key={id} aria-label={name}>
-        <header><div><span className="strong">{name}</span><small>{planText(p) || 'Theo lịch của chiến dịch'}</small><Progress plan={p} /></div>
-          <button type="button" className="link nowrap" aria-expanded={on} onClick={() => setOpen(on ? '' : id)}>{on ? 'Xong' : 'Đặt giờ, mục tiêu'}</button>
-          <button type="button" className="icon" aria-label={`Bỏ ${name}`} onClick={() => set({ picked: picked.filter((x) => x !== id), plans })}>✕</button></header>
-        {on && <div className="plan">
-          <div className="dates"><label>Bắt đầu<input type="datetime-local" value={p.starts_at ?? ''} onChange={(e) => put(id, { starts_at: e.target.value || null })} /></label>
-            <label>Kết thúc<input type="datetime-local" value={p.ends_at ?? ''} onChange={(e) => put(id, { ends_at: e.target.value || null })} /></label></div>
-          <div><span className="label">Khung giờ mỗi ngày</span><Hours value={p.day_parts} set={(day_parts) => put(id, { day_parts })} /></div>
-          <div><span className="label">Ngày trong tuần</span><Days value={p.weekdays} set={(weekdays) => put(id, { weekdays })} /></div>
-          <div className="dates"><label>Mục tiêu<select value={p.goal_type} onChange={(e) => put(id, { goal_type: e.target.value, done: 0 })}>{Object.entries(GOALS).map(([k, g]) => <option key={k} value={k}>{g.name}</option>)}</select></label>
-            {goal && <><label>Số cần đạt<input type="number" min={1} value={p.goal_value || ''} onChange={(e) => put(id, { goal_value: Number(e.target.value) })} /></label>
-              <label>Khi đạt<select value={p.on_goal} onChange={(e) => put(id, { on_goal: e.target.value })}><option value="stop">Dừng ở mạng này</option><option value="report">Vẫn chạy, chỉ báo</option></select></label></>}</div>
-          <p className="help">Để trống phần nào thì theo lịch của chiến dịch.{goal && ' Mục tiêu đếm từ lúc bắt đầu, hoặc từ lúc lưu mục tiêu lần đầu.'}</p></div>}
-      </section>;
-    })}
-    {free.length > 0 && <div className="row"><select aria-label="Thêm mạng WiFi" value="" onChange={(e) => { add([e.target.value]); setOpen(e.target.value); }}>
-      <option value="" disabled>{picked.length ? 'Thêm mạng WiFi…' : 'Chọn mạng WiFi…'}</option>{free.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
-      {free.length > 1 && <button type="button" className="link nowrap" onClick={() => add(free.map(([id]) => id))}>Chọn tất cả</button>}</div>}
+    {picked.length > 0 && <div>
+      <div className="tabs" role="tablist" aria-label="Mạng WiFi đã chọn" onKeyDown={move}>{picked.map((x) => {
+        const { goal_type, goal_value } = planOf(x);
+        return <button key={x} id={`${base}-${x}`} type="button" role="tab" aria-selected={x === id} aria-controls={`${base}-panel`} tabIndex={x === id ? 0 : -1} onClick={() => setTab(x)}>{nameOf(x)}{goal_type !== 'time' && !goal_value && <small> thiếu số cần đạt</small>}</button>;
+      })}</div>
+      <section className="tab-panel" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-${id}`}>
+        <header><div><small>{planText(p) || 'Theo lịch của chiến dịch'}</small><Progress plan={p} /></div>
+          <button type="button" className="link nowrap" onClick={() => set({ picked: picked.filter((x) => x !== id), plans })}>Bỏ mạng này</button></header>
+        <div className="plan">
+          <div className="dates"><label>Bắt đầu<input type="datetime-local" value={p.starts_at ?? ''} onChange={(e) => put({ starts_at: e.target.value || null })} /></label>
+            <label>Kết thúc<input type="datetime-local" value={p.ends_at ?? ''} onChange={(e) => put({ ends_at: e.target.value || null })} /></label></div>
+          <div><span className="label">Khung giờ mỗi ngày</span><Hours value={p.day_parts} set={(day_parts) => put({ day_parts })} /></div>
+          <div><span className="label">Ngày trong tuần</span><Days value={p.weekdays} set={(weekdays) => put({ weekdays })} /></div>
+          <div className="dates"><label>Mục tiêu<select value={p.goal_type} onChange={(e) => put({ goal_type: e.target.value, done: 0 })}>{Object.entries(GOALS).map(([k, g]) => <option key={k} value={k}>{g.name}</option>)}</select></label>
+            {goal && <><label>Số cần đạt<input type="number" min={1} value={p.goal_value || ''} onChange={(e) => put({ goal_value: Number(e.target.value) })} /></label>
+              <label>Khi đạt<select value={p.on_goal} onChange={(e) => put({ on_goal: e.target.value })}><option value="stop">Dừng ở mạng này</option><option value="report">Vẫn chạy, chỉ báo</option></select></label></>}</div>
+          <p className="help">Để trống phần nào thì theo lịch của chiến dịch.{goal && ' Mục tiêu đếm từ lúc bắt đầu, hoặc từ lúc lưu mục tiêu lần đầu.'}</p></div>
+      </section></div>}
+    {free.length > 0 && <div className="row"><select aria-label="Thêm mạng WiFi" value="" onChange={(e) => add([e.target.value])}>
+      <option value="" disabled>{picked.length ? 'Thêm mạng WiFi…' : 'Chọn mạng WiFi…'}</option>{free.map(([x, name]) => <option key={x} value={x}>{name}</option>)}</select>
+      {free.length > 1 && <button type="button" className="link nowrap" onClick={() => add(free.map(([x]) => x))}>Chọn tất cả</button>}</div>}
   </div>;
 }
 

@@ -222,3 +222,5 @@ button.area-head:hover { background: var(--wash); } button.area-head::after { co
 .contents .kpi { max-width: 320px; margin-top: 8px; } .dates select { width: 100%; font-weight: 400; }
 .contents .row select { min-width: 0; flex: 1; }
 .contents { grid-template-columns: minmax(0, 1fr); } .contents .kpi { min-width: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; } .tabs button { max-width: 100%; padding: 8px 14px; border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--ground); color: var(--soft); overflow-wrap: anywhere; } .tabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; } .tabs small { color: inherit; font-weight: 400; }
+.tab-panel { padding: 12px 14px; border: 1px solid var(--line); border-top: 2px solid var(--accent); border-radius: 0 0 10px 10px; } .tab-panel > header { display: flex; gap: 12px; align-items: flex-start; padding: 0; } .tab-panel > header > div { flex: 1; min-width: 0; }
