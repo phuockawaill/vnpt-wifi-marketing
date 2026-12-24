@@ -207,3 +207,4 @@ iframe.mail { width: 100%; height: 420px; border: 1px solid var(--line); border-
 .keys { flex-wrap: wrap; gap: 4px 16px; } .keys span { white-space: nowrap; }
 .levels { display: grid; gap: 6px; } .levels label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 400; } .levels select { width: 110px; flex: none; }
 .checks.two { grid-template-columns: 1fr 1fr; }
+.kinds button[aria-pressed="true"] { background: var(--wash); border-color: var(--accent); color: var(--accent-dark); }

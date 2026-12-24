@@ -1,4 +1,4 @@
-import { KeyboardEvent, useState } from 'react';
+import { KeyboardEvent, useEffect, useState } from 'react';
 import { api, ApiError, Row } from './api';
 import { Asset, Check, Questions, SOCIAL, Text } from './creatives';
 import { fmtDate, messageOf, Notice, Tag } from './ui';
@@ -46,14 +46,18 @@ function documentOf(kind: string, v: Row) {
 }
 
 /** Tạo nhanh một nội dung ngay trong chiến dịch. Muốn trình bày kỹ hơn thì mở lại ở mục Trang quảng cáo. */
-function Quick({ kind, onDone, onClose }: { kind: string; onDone: (c: Row) => void; onClose: () => void }) {
+function Quick({ kind, busy, setBusy, onDone, onClose }: { kind: string; busy: boolean; setBusy: (on: boolean) => void; onDone: (c: Row) => void; onClose: () => void }) {
   const k = KINDS[kind]!;
-  const [v, setV] = useState<Row>({ name: k.name, title: k.title, text: k.text, label: k.label, purpose: k.purpose, image: '', skip: false, providers: SOCIAL.map(([id]) => id),
-    questions: [{ key: 'q1', label: 'Bạn hài lòng với dịch vụ ở đây không?', type: 'single', options: ['Rất hài lòng', 'Hài lòng', 'Chưa hài lòng'], required: true, field: '' }] });
+  // Chỉ giữ những gì người dùng đã sửa, nên đổi kiểu thì chữ mẫu đổi theo mà chữ đã gõ vẫn còn. Chữ trên nút và mục đích thu thập riêng cho từng kiểu.
+  const [typed, setTyped] = useState<Row>({});
+  const [own, setOwn] = useState<Record<string, Row>>({});
+  const v: Row = { name: k.name, title: k.title, text: k.text, label: k.label, purpose: k.purpose, image: '', skip: false, providers: SOCIAL.map(([id]) => id),
+    questions: [{ key: 'q1', label: 'Bạn hài lòng với dịch vụ ở đây không?', type: 'single', options: ['Rất hài lòng', 'Hài lòng', 'Chưa hài lòng'], required: true, field: '' }], ...typed, ...own[kind] };
   const [saved, setSaved] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const put = (o: Row) => setV({ ...v, ...o });
+  const put = (o: Row) => setTyped({ ...typed, ...o });
+  const putOwn = (o: Row) => setOwn({ ...own, [kind]: { ...own[kind], ...o } });
+  useEffect(() => setError(''), [kind]);
   const save = async () => {
     setBusy(true);
     setError('');
@@ -65,18 +69,19 @@ function Quick({ kind, onDone, onClose }: { kind: string; onDone: (c: Row) => vo
       setSaved(id);
       await api('POST', `/creatives/${id}/approve`);
       onDone({ id, name: v.name, kinds: [kind] });
-    } catch (e) { setError(e instanceof ApiError && e.errors[0] ? e.errors[0].message : messageOf(e)); setBusy(false); }
+    } catch (e) { setError(e instanceof ApiError && e.errors[0] ? e.errors[0].message : messageOf(e)); }
+    setBusy(false);
   };
   return <div className="quick form">
-    <p className="strong">{k.name}</p><p className="muted">{k.hint}</p>
+    <p className="muted">{k.hint}</p>
     <Text label="Tên nội dung, khách không thấy" value={v.name} set={(name) => put({ name })} />
     <Asset label="Ảnh quảng cáo (không bắt buộc)" kind="image" value={v.image} set={(image) => put({ image })} clear={() => put({ image: '' })} />
     <Text label="Tiêu đề" value={v.title} set={(title) => put({ title })} />
     <Text label="Lời giới thiệu" long value={v.text} set={(text) => put({ text })} />
     {kind === 'survey' && <Questions value={v.questions} set={(questions) => put({ questions })} />}
     {kind === 'social' && SOCIAL.map(([id, t]) => <Check key={id} label={t} value={v.providers.includes(id)} set={(on) => put({ providers: SOCIAL.map(([x]) => x).filter((x) => (x === id ? on : v.providers.includes(x))) })} />)}
-    {k.purpose && <Text label="Mục đích thu thập, khách sẽ đọc thấy" value={v.purpose} set={(purpose) => put({ purpose })} />}
-    {k.label && <Text label="Chữ trên nút" value={v.label} set={(label) => put({ label })} />}
+    {k.purpose && <Text label="Mục đích thu thập, khách sẽ đọc thấy" value={v.purpose} set={(purpose) => putOwn({ purpose })} />}
+    {k.label && <Text label="Chữ trên nút" value={v.label} set={(label) => putOwn({ label })} />}
     {['otp', 'survey'].includes(kind) && <Check label="Cho khách bỏ qua và kết nối ngay" value={v.skip} set={(skip) => put({ skip })} />}
     {error && <Notice kind="error">{error}</Notice>}
     <div className="row"><button type="button" disabled={busy} onClick={save}>{busy ? 'Đang tạo…' : 'Tạo và thêm vào chiến dịch'}</button><button type="button" className="quiet" onClick={onClose}>Hủy</button></div>
@@ -117,6 +122,8 @@ export function Contents({ value, set, pages, places, hours, split, onCreate }: 
   value: Row[]; set: (v: Row[]) => void; pages: Row[]; places: Places; hours: Row[]; split: string; onCreate: (page: Row) => void;
 }) {
   const [making, setMaking] = useState('');
+  /** Đang lưu thì khóa các nút kiểu, để nội dung tạo ra đúng kiểu đã bấm. */
+  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState('');
   const put = (i: number, o: Row) => set(value.map((x, k) => (k === i ? { ...x, ...o } : x)));
   const page = (id: string) => pages.find((p) => p.id === id);
@@ -137,9 +144,9 @@ export function Contents({ value, set, pages, places, hours, split, onCreate }: 
           {value.length > 1 && split !== 'auto' && <label>Tỉ trọng<input type="number" min={1} max={100} value={c.weight} onChange={(e) => put(i, { weight: Number(e.target.value) })} /></label>}</div>
         <p className="help">Để trống phần nào thì theo chiến dịch.</p></div>}
     </section>)}
-    {making ? <Quick key={making} kind={making} onClose={() => setMaking('')} onDone={(p) => { onCreate(p); set([...value, { ...plain, creative_id: p.id }]); setMaking(''); }} />
-      : <div className="adding"><span className="label">{value.length ? 'Thêm nội dung' : 'Chọn kiểu nội dung đầu tiên'}</span><div className="kinds">{Object.entries(KINDS).map(([k, x]) => <button key={k} type="button" className="quiet" onClick={() => setMaking(k)}>{x.name}</button>)}</div>
-        {free.length > 0 && <select aria-label="Dùng trang quảng cáo có sẵn" value="" onChange={(e) => set([...value, { ...plain, creative_id: e.target.value }])}><option value="" disabled>Hoặc dùng trang quảng cáo có sẵn…</option>{free.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</div>}
+    <div className="adding"><span className="label">{value.length ? 'Thêm nội dung' : 'Chọn kiểu nội dung đầu tiên'}</span><div className="kinds">{Object.entries(KINDS).map(([k, x]) => <button key={k} type="button" className="quiet" aria-pressed={making === k} disabled={busy} onClick={() => setMaking(k)}>{x.name}</button>)}</div>
+      {!making && free.length > 0 && <select aria-label="Dùng trang quảng cáo có sẵn" value="" onChange={(e) => set([...value, { ...plain, creative_id: e.target.value }])}><option value="" disabled>Hoặc dùng trang quảng cáo có sẵn…</option>{free.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</div>
+    {making && <Quick kind={making} busy={busy} setBusy={setBusy} onClose={() => setMaking('')} onDone={(p) => { onCreate(p); set([...value, { ...plain, creative_id: p.id }]); setMaking(''); }} />}
     {value.some((c) => c.day_parts.length) && <DayChart contents={value} hours={hours} nameOf={nameOf} />}
     {value.length > 1 && value.some(hasPlan) && <p className="help">Nội dung trùng cả giờ và nơi thì hiện luân phiên theo tỉ trọng.</p>}
   </div>;
