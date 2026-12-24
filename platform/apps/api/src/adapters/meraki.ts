@@ -17,7 +17,7 @@ async function api(cfg: AdapterConfig, path: string, signal: AbortSignal) {
 }
 
 export const meraki: ControllerAdapter = {
-  id: 'meraki',
+  id: 'meraki', noSsid: true,
   displayName: 'Cisco Meraki',
   tested: 'simulated',
   limits: { time: true, speed: false, quota: false },

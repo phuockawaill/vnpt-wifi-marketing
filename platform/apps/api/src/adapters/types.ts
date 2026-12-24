@@ -58,6 +58,8 @@ export interface ControllerAdapter {
   devices?(cfg: AdapterConfig, signal: AbortSignal): Promise<Device[]>;
   /** Đoạn đầu địa chỉ cổng khách khai báo trên thiết bị. Mặc định là 'p'. */
   portalPath?: string;
+  /** Thiết bị không cho cổng khách biết khách vào bằng sóng (SSID) nào. */
+  noSsid?: boolean;
   configFields: ConfigField[];
   parseRedirect(query: Record<string, string>): RedirectContext;
   authorize(cfg: AdapterConfig, ctx: RedirectContext, grant: Grant, signal: AbortSignal, networkKey: string): Promise<AuthResult>;

@@ -4,7 +4,7 @@ import { Asset, Check, Questions, SOCIAL, Text } from './creatives';
 import { fmtDate, messageOf, Notice, Tag } from './ui';
 
 export const DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-export const TARGETS: Record<string, string> = { location: 'Địa điểm', network: 'Wifi Network', category: 'Loại địa điểm', ward: 'Khu vực (xã, phường)' };
+export const TARGETS: Record<string, string> = { location: 'Địa điểm', network: 'Wifi Network', category: 'Loại địa điểm', ward: 'Khu vực (xã, phường)', ap: 'AP' };
 /** Các nơi chọn được theo từng kiểu phạm vi: [mã, tên]. */
 export type Places = Record<string, [string, string][]>;
 
@@ -17,7 +17,7 @@ export const Hours = ({ value, set }: { value: Row[]; set: (v: Row[]) => void })
   <button type="button" className="link" onClick={() => set([...value, { from: '18:00', to: '21:00' }])}>Thêm khung giờ</button></>;
 
 export const Where = ({ value, set, places, limits }: { value: Row[]; set: (v: Row[]) => void; places: Places; limits?: boolean }) => <>
-  {value.map((g, i) => <div key={i} className="rule"><select aria-label="Kiểu phạm vi" value={g.type} onChange={(e) => set(value.map((x, k) => (k === i ? { type: e.target.value, target: places[e.target.value]![0]?.[0] ?? '', kpi_daily: 0 } : x)))}>{Object.entries(TARGETS).filter(([k]) => places[k]!.length).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
+  {value.map((g, i) => <div key={i} className="rule"><select aria-label="Kiểu phạm vi" value={g.type} onChange={(e) => set(value.map((x, k) => (k === i ? { type: e.target.value, target: places[e.target.value]![0]?.[0] ?? '', kpi_daily: 0 } : x)))}>{Object.entries(TARGETS).filter(([k]) => places[k]?.length).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
     <select aria-label="Nơi" value={g.target} onChange={(e) => set(value.map((x, k) => (k === i ? { ...x, target: e.target.value } : x)))}>{places[g.type]!.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>
     {limits && g.type === 'location' && <label className="mini">Tối đa mỗi ngày<input type="number" min={0} value={g.kpi_daily} onChange={(e) => set(value.map((x, k) => (k === i ? { ...x, kpi_daily: Number(e.target.value) } : x)))} /></label>}
     <button type="button" className="icon" aria-label="Bỏ nơi này" onClick={() => set(value.filter((_, k) => k !== i))}>✕</button></div>)}

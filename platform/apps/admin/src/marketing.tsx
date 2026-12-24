@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, download, Row } from './api';
 import { Contents, Days, hasPlan, Hours, Places, TARGETS, Where } from './contents';
 import { alertError, can, Share, useLoad, User } from './pages';
-import { Networks, plansToSave } from './network-campaigns';
+import { isWifi, Limits, Networks, plansToSave, wifiError, wifiOf, wifiTargets } from './network-campaigns';
 import { Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
 type Props = { me: User };
@@ -69,6 +69,8 @@ export function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDon
   const wards = [...new Set(ready.locations.map((l) => l.ward).filter(Boolean))] as string[];
   const places: Places = {
     location: ready.locations.map((l) => [l.id, l.name]), network: ready.networks.map((n) => [n.id, n.name]), category: ready.categories.map((c) => [c.id, c.name]), ward: wards.map((w) => [w, w]),
+    // AP đã xóa mà chiến dịch còn chọn: hiện ra để người dùng bỏ đi, vì bỏ hết nơi thì chiến dịch lại chạy ở mọi nơi.
+    ap: initial.targets.filter((g: Row) => g.type === 'ap' && !g.network_id).map((g: Row) => [g.target, 'AP đã xóa']),
   };
   // Trang đang dùng nhưng đã lưu trữ hoặc mất duyệt: vẫn hiện tên, không cho chọn mới.
   const pages = [...ready.creatives, ...made, ...(initial.creatives ?? []).filter((c: Row) => !ready.creatives.some((x) => x.id === c.creative_id)).map((c: Row) => ({ id: c.creative_id, name: `${c.name} (chưa dùng được)`, kinds: [], blocked: true }))];
@@ -78,24 +80,28 @@ export function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDon
       <Contents value={v} set={set} pages={pages} places={places} hours={now.day_parts} split={now.split} onCreate={(p) => setMade((old) => [...old, p])} /> },
     ...(now.creatives.length > 1 && !now.creatives.some(hasPlan) ? [{ name: 'split', label: 'Cách chia nội dung', type: 'select' as const, required: true, options: Object.entries(SPLITS).map(([value, x]) => ({ value, label: x[0] })), help: SPLITS[now.split]![1] }] : []),
     { name: 'starts_on', label: 'Từ ngày', type: 'date', required: true, half: true }, { name: 'ends_on', label: 'Đến hết ngày', type: 'date', required: true, half: true },
-    { name: 'wifi', label: 'Chạy ở mạng WiFi nào', type: 'custom', help: now.wifi.picked.length ? undefined : now.targets.length ? 'Chỉ chạy ở các nơi đã chọn trong "Tùy chọn thêm".' : 'Chưa chọn mạng nào thì chạy ở mọi mạng WiFi.', render: (v, set) => <Networks value={v} set={set} networks={places.network!} /> },
+    { name: 'wifi', label: 'Chạy ở mạng WiFi nào', type: 'custom', help: now.wifi.picked.length ? undefined : now.targets.length ? 'Chỉ chạy ở các nơi đã chọn trong "Tùy chọn thêm".' : 'Chưa chọn mạng nào thì chạy ở mọi mạng WiFi.', render: (v, set) => <Networks value={v} set={set} networks={ready.networks} /> },
     { name: 'targets', label: 'Chọn theo địa điểm, loại hoặc khu vực', extra: true, section: 'Nơi khác', type: 'custom', help: now.wifi.picked.length ? 'Chạy thêm ở các nơi này, ngoài các mạng WiFi đã chọn ở trên.' : 'Chọn theo loại hoặc xã phường thì địa điểm thêm sau cũng được áp dụng.', render: (v: Row[], set) => <Where value={v} set={set} places={{ ...places, network: [] }} limits /> },
     { name: 'audience', extra: true, label: 'Ai được xem', type: 'custom', section: 'Đối tượng', render: (v: Row | null, set) => v ? <Rules value={v} set={set} remove={() => set(null)} choices={ready} /> : <><p className="muted">Mọi khách.</p><button type="button" className="link" onClick={() => set({ op: 'and', rules: [fresh('os', ready)] })}>Chỉ hiện cho một nhóm khách</button></> },
     { name: 'weekdays', label: 'Ngày trong tuần', extra: true, section: 'Ngày và giờ', type: 'custom', render: (v: number[], set) => <Days value={v} set={set} /> },
     { name: 'day_parts', label: 'Khung giờ', extra: true, type: 'custom', help: 'Không có khung nào thì chạy cả ngày. Nhập 24:00 cho cuối ngày.', render: (v: Row[], set) => <Hours value={v} set={set} /> },
     { name: 'kpi_total', extra: true, label: 'Tổng lượt bấm tối đa', section: 'Giới hạn và ưu tiên', type: 'number', half: true, help: '0 = không giới hạn.' }, { name: 'kpi_daily', extra: true, label: 'Lượt bấm tối đa mỗi ngày', type: 'number', half: true, help: '0 = không giới hạn.' },
     { name: 'priority', extra: true, label: 'Ưu tiên (1 đến 10)', type: 'number', required: true, half: true, help: 'Số lớn được chọn trước.' }, { name: 'freq_cap_daily', extra: true, label: 'Mỗi khách xem tối đa mỗi ngày', type: 'number', half: true, help: '0 = không giới hạn.' },
+    { name: 'session_limits', extra: true, section: 'Phiên của khách vào bằng chiến dịch này', label: 'Thời gian, tốc độ, dung lượng', type: 'custom', help: 'Để trống thì theo sóng, địa điểm và Wifi Network.', render: (x: Row, set) => <Limits value={x} set={set} /> },
     { name: 'brand_user_id', extra: true, section: 'Khác', label: 'Nhà quảng cáo', type: 'picker', source: '/partners?role=brand', labelFrom: 'brand_name', help: 'Tài khoản này xem được số liệu của chiến dịch.' },
     { name: 'landing_url', extra: true, label: 'Trang mở sau khi kết nối', help: 'Để trống thì dùng cấu hình của địa điểm.' },
     { name: 'pixel_partner', extra: true, label: 'Tên đối tác', section: 'Pixel theo dõi của bên thứ ba', help: 'Khách đọc tên này khi được hỏi. Pixel chỉ chạy với khách đánh dấu cho phép, nên số của đối tác thấp hơn số trong báo cáo.' },
     { name: 'pixel_impression', extra: true, label: 'Địa chỉ gọi khi khách xem' }, { name: 'pixel_click', extra: true, label: 'Địa chỉ gọi khi khách kết nối', help: 'Bắt đầu bằng https://. Biến dùng được: {campaign_id}, {location_id}, {ts}.' },
   ];
-  const isNetwork = (g: Row) => g.type === 'network';
-  const v: Row = { ...initial, split: initial.split ?? 'rotate', creatives: initial.creatives ?? [], targets: initial.targets.filter((g: Row) => !isNetwork(g)), wifi: { picked: initial.targets.filter(isNetwork).map((g: Row) => g.target), plans: initial.plans ?? [] } };
+  const v: Row = { ...initial, split: initial.split ?? 'rotate', creatives: initial.creatives ?? [], targets: initial.targets.filter((g: Row) => !isWifi(g)), session_limits: initial.session_limits ?? {}, wifi: wifiOf(initial.targets, initial.plans ?? []) };
   // Sửa chiến dịch đã đặt gì trong phần ít dùng thì mở sẵn, để không ai tưởng là chưa đặt.
-  const customised = !!(v.targets.length || v.audience || v.day_parts?.length || v.weekdays?.length < 7 || v.kpi_total || v.kpi_daily || v.freq_cap_daily || v.priority !== 5 || v.brand_user_id || v.landing_url || v.pixel_partner);
-  return <Form fields={fields} extraOpen={customised} initial={v} onCancel={onClose} submit={(x) => api(x.id ? 'PATCH' : 'POST', `/campaigns${x.id ? `/${x.id}` : ''}`, {
-    ...x, wifi: undefined, targets: [...x.wifi.picked.map((target: string) => ({ type: 'network', target, kpi_daily: 0 })), ...x.targets], networks: plansToSave(x.wifi.plans, x.wifi.picked), split: x.creatives.length > 1 && !x.creatives.some(hasPlan) ? x.split : 'rotate', kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map(({ name: _, approved: _a, ...c }: Row) => c) }).then((r) => onDone(r as Row))} />;
+  const customised = !!(v.targets.length || v.audience || v.day_parts?.length || v.weekdays?.length < 7 || v.kpi_total || v.kpi_daily || v.freq_cap_daily || v.priority !== 5 || v.brand_user_id || v.landing_url || v.pixel_partner || Object.keys(v.session_limits).length);
+  return <Form fields={fields} extraOpen={customised} initial={v} onCancel={onClose} submit={async (x) => {
+    const missing = wifiError(x.wifi);
+    if (missing) throw new Error(missing);
+    onDone(await api<Row>(x.id ? 'PATCH' : 'POST', `/campaigns${x.id ? `/${x.id}` : ''}`, {
+    ...x, wifi: undefined, targets: [...wifiTargets(x.wifi), ...x.targets], networks: plansToSave(x.wifi.plans, x.wifi.picked), split: x.creatives.length > 1 && !x.creatives.some(hasPlan) ? x.split : 'rotate', kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map(({ name: _, approved: _a, ...c }: Row) => c) }));
+  }} />;
 }
 
 const SPLITS: Record<string, [string, string]> = {

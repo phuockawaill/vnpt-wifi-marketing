@@ -481,3 +481,44 @@ test('chiến dịch chọn Wifi Network: hẹn giờ, mục tiêu lượt truy 
   assert.equal((await owner('GET', `${P}/networks/${t.network.id}/campaigns`)).status >= 403, true);
   assert.equal((await put({ network_id: other.network.id })).status, 422);
 });
+
+test('nhiều sóng (SSID) trong một mạng, chiến dịch chọn sóng, chọn thẳng AP và giới hạn phiên riêng', async () => {
+  const ids = [1, 2, 3].map(() => crypto.randomUUID());
+  const net = (ssids) => t.api('PATCH', `${P}/networks/${t.network.id}`, { name: 'Mạng thử', config: { behavior: 'ok' }, session_defaults: {}, ssids });
+  const ssids = [{ id: ids[0], name: 'Sóng Khách' }, { id: ids[1], name: 'Sóng VIP', kind: 'vip', vlan: 20, limits: { duration_min: 240 } }, { id: ids[2], name: 'Nội bộ', kind: 'staff', limits: { duration_min: 600 } }];
+  assert.equal((await net([ssids[0], { ...ssids[1], name: 'Sóng Khách' }])).status, 422, 'trùng tên');
+  assert.equal((await net([{ ...ssids[1], vlan: 5000 }])).status, 422);
+  assert.equal((await net(ssids)).status, 200);
+  assert.equal((await net()).body.ssids.length, 3, 'không gửi thì giữ nguyên');
+  const at = async (ssid, ap = 1) => {
+    const r = await s.call('POST', '/portal/v1/sessions', { body: { network_key: t.network.network_key, query: { client_mac: mac(), ap_mac: `02:aa:00:00:00:0${ap}`, ssid } }, headers: { 'User-Agent': ANDROID } });
+    return [r.body.creative?.blocks[0].text ?? null, r.body.duration_min];
+  };
+  const page = async (text) => (await creative([{ type: 'text', text }, click])).id;
+  const all = await campaign(await page('Chung'), { name: 'Chung', priority: 9 });
+  assert.deepEqual([await at('Sóng Khách'), await at('Sóng VIP'), await at('Nội bộ'), await at('Lạ')], [['Chung', 60], ['Chung', 240], [null, 600], ['Chung', 60]]);
+  const targets = [{ type: 'network', target: t.network.id }];
+  const vip = await campaign(await page('VIP'), { name: 'Cho VIP', priority: 10, targets, networks: [{ network_id: t.network.id, ssids: [ids[1]] }], session_limits: { duration_min: 90 } });
+  assert.deepEqual([await at('Sóng Khách'), await at('Sóng VIP')], [['Chung', 60], ['VIP', 90]]);
+  assert.equal((await t.api('POST', `${P}/campaigns`, { name: 'x', starts_on: day(), ends_on: day(5), creatives: [{ creative_id: await page('x') }], targets, networks: [{ network_id: t.network.id, ssids: [crypto.randomUUID()] }] })).status, 422);
+  const gone = await net([ssids[0]]);
+  assert.deepEqual([gone.status, gone.body.code], [409, 'SSID_IN_USE']);
+  const copy = (await t.api('POST', `${P}/campaigns/${vip.id}/clone`)).body;
+  const got = (await t.api('GET', `${P}/campaigns/${copy.id}`)).body;
+  assert.deepEqual([got.session_limits, got.plans[0].ssids, got.plans[0].ssid_names], [{ duration_min: 90 }, [ids[1]], ['Sóng VIP']]);
+  await stop(vip);
+  // Chọn thẳng AP
+  const aps = (await t.api('GET', `${P}/access-points?network_id=${t.network.id}`)).body.data;
+  const b = aps.find((a) => a.name === 'B');
+  const one = await campaign(await page('Riêng AP B'), { name: 'Riêng AP', priority: 1, targets: [{ type: 'ap', target: b.id }], networks: [{ network_id: t.network.id, starts_at: `${day(-1)}T00:00` }] });
+  assert.deepEqual([(await at('', 1))[0], (await at('', 2))[0]], ['Chung', 'Riêng AP B']);
+  const row = (await t.api('GET', `${P}/campaigns/${one.id}`)).body.targets[0];
+  assert.deepEqual([row.name, row.network_id], ['B', t.network.id]);
+  assert.match((await t.api('GET', `${P}/campaigns/${all.id}/why`)).body.reasons.map((r) => r.text).join(), /"Riêng AP".*tại AP B/);
+  assert.equal((await t.api('GET', `${P}/campaigns/${one.id}/why`)).body.state, 'on');
+  assert.deepEqual((await t.api('GET', `${P}/networks/${t.network.id}/campaigns`)).body.data.map((x) => x.name).sort(), ['Chung', 'Riêng AP']);
+  const own = (await other.api('POST', `${P}/creatives`, { name: 'x', document: { blocks: [click] } })).body;
+  const theirs = await other.api('POST', `${P}/campaigns`, { name: 'x', starts_on: day(), ends_on: day(5), creatives: [{ creative_id: own.id }], targets: [{ type: 'ap', target: b.id }] });
+  assert.deepEqual([theirs.status, theirs.body.title], [422, 'Có nơi áp dụng không còn tồn tại'], JSON.stringify(theirs.body));
+  await stop(one); await stop(all);
+});

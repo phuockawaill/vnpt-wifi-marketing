@@ -13,7 +13,7 @@ import { plansOf, runningAt } from './network-campaigns.js';
 import { ownerOf } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
 import { radiusSecret } from './radius.js';
-import { landingUrl, sessionParams } from './session-params.js';
+import { landingUrl, sessionLimits, sessionParams } from './session-params.js';
 import { httpUrl, normalizeMac } from './util.js';
 
 const base = {
@@ -22,10 +22,17 @@ const base = {
   session_defaults: sessionParams,
   landing_url: landingUrl,
   note: z.string().trim().max(2000).default(''),
+  /** Các sóng mà AP của mạng này cùng phát. Không gửi thì giữ nguyên. */
+  ssids: z.array(z.object({
+    id: z.uuid(), name: z.string().trim().min(1, 'Hãy nhập tên sóng').max(32, 'Tên sóng tối đa 32 ký tự'), kind: z.enum(['guest', 'vip', 'staff']).default('guest'),
+    vlan: z.number().int().min(1, 'VLAN từ 1 đến 4094').max(4094, 'VLAN từ 1 đến 4094').nullable().default(null), limits: sessionLimits.default({}),
+  })).max(16, 'Tối đa 16 sóng').refine((l) => new Set(l.map((x) => x.name)).size === l.length && new Set(l.map((x) => x.id)).size === l.length, 'Tên sóng bị trùng').optional(),
 };
 const createBody = z.object({ ...base, vendor: z.string(), draft: z.string().max(500).optional() });
 const guideBody = z.object({ vendor: z.string(), config: z.record(z.string(), z.string().max(2000)).default({}), draft: z.string().max(500).optional() });
 const updateBody = z.object(base);
+
+export type Ssid = NonNullable<z.infer<typeof updateBody>['ssids']>[number];
 
 export function readSecrets(n: Row): AdapterConfig {
   return n.secrets_enc ? JSON.parse(open('secrets', n.secrets_enc, n.id)) : {};
@@ -106,7 +113,7 @@ export class NetworkController {
     return { data: [...adapters.values()].map((a) => ({
       id: a.id, name: a.displayName, fields: a.configFields, tested: a.tested, limits: a.limits,
       // Hãng có hai cách nối thì chỉ báo cần RADIUS khi không còn cách nào khác.
-      radius: !!a.radius?.({ via: 'api' }), can_list: !!a.devices, radius_on: config.RADIUS_PORT > 0,
+      radius: !!a.radius?.({ via: 'api' }), can_list: !!a.devices, no_ssid: !!a.noSsid, radius_on: config.RADIUS_PORT > 0,
     })) };
   }
 
@@ -128,10 +135,10 @@ export class NetworkController {
     return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
       const id = uuid7();
       const n = await tx.one(
-        `INSERT INTO networks (id, tenant_id, name, network_key, vendor, config, secrets_enc, session_defaults, landing_url, note, created_by, updated_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *, ${DOMAIN.replaceAll('n.tenant_id', 'networks.tenant_id')}`,
+        `INSERT INTO networks (id, tenant_id, name, network_key, vendor, config, secrets_enc, session_defaults, landing_url, note, created_by, updated_by, ssids)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12) RETURNING *, ${DOMAIN.replaceAll('n.tenant_id', 'networks.tenant_id')}`,
         [id, tenantId, b.name, openDraft(tenantId, b.draft), b.vendor, plain, seal('secrets', JSON.stringify(secrets), id),
-          b.session_defaults, b.landing_url, b.note, me.userId]);
+          b.session_defaults, b.landing_url, b.note, me.userId, JSON.stringify(b.ssids ?? [])]);
       await audit(tx, me, 'create', 'network', id, null, n);
       return show(n!);
     }));
@@ -144,11 +151,15 @@ export class NetworkController {
       const old = readSecrets(before);
       // Đổi địa chỉ thiết bị thì phải nhập lại mật khẩu, để mật khẩu đã lưu không bị gửi tới một máy khác.
       const moved = (b.config.url ?? '').trim() !== (before.config.url ?? '') && Object.keys(old).length > 0 && !!before.config.url;
+      const gone = b.ssids ? (before.ssids as Ssid[]).filter((x) => !b.ssids!.some((y) => y.id === x.id)) : [];
+      // Bỏ sóng mà chiến dịch đang chọn thì chiến dịch sẽ âm thầm chạy sai nơi, nên phải sửa chiến dịch trước.
+      const using = gone.length ? await tx.one(`SELECT string_agg(c.name, ', ') AS names FROM network_campaigns p JOIN campaigns c ON c.id = p.campaign_id WHERE p.network_id = $1 AND p.ssids && $2::uuid[] AND c.deleted_at IS NULL`, [id, gone.map((x) => x.id)]) : null;
+      if (using?.names) throw new Problem(409, 'SSID_IN_USE', `Sóng vừa bỏ đang được chọn ở chiến dịch: ${using.names}. Hãy bỏ chọn ở chiến dịch trước.`);
       const { plain, secrets } = splitConfig(adapterOf(before.vendor), b.config, moved ? {} : old, moved);
       const n = await tx.one(
-        `UPDATE networks SET name=$2, config=$3, secrets_enc=$4, session_defaults=$5, landing_url=$6, note=$7, check_failures=0, check_message='', checked_at=NULL, updated_at=now(), updated_by=$8
+        `UPDATE networks SET name=$2, config=$3, secrets_enc=$4, session_defaults=$5, landing_url=$6, note=$7, check_failures=0, check_message='', checked_at=NULL, updated_at=now(), updated_by=$8, ssids=coalesce($9::jsonb, ssids)
           WHERE id=$1 RETURNING *, ${DOMAIN.replaceAll('n.tenant_id', 'networks.tenant_id')}`,
-        [id, b.name, plain, seal('secrets', JSON.stringify(secrets), id), b.session_defaults, b.landing_url, b.note, me.userId]);
+        [id, b.name, plain, seal('secrets', JSON.stringify(secrets), id), b.session_defaults, b.landing_url, b.note, me.userId, b.ssids ? JSON.stringify(b.ssids) : null]);
       const changed = Object.keys(secrets).filter((k) => secrets[k] !== old[k]);
       await audit(tx, me, 'update', 'network', id, before, { ...n, secrets_changed: changed });
       return show(n!);

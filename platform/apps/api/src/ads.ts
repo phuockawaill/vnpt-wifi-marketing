@@ -4,6 +4,7 @@ import { asSystem } from './db.js';
 import { events } from './events.js';
 import { assign, autoShares, tallies } from './experiment.js';
 import type { Pixels } from './pixels.js';
+import type { SessionParams } from './session-params.js';
 import { portalCache } from './portal-cache.js';
 
 /** Một nội dung trong chiến dịch. Phần để trống thì theo chiến dịch. */
@@ -12,7 +13,7 @@ export interface Content {
   starts_on: string | null; ends_on: string | null; weekdays: number[]; day_parts: DayPart[]; targets: Target[];
 }
 interface DayPart { from: string; to: string }
-interface Target { type: 'location' | 'network' | 'category' | 'ward'; target: string }
+interface Target { type: 'location' | 'network' | 'category' | 'ward' | 'ap'; target: string }
 export interface Campaign extends Pixels {
   id: string;
   starts_on: string;
@@ -25,6 +26,7 @@ export interface Campaign extends Pixels {
   freq_cap_daily: number;
   audience: Group | null;
   landing_url: string;
+  session_limits?: Partial<SessionParams>;
   split: 'rotate' | 'test' | 'auto';
   creatives: Content[];
   targets: (Target & { kpi_daily: number })[];
@@ -32,18 +34,25 @@ export interface Campaign extends Pixels {
 }
 /** Cách chạy riêng của chiến dịch ở một Wifi Network. Ngày trong tuần và khung giờ đã đặt thì thay cho phần của chiến dịch ở network đó. */
 export interface Plan {
-  network_id: string; starts_at: string | null; ends_at: string | null; weekdays: number[]; day_parts: DayPart[];
+  network_id: string; ssids: string[]; ssid_names: string[]; starts_at: string | null; ends_at: string | null; weekdays: number[]; day_parts: DayPart[];
   goal_type: 'time' | 'visits' | 'phones' | 'surveys'; goal_value: number; on_goal: 'stop' | 'report'; done: number;
 }
 /** Các Plan của chiến dịch c (thuộc tenant t), kèm số đã đạt tính từ lúc bắt đầu. */
-export const PLANS = `(SELECT coalesce(jsonb_agg(jsonb_build_object('network_id', p.network_id,
+export const PLANS = `(SELECT coalesce(jsonb_agg(jsonb_build_object('network_id', p.network_id, 'ssids', p.ssids,
+    'ssid_names', (SELECT coalesce(jsonb_agg(s->>'name'), '[]') FROM networks n, jsonb_array_elements(n.ssids) s WHERE n.id = p.network_id AND (s->>'id')::uuid = ANY(p.ssids)),
     'starts_at', to_char(p.starts_at, 'YYYY-MM-DD"T"HH24:MI'), 'ends_at', to_char(p.ends_at, 'YYYY-MM-DD"T"HH24:MI'), 'weekdays', p.weekdays, 'day_parts', p.day_parts,
     'goal_type', p.goal_type, 'goal_value', p.goal_value, 'on_goal', p.on_goal, 'done', CASE WHEN p.goal_type = 'time' THEN 0 ELSE
       (SELECT CASE WHEN p.goal_type = 'phones' THEN count(DISTINCT e.device_hash) ELSE count(*) END FROM events e
         WHERE e.campaign_id = p.campaign_id AND e.network_id = p.network_id AND e.ts >= coalesce(p.starts_at AT TIME ZONE t.timezone, p.since)
           AND e.type = CASE WHEN p.goal_type = 'surveys' THEN 'survey_submit' ELSE 'auth_success' END AND (p.goal_type <> 'phones' OR e.auth_method = 'otp')) END)), '[]')
   FROM network_campaigns p WHERE p.campaign_id = c.id)`;
-export interface Place { network_id: string; location_id: string | null; category: string; ward: string }
+export interface Place {
+  network_id: string; location_id: string | null; category: string; ward: string;
+  /** AP khách đang nối vào. `ap_ids` là mọi AP của địa điểm, dùng khi chỉ hỏi chiến dịch có chạy ở địa điểm đó không. */
+  ap_id?: string | null; ap_ids?: string[];
+  /** Mã sóng khách đang dùng, null khi không nhận ra. Không có trường này thì không xét tới sóng. */
+  ssid?: string | null;
+}
 export interface Clock { day: string; weekday: number; minute: number }
 export interface Counts { total: number; day: number; here: number }
 
@@ -80,9 +89,11 @@ const scheduleAt = (c: Campaign, p: Place): Schedule => {
 export const isOnAirAt = (c: Campaign, p: Place, now: Clock) => isOnAir(scheduleAt(c, p), now) && inWindow(planAt(c, p), now);
 
 export function appliesTo(c: { targets: Target[] }, p: Place) {
-  return !c.targets.length || c.targets.some((t) => t.target === (
-    t.type === 'location' ? p.location_id : t.type === 'network' ? p.network_id : t.type === 'category' ? p.category : p.ward));
+  return !c.targets.length || c.targets.some((t) => (t.type === 'ap' && p.ap_ids?.includes(t.target)) || t.target === (
+    t.type === 'ap' ? p.ap_id : t.type === 'location' ? p.location_id : t.type === 'network' ? p.network_id : t.type === 'category' ? p.category : p.ward));
 }
+/** Thứ hạng khi nhiều chiến dịch cùng chạy được ở một nơi: chiến dịch chọn thẳng AP này đứng trên, rồi tới số ưu tiên. */
+export const rankAt = (c: Campaign, p: Place) => c.priority + (p.ap_id && c.targets.some((t) => t.type === 'ap' && t.target === p.ap_id) ? 100 : 0);
 /** Các nội dung của chiến dịch được hiện ở nơi này, lúc này. */
 export const contentsFor = (c: Campaign, p: Place, now: Clock) => c.creatives.filter((x) => appliesTo(x, p) && isOnAir(x, now));
 const dailyHere = (c: Campaign, p: Place) => c.targets.find((t) => t.type === 'location' && t.target === p.location_id)?.kpi_daily ?? 0;
@@ -101,7 +112,7 @@ export function weighted<T>(items: T[], weight: (x: T) => number, random: () => 
   return items.at(-1)!;
 }
 
-export type Blocker = 'creative' | 'content' | 'place' | 'not_started' | 'ended' | 'weekday' | 'hour' | 'kpi_total' | 'kpi_daily' | 'kpi_here' | 'net_time' | 'net_goal';
+export type Blocker = 'creative' | 'content' | 'place' | 'not_started' | 'ended' | 'weekday' | 'hour' | 'kpi_total' | 'kpi_daily' | 'kpi_here' | 'net_time' | 'net_goal' | 'ssid';
 /** Những gì đang ngăn chiến dịch hiện ở một nơi, chưa xét tới từng khách. Cổng khách và nút "Vì sao chưa hiện?" cùng dùng hàm này. */
 export function blockers(c: Campaign, place: Place, now: Clock, n: Counts): Blocker[] {
   const out: Blocker[] = [];
@@ -116,6 +127,7 @@ export function blockers(c: Campaign, place: Place, now: Clock, n: Counts): Bloc
   else if (!isOnAir(plan, now)) out.push(own?.day_parts.length ? 'net_time' : 'hour');
   else if (!inWindow(own, now)) out.push('net_time');
   if (own && isOver(own)) out.push('net_goal');
+  if (own?.ssids?.length && place.ssid !== undefined && !own.ssids.includes(place.ssid ?? '')) out.push('ssid');
   if (c.creatives.length && !contentsFor(c, place, now).length) out.push('content');
   if (c.kpi_total && n.total >= c.kpi_total) out.push('kpi_total');
   if (c.kpi_daily && n.day >= c.kpi_daily) out.push('kpi_daily');
@@ -129,8 +141,8 @@ export function choose(list: Campaign[], place: Place, guest: GuestProfile, now:
   const fit = list.filter((c) => !blockers(c, place, now, counts(c)).length
     && (!c.freq_cap_daily || seenToday(c) < c.freq_cap_daily) && matches(c.audience, guest));
   if (!fit.length) return null;
-  const top = Math.max(...fit.map((c) => c.priority));
-  const campaign = weighted(fit.filter((c) => c.priority === top), (c) => pacing(c, counts(c).day, now), random);
+  const top = Math.max(...fit.map((c) => rankAt(c, place)));
+  const campaign = weighted(fit.filter((c) => rankAt(c, place) === top), (c) => pacing(c, counts(c).day, now), random);
   const contents = contentsFor(campaign, place, now);
   const creative = campaign.split === 'rotate' ? weighted(contents, (x) => x.weight, random) : assign(campaign.id, device, contents, (x) => x.weight);
   return { campaign, creative };
@@ -217,7 +229,7 @@ export async function activeCampaigns(tenantId: string, timezone: string): Promi
   const hit = await portalCache.get(`c:${tenantId}`, async () => {
     await events.flush(); // để số đã đạt của mục tiêu tính cả những khách vừa vào
     const list = await asSystem((tx) => tx.rows<any>(
-      `SELECT c.id, c.starts_on, c.ends_on, c.weekdays, c.day_parts, c.priority, c.kpi_total, c.kpi_daily, c.freq_cap_daily, c.audience, c.landing_url, c.split, c.pixel_partner, c.pixel_impression, c.pixel_click,
+      `SELECT c.id, c.starts_on, c.ends_on, c.weekdays, c.day_parts, c.priority, c.kpi_total, c.kpi_daily, c.freq_cap_daily, c.audience, c.landing_url, c.session_limits, c.split, c.pixel_partner, c.pixel_impression, c.pixel_click,
               (SELECT coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'version_id', v.id, 'weight', cc.weight, 'document', v.document,
                         'starts_on', cc.starts_on, 'ends_on', cc.ends_on, 'weekdays', cc.weekdays, 'day_parts', cc.day_parts, 'targets', cc.targets)), '[]')
                  FROM campaign_creatives cc JOIN creatives r ON r.id = cc.creative_id JOIN creative_versions v ON v.id = r.approved_version_id

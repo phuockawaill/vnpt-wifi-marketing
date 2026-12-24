@@ -40,7 +40,7 @@ const body = z.object({ ...place, ...fields, ...position }).superRefine(checkMac
   .refine((a) => (a.lat === null) === (a.lng === null), { path: ['pos'], message: 'Hãy nhập đủ vĩ độ và kinh độ' });
 type Ap = z.infer<typeof body>;
 const importRow = z.object({ location: z.string().trim().min(1, 'Hãy nhập tên địa điểm'), ...fields }).superRefine(checkMacs);
-const query = listQuery.extend({ location_id: z.uuid().optional(), ward: z.string().trim().max(100).optional() });
+const query = listQuery.extend({ location_id: z.uuid().optional(), ward: z.string().trim().max(100).optional(), network_id: z.uuid().optional() });
 const deviceBody = z.object({
   ...place,
   devices: z.array(z.object({ mac, name: text(200), model: text(100) })).min(1, 'Hãy chọn ít nhất một AP').max(2000),
@@ -159,9 +159,9 @@ export class AccessPointController {
     return inTenant(me, async (tx) => page(await tx.rows(
       `${SELECT} WHERE a.deleted_at IS NULL AND ($2::uuid IS NULL OR (${ORDER}) > (SELECT ${ORDER} FROM access_points a JOIN locations l ON l.id = a.location_id WHERE a.id = $2)) AND ($3::uuid IS NULL OR a.location_id = $3)
           AND ($4::uuid IS NULL OR l.owner_user_id = $4)
-          AND ($6::text IS NULL OR l.ward = $6)
+          AND ($6::text IS NULL OR l.ward = $6) AND ($7::uuid IS NULL OR l.network_id = $7)
           AND (a.name ILIKE $1 OR l.name ILIKE $1 OR l.ward ILIKE $1 OR EXISTS (SELECT 1 FROM ap_macs m WHERE m.ap_id = a.id AND m.mac::text ILIKE $1))
-        ORDER BY ${ORDER} LIMIT $5`, [like(q.q), q.cursor ?? null, q.location_id ?? null, ownerOf(me), q.limit + 1, q.ward ?? null]), q.limit));
+        ORDER BY ${ORDER} LIMIT $5`, [like(q.q), q.cursor ?? null, q.location_id ?? null, ownerOf(me), q.limit + 1, q.ward ?? null, q.network_id ?? null]), q.limit));
   }
 
   @Need('location:write') @Get('template')

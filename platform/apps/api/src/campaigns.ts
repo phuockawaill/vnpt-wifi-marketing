@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } fr
 import { z } from 'zod';
 import { appliesTo, PLANS } from './ads.js';
 import { dayParts, STATE, weekdays } from './campaign-parts.js';
-import { PLAN_COLUMNS, plansBody, savePlans } from './network-campaigns.js';
+import { PLACES, PLAN_COLUMNS, plansBody, savePlans } from './network-campaigns.js';
 import { audienceRules, leavesOf } from './audience.js';
 import { uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
@@ -11,13 +11,13 @@ import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Prob
 import { CATEGORIES, ownerOf } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
 import { hasPixel, pixelUrl } from './pixels.js';
-import { landingUrl } from './session-params.js';
+import { landingUrl, sessionLimits } from './session-params.js';
 import { emit } from './webhooks.js';
 import { whyNotShown } from './why.js';
 
 const count = z.number().int().min(0).max(1_000_000_000).default(0);
 const priority = z.number().int().min(1).max(10);
-const place = z.object({ type: z.enum(['location', 'network', 'category', 'ward']), target: z.string().trim().min(1).max(100) });
+const place = z.object({ type: z.enum(['location', 'network', 'category', 'ward', 'ap']), target: z.string().trim().min(1).max(100) });
 /** Nội dung trong chiến dịch. Ngày, giờ, nơi để trống thì theo chiến dịch. */
 const content = z.object({
   creative_id: z.uuid(), weight: z.number().int().min(1).max(100).default(1),
@@ -34,6 +34,7 @@ const body = z.object({
   kpi_total: count, kpi_daily: count, freq_cap_daily: count,
   audience: audienceRules.nullable().default(null),
   landing_url: landingUrl,
+  session_limits: sessionLimits.default({}),
   pixel_partner: z.string().trim().max(100).default(''), pixel_impression: pixelUrl, pixel_click: pixelUrl,
   split: z.enum(['rotate', 'test', 'auto']).default('rotate'),
   creatives: z.array(content).min(1, 'Hãy thêm ít nhất một nội dung').max(20),
@@ -50,7 +51,7 @@ const winnerBody = z.object({ creative_id: z.uuid() });
 const query = listQuery.extend({ location_id: z.uuid().optional(), status: z.enum(['draft', 'scheduled', 'running', 'paused', 'completed', 'expired']).optional() });
 
 const CONTENT = 'creative_id, weight, position, starts_on, ends_on, weekdays, day_parts, targets';
-const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url', 'split', 'pixel_partner', 'pixel_impression', 'pixel_click'] as const;
+const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url', 'split', 'pixel_partner', 'pixel_impression', 'pixel_click', 'session_limits'] as const;
 const values = (b: CampaignBody) => COLUMNS.map((c) => (c === 'day_parts' || c === 'audience' ? b[c] && JSON.stringify(b[c]) : b[c]));
 
 const SELECT = `SELECT c.*, ${STATE} AS state, u.full_name AS brand_name,
@@ -60,8 +61,9 @@ const SELECT = `SELECT c.*, ${STATE} AS state, u.full_name AS brand_name,
     (SELECT coalesce(jsonb_agg(jsonb_build_object('creative_id', r.id, 'name', r.name, 'weight', cc.weight, 'approved', r.approved_version_id IS NOT NULL,
         'starts_on', cc.starts_on, 'ends_on', cc.ends_on, 'weekdays', cc.weekdays, 'day_parts', cc.day_parts, 'targets', cc.targets) ORDER BY cc.position, r.id), '[]')
        FROM campaign_creatives cc JOIN creatives r ON r.id = cc.creative_id WHERE cc.campaign_id = c.id) AS creatives,
-    (SELECT coalesce(jsonb_agg(jsonb_build_object('type', g.type, 'target', g.target, 'kpi_daily', g.kpi_daily, 'name', coalesce(l.name, n.name)) ORDER BY g.type, g.target), '[]')
+    (SELECT coalesce(jsonb_agg(jsonb_build_object('type', g.type, 'target', g.target, 'kpi_daily', g.kpi_daily, 'name', coalesce(l.name, n.name, a.name), 'network_id', (SELECT x.network_id FROM locations x WHERE x.id = a.location_id AND a.deleted_at IS NULL)) ORDER BY g.type, g.target), '[]')
        FROM campaign_targets g LEFT JOIN locations l ON g.type = 'location' AND l.id::text = g.target LEFT JOIN networks n ON g.type = 'network' AND n.id::text = g.target
+              LEFT JOIN access_points a ON g.type = 'ap' AND a.id::text = g.target
       WHERE g.campaign_id = c.id) AS targets, ${PLANS} AS plans
   FROM campaigns c JOIN tenants t ON t.id = c.tenant_id LEFT JOIN users u ON u.id = c.brand_user_id`;
 
@@ -81,7 +83,7 @@ export class CampaignController {
     if (ids.length !== b.creatives.length || found !== ids.length) throw bad('creatives', 'Danh sách trang quảng cáo bị trùng hoặc không còn');
     for (const [field, g] of [...b.targets.map((g) => ['targets', g] as const), ...b.creatives.flatMap((c) => c.targets.map((g) => ['creatives', g] as const))]) {
       const ok = g.type === 'category' ? g.target in CATEGORIES : g.type === 'ward' ? true
-        : z.uuid().safeParse(g.target).success && await tx.one(`SELECT 1 FROM ${g.type === 'location' ? 'locations' : 'networks'} WHERE id = $1 AND deleted_at IS NULL`, [g.target]);
+        : z.uuid().safeParse(g.target).success && await tx.one(`SELECT 1 FROM ${{ location: 'locations', network: 'networks', ap: 'access_points' }[g.type as 'ap']} WHERE id = $1 AND deleted_at IS NULL`, [g.target]);
       if (!ok) throw bad(field, 'Có nơi áp dụng không còn tồn tại');
     }
     for (const r of leavesOf(b.audience)) if (r.field === 'segment' && !(z.uuid().safeParse(r.value).success && await tx.one('SELECT 1 FROM segments WHERE id = $1 FOR SHARE', [r.value]))) throw bad('audience', 'Nhóm khách đã chọn không còn');
@@ -91,7 +93,9 @@ export class CampaignController {
       FROM jsonb_to_recordset($3::jsonb) AS x(creative_id uuid, weight int, position int, starts_on date, ends_on date, weekdays int[], day_parts jsonb, targets jsonb)`, [tenantId, id, JSON.stringify(b.creatives.map((c, position) => ({ ...c, position })))]);
     await tx.count(`INSERT INTO campaign_targets (tenant_id, campaign_id, type, target, kpi_daily) SELECT $1, $2, type, target, kpi_daily FROM jsonb_to_recordset($3::jsonb) AS x(type text, target text, kpi_daily int)
       ON CONFLICT (campaign_id, type, target) DO NOTHING`, [tenantId, id, JSON.stringify(b.targets)]);
-    await savePlans(tx, tenantId, { id, starts_on: b.starts_on, ends_on: b.ends_on, networks: b.targets.filter((g) => g.type === 'network').map((g) => g.target) }, b.networks);
+    // Chọn thẳng AP thì giờ và mục tiêu đặt ở network của AP đó.
+    const viaAp = await tx.rows('SELECT DISTINCT l.network_id FROM access_points a JOIN locations l ON l.id = a.location_id WHERE a.id = ANY($1::uuid[])', [b.targets.filter((g) => g.type === 'ap').map((g) => g.target)]);
+    await savePlans(tx, tenantId, { id, starts_on: b.starts_on, ends_on: b.ends_on, networks: [...b.targets.filter((g) => g.type === 'network').map((g) => g.target), ...viaAp.map((x) => x.network_id)] }, b.networks);
   }
   private async checkRunnable(tx: Tx, id: string) {
     const c = (await tx.one(
@@ -113,7 +117,7 @@ export class CampaignController {
       if (me.role !== 'location_owner' && !q.location_id) return p;
       // Chủ địa điểm chỉ thấy chiến dịch áp dụng cho địa điểm của mình; lọc theo địa điểm cũng dùng đúng quy tắc của cổng khách.
       const places = await tx.rows<any>(
-        'SELECT id AS location_id, network_id, category, ward FROM locations WHERE ($1::uuid IS NULL OR owner_user_id = $1) AND ($2::uuid IS NULL OR id = $2) AND deleted_at IS NULL', [ownerOf(me), q.location_id ?? null]);
+        `${PLACES} WHERE ($1::uuid IS NULL OR l.owner_user_id = $1) AND ($2::uuid IS NULL OR l.id = $2) AND l.deleted_at IS NULL`, [ownerOf(me), q.location_id ?? null]);
       return { ...p, data: p.data.filter((c) => places.some((l) => appliesTo(c as any, l))) };
     });
   }
@@ -121,7 +125,7 @@ export class CampaignController {
   @Need('campaign:write') @Post()
   create(@Me() me: Actor, @Body(valid(body)) b: CampaignBody) {
     return inTenant(me, async (tx, tenantId) => {
-      const c = await tx.one(`INSERT INTO campaigns (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')},$17,$18,$19,$19) RETURNING *`,
+      const c = await tx.one(`INSERT INTO campaigns (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')},$18,$19,$20,$20) RETURNING *`,
         [...values(b), uuid7(), tenantId, me.userId]);
       await this.saveLinks(tx, tenantId, c!.id, b);
       await audit(tx, me, 'create', 'campaign', c!.id, null, { ...c, creatives: b.creatives, targets: b.targets, networks: b.networks });
@@ -136,7 +140,7 @@ export class CampaignController {
       const old = (await tx.rows('SELECT creative_id FROM campaign_creatives WHERE campaign_id = $1', [id])).map((x) => x.creative_id);
       const same = before.split !== 'rotate' && old.length === b.creatives.length && b.creatives.every((x) => old.includes(x.creative_id));
       const since = b.split === 'rotate' ? null : same ? before.split_since : before.status === 'active' ? new Date() : null;
-      const c = await tx.one(`UPDATE campaigns SET ${COLUMNS.map((k, i) => `${k}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$17, split_since=$18 WHERE id=$19 RETURNING *`, [...values(b), me.userId, since, id]);
+      const c = await tx.one(`UPDATE campaigns SET ${COLUMNS.map((k, i) => `${k}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$18, split_since=$19 WHERE id=$20 RETURNING *`, [...values(b), me.userId, since, id]);
       await this.saveLinks(tx, tenantId, id, b);
       if (c!.status === 'active') await this.checkRunnable(tx, id);
       await audit(tx, me, 'update', 'campaign', id, before, { ...c, creatives: b.creatives, targets: b.targets, networks: b.networks });
@@ -165,7 +169,7 @@ export class CampaignController {
     const c = await tx.one(`${SELECT} WHERE c.id = $1 AND c.deleted_at IS NULL AND ($2::uuid IS NULL OR c.brand_user_id = $2)`, [id, me.role === 'brand' ? me.userId : null]);
     if (!c) throw notFound('chiến dịch');
     if (me.role === 'location_owner') {
-      const places = await tx.rows<any>('SELECT id AS location_id, network_id, category, ward FROM locations WHERE owner_user_id = $1 AND deleted_at IS NULL', [me.userId]);
+      const places = await tx.rows<any>(`${PLACES} WHERE l.owner_user_id = $1 AND l.deleted_at IS NULL`, [me.userId]);
       if (!places.some((l) => appliesTo(c as any, l))) throw notFound('chiến dịch');
     }
     return c;

@@ -170,3 +170,16 @@ test('Wifi Network có giờ hẹn, mục tiêu và nơi chạy riêng', async (
   assert.match(why({ starts_at: '2026-12-23T08:00' }).reasons[0].help, /08:00 Thứ Tư, 23\/12\/2026/);
   assert.deepEqual(one(why({ day_parts: evening }, { day_parts: morning })), ['partly', 'Đang ngoài khung giờ 06:00 đến 09:00']);
 });
+
+test('chọn sóng (SSID) và chọn thẳng AP', async () => {
+  const { explain } = await import('../dist/why.js');
+  const plan = { network_id: 'n1', ssids: ['s1'], ssid_names: ['Sóng Khách'], starts_at: null, ends_at: null, weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], goal_type: 'time', goal_value: 0, on_goal: 'stop', done: 0 };
+  const at = (list, o) => pick(list, { place: { ...place, ...o } });
+  const guest = make({ plans: [plan] });
+  assert.deepEqual([at([guest], { ssid: 's1' }), at([guest], { ssid: 's2' }), at([guest], { ssid: null }), at([guest], { ssid: 's2', network_id: 'n2' })], ['c', null, null, 'c'], 'chỉ xét sóng ở đúng mạng đã đặt');
+  const all = make({ id: 'all', priority: 10 }), vip = make({ id: 'vip', priority: 1, targets: [{ type: 'ap', target: 'a1' }] });
+  assert.deepEqual([at([all, vip], { ap_id: 'a1' }), at([all, vip], { ap_id: 'a2' }), at([vip], { ap_id: null })], ['vip', 'all', null], 'AP chọn thẳng đứng trên số ưu tiên, và không lan sang AP khác');
+  const spots = [{ ...place, name: 'Chợ' }, { ...place, ap_id: 'a1', name: 'AP Khu VIP' }];
+  const r = explain({ campaign: all, status: 'active', licensed: true, pendingCreatives: [], now, spots, withoutAp: [], rivals: [{ campaign: vip, name: 'Ưu đãi' }], counts: zero, showRivals: true, canEdit: true });
+  assert.equal(r.state, 'partly'); assert.match(r.reasons[0].text, /"Ưu đãi".*tại AP Khu VIP/); assert.match(r.reasons[0].help, /chọn thẳng AP này/);
+});

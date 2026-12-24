@@ -1,4 +1,4 @@
-import { activeCampaigns, Blocker, blockers, Campaign, Clock, clockAt, contentsFor, counters, Counts, isOnAir, isOnAirAt, Place } from './ads.js';
+import { activeCampaigns, Blocker, blockers, Campaign, Clock, clockAt, contentsFor, counters, Counts, isOnAir, isOnAirAt, Place, rankAt } from './ads.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor } from './http.js';
 import { ownerOf } from './locations.js';
@@ -95,7 +95,7 @@ export function explain(o: {
 
   // Chỉ mức ưu tiên cao nhất được hiện. Chiến dịch thắng có giới hạn đối tượng hay tần suất thì vẫn còn khách cho chiến dịch này.
   const open = inScope.filter((x) => !['kpi_here', 'net_time', 'net_goal'].some((b) => x.blocked.includes(b as Blocker)) && !empty.includes(x));
-  const beaten = open.map((x) => ({ spot: x.spot, by: o.rivals.filter((r) => r.campaign.id !== c.id && r.campaign.priority > c.priority && !blockers(r.campaign, x.spot, now, o.counts(r.campaign, x.spot)).length) }));
+  const beaten = open.map((x) => ({ spot: x.spot, by: o.rivals.filter((r) => r.campaign.id !== c.id && rankAt(r.campaign, x.spot) > rankAt(c, x.spot) && !blockers(r.campaign, x.spot, now, o.counts(r.campaign, x.spot)).length) }));
   const takesAll = (r: Rival) => !r.campaign.audience && !r.campaign.freq_cap_daily;
   const lost = beaten.filter((x) => x.by.some(takesAll));
   const shared = beaten.filter((x) => x.by.length && !x.by.some(takesAll));
@@ -104,15 +104,19 @@ export function explain(o: {
     const seen = new Map(list.flatMap((x) => x.by).map((r) => [r.campaign.id, `"${r.name}" (ưu tiên ${r.campaign.priority})`]));
     return names([...seen.values()]).replace('nơi khác', 'chiến dịch khác');
   };
-  const raise = todo(`Chiến dịch này có ưu tiên ${c.priority}. Tăng lên bằng hoặc cao hơn nếu muốn hiện.`);
+  // Chiến dịch chọn thẳng AP thì đứng trên bất kể số ưu tiên, nên tăng ưu tiên không giải quyết được.
+  const raise = (list: typeof beaten) => (list.every((x) => x.by.every((r) => r.campaign.priority <= c.priority))
+    ? todo('Chiến dịch đó chọn thẳng AP này nên luôn hiện trước ở đây. Muốn hiện thì cho chiến dịch này chọn thẳng AP này.')
+    : todo(`Chiến dịch này có ưu tiên ${c.priority}. Tăng lên bằng hoặc cao hơn nếu muốn hiện.`));
   const at = (list: typeof beaten) => (list.length === inScope.length ? '' : ` tại ${names(list.map((x) => x.spot.name))}`);
-  if (lost.length) add(lost.length === open.length ? 'stop' : 'part', `${who(lost)} được ưu tiên hơn${at(lost)}`, raise, 'priority');
-  if (shared.length) add('part', `${who(shared)} được ưu tiên hơn với một phần khách${at(shared)}`, raise, 'priority');
+  if (lost.length) add(lost.length === open.length ? 'stop' : 'part', `${who(lost)} được ưu tiên hơn${at(lost)}`, raise(lost), 'priority');
+  if (shared.length) add('part', `${who(shared)} được ưu tiên hơn với một phần khách${at(shared)}`, raise(shared), 'priority');
 
+  for (const p of c.plans ?? []) if (p.ssid_names?.length) add('part', `Chỉ hiện khi khách vào sóng ${p.ssid_names.join(', ')}`, 'Vào mạng đó bằng sóng khác thì không thấy chiến dịch này.', 'edit');
   if (c.audience) add('part', 'Chỉ hiện với khách khớp phần "Đối tượng"', 'Điện thoại bạn dùng để thử có thể không khớp. Tuổi, giới tính, số điện thoại chỉ biết được sau khi khách đã khai.', 'edit');
   if (c.freq_cap_daily) add('note', `Mỗi thiết bị thấy tối đa ${c.freq_cap_daily} lần mỗi ngày`, 'Điện thoại bạn dùng để thử có thể đã đủ lượt hôm nay. Hãy thử bằng máy khác.', 'edit');
   const mine = beaten.filter((x) => !x.by.some(takesAll));
-  if (!reasons.some((r) => r.level === 'stop') && mine.some((x) => o.rivals.some((r) => r.campaign.id !== c.id && r.campaign.priority === c.priority && !blockers(r.campaign, x.spot, now, o.counts(r.campaign, x.spot)).length)))
+  if (!reasons.some((r) => r.level === 'stop') && mine.some((x) => o.rivals.some((r) => r.campaign.id !== c.id && rankAt(r.campaign, x.spot) === rankAt(c, x.spot) && !blockers(r.campaign, x.spot, now, o.counts(r.campaign, x.spot)).length)))
     add('note', 'Đang chia lượt với chiến dịch cùng mức ưu tiên', 'Mỗi lần mở cổng khách chỉ hiện một chiến dịch, nên có lúc bạn thấy chiến dịch khác.', 'priority');
 
   const state = reasons.some((r) => r.level === 'stop') ? 'off' : reasons.some((r) => r.level === 'part') ? 'partly' : 'on';
@@ -131,6 +135,11 @@ export async function whyNotShown(tx: Tx, me: Actor, tenantId: string, c: Row) {
     `SELECT l.id AS location_id, l.network_id, l.category, l.ward, l.name,
             EXISTS (SELECT 1 FROM access_points a JOIN ap_macs m ON m.ap_id = a.id WHERE a.location_id = l.id AND a.deleted_at IS NULL) AS has_ap
        FROM locations l WHERE l.deleted_at IS NULL AND ($1::uuid IS NULL OR l.owner_user_id = $1) ORDER BY l.name`, [ownerOf(me)]);
+  // AP được chiến dịch nào đó chọn thẳng thì xét riêng, vì chiến dịch đó đứng trên các chiến dịch khác ở AP ấy.
+  const picked = [...new Set([...list, c as unknown as Campaign].flatMap((x) => x.targets.filter((g) => g.type === 'ap').map((g) => g.target)))];
+  const aps = picked.length ? await tx.rows<any>(
+    `SELECT a.id AS ap_id, l.id AS location_id, l.network_id, l.category, l.ward, 'AP ' || a.name AS name FROM access_points a JOIN locations l ON l.id = a.location_id
+      WHERE a.id = ANY($2::uuid[]) AND a.deleted_at IS NULL AND l.deleted_at IS NULL AND ($1::uuid IS NULL OR l.owner_user_id = $1) ORDER BY a.name`, [ownerOf(me), picked]) : [];
   const networks = ownerOf(me) ? [] : await tx.rows<any>('SELECT id, name FROM networks WHERE deleted_at IS NULL ORDER BY name');
   const running = list.find((x) => x.id === c.id);
   const usable = c.creatives.filter((x: Row) => x.approved);
@@ -142,7 +151,7 @@ export async function whyNotShown(tx: Tx, me: Actor, tenantId: string, c: Row) {
   const result = explain({
     campaign, status: c.status, licensed: t.licensed, now, showRivals: me.role !== 'brand', canEdit: me.permissions.includes('campaign:write'),
     pendingCreatives: c.creatives.filter((x: Row) => !x.approved).map((x: Row) => x.name),
-    spots: [...known, ...blind],
+    spots: [...known, ...aps, ...blind],
     withoutAp: places.filter((p) => !p.has_ap && c.targets.length && !blockers(campaign, p, now, zero).includes('place')).map((p) => p.name),
     rivals: list.map((x) => ({ campaign: x, name: titles.get(x.id) ?? '' })),
     counts: (x, p) => (x.id === c.id && !running ? { total: c.clicks, day: c.clicks_today, here: 0 } : counters.of(tenantId, x.id, p.location_id, now.day)),

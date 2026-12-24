@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { adapters, AuthResult, Grant, RedirectContext } from './adapters/index.js';
 import { noteCall } from './adapters/heard.js';
-import { activeCampaigns, countGoal, choose, clockAt, counters } from './ads.js';
+import type { Ssid } from './networks.js';
+import { activeCampaigns, countGoal, choose, clockAt, counters, Place } from './ads.js';
 import { isHttps } from './config.js';
 import { CreativeDocument, find, Method, methodsOf, waitOf } from './creative-doc.js';
 import { baseOf } from './domains.js';
@@ -123,7 +124,7 @@ function needCarrier(block: { carrier: '' | Carrier }, raw: string) {
 }
 
 /** Mọi lỗi ở phần quảng cáo đều không được chặn khách ra Internet: lỗi hay chậm thì trả về null. */
-async function pickAd(n: Row, place: { location_id: string | null; category: string; ward: string }, device: string, ua: ReturnType<typeof parseUserAgent>) {
+async function pickAd(n: Row, place: Omit<Place, 'network_id'>, device: string, ua: ReturnType<typeof parseUserAgent>) {
   if (!n.licensed) return null;
   const work = async () => {
     const list = await activeCampaigns(n.tenant_id, n.timezone);
@@ -224,9 +225,11 @@ export class PortalController {
 
     const ap = ctx.apMac ? await findAp(n.id, ctx.apMac) : null;
     if (!ap) console.warn(`Network ${n.id}: AP ${ctx.apMac ?? '(không gửi MAC)'} chưa khai báo, dùng cấu hình mặc định`);
-    const p: SessionParams = { ...n.session_defaults, ...ap?.session_overrides };
     const ua = parseUserAgent(String(req.headers['user-agent'] ?? ''));
-    const ad = await pickAd(n, { location_id: ap?.location_id ?? null, category: ap?.category ?? '', ward: ap?.ward ?? '' }, device, ua);
+    const ssid = (n.ssids as Ssid[]).find((x) => x.name === ctx.ssid);
+    // Sóng nội bộ dành cho nhân viên nên không hiện quảng cáo.
+    const ad = ssid?.kind === 'staff' ? null : await pickAd(n, { ap_id: ap?.ap_id ?? null, ssid: ssid?.id ?? null, location_id: ap?.location_id ?? null, category: ap?.category ?? '', ward: ap?.ward ?? '' }, device, ua);
+    const p: SessionParams = { ...n.session_defaults, ...ap?.session_overrides, ...ssid?.limits, ...ad?.campaign.session_limits };
     const settings = settingsOf(n.tenant_settings);
     let doc = ad?.creative.document ?? null;
     if (doc) {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { appliesTo, isOver, Plan, PLANS, reached } from './ads.js';
+import { appliesTo, isOver, Place, Plan, PLANS, reached } from './ads.js';
 import { dayParts, STATE, weekdays } from './campaign-parts.js';
 import { Row, Tx } from './db.js';
 import { Problem } from './http.js';
@@ -7,7 +7,7 @@ import { Problem } from './http.js';
 const at = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, 'Hãy chọn đủ ngày và giờ')
   .refine((v) => new Date(`${v}Z`).toJSON()?.startsWith(v), 'Ngày giờ không hợp lệ').nullable().default(null);
 const plan = z.object({
-  network_id: z.uuid(),
+  network_id: z.uuid(), ssids: z.array(z.uuid()).max(16).default([]),
   starts_at: at, ends_at: at, weekdays, day_parts: dayParts,
   goal_type: z.enum(['time', 'visits', 'phones', 'surveys']).default('time'),
   goal_value: z.number().int().min(0).max(1_000_000_000).default(0),
@@ -17,7 +17,7 @@ const plan = z.object({
 export const plansBody = z.array(plan).max(200);
 export type Plans = z.infer<typeof plansBody>;
 
-export const PLAN_COLUMNS = ['network_id', 'starts_at', 'ends_at', 'weekdays', 'day_parts', 'goal_type', 'goal_value', 'on_goal'];
+export const PLAN_COLUMNS = ['network_id', 'ssids', 'starts_at', 'ends_at', 'weekdays', 'day_parts', 'goal_type', 'goal_value', 'on_goal'];
 
 /** Ghi giờ chạy và mục tiêu của chiến dịch ở từng network đã chọn. Dòng đã có thì giữ mốc bắt đầu đếm mục tiêu. */
 export async function savePlans(tx: Tx, tenantId: string, c: { id: string; starts_on: string; ends_on: string; networks: string[] }, list: Plans) {
@@ -29,19 +29,22 @@ export async function savePlans(tx: Tx, tenantId: string, c: { id: string; start
     if (!c.networks.includes(p.network_id)) throw bad('Chỉ đặt giờ và mục tiêu được ở mạng WiFi đã chọn');
     if ((p.starts_at && p.starts_at.slice(0, 10) > c.ends_on) || (p.ends_at && p.ends_at.slice(0, 10) < c.starts_on)) throw bad(`Giờ hẹn ở mạng WiFi nằm ngoài thời gian của chiến dịch (${day(c.starts_on)} đến ${day(c.ends_on)})`);
   }
+  const known = new Map((await tx.rows('SELECT id, ssids FROM networks WHERE id = ANY($1::uuid[])', [ids])).map((n) => [n.id, (n.ssids as { id: string }[]).map((x) => x.id)]));
+  if (list.some((p) => p.ssids.some((x) => !known.get(p.network_id)?.includes(x)))) throw bad('Có sóng WiFi đã chọn không còn. Hãy mở lại chiến dịch.');
   await tx.count('DELETE FROM network_campaigns WHERE campaign_id = $1 AND network_id <> ALL($2::uuid[])', [c.id, ids]);
   await tx.count(
     `INSERT INTO network_campaigns (tenant_id, campaign_id, ${PLAN_COLUMNS.join(', ')}) SELECT $1, $2, ${PLAN_COLUMNS.join(', ')}
-       FROM jsonb_to_recordset($3::jsonb) AS x(network_id uuid, starts_at timestamp, ends_at timestamp, weekdays int[], day_parts jsonb, goal_type text, goal_value int, on_goal text)
+       FROM jsonb_to_recordset($3::jsonb) AS x(network_id uuid, ssids uuid[], starts_at timestamp, ends_at timestamp, weekdays int[], day_parts jsonb, goal_type text, goal_value int, on_goal text)
      ON CONFLICT (network_id, campaign_id) DO UPDATE SET ${PLAN_COLUMNS.slice(1).map((k) => `${k} = excluded.${k}`).join(', ')}`,
     [tenantId, c.id, JSON.stringify(list)]);
 }
 
-interface Spot { network_id: string; location_id: string | null; category: string; ward: string }
+/** Địa điểm ở dạng dùng cho appliesTo. */
+export const PLACES = `SELECT l.id AS location_id, l.network_id, l.category, l.ward, ARRAY(SELECT a.id FROM access_points a WHERE a.location_id = l.id AND a.deleted_at IS NULL) AS ap_ids FROM locations l`;
 const spotsOf = async (tx: Tx) => {
-  const list = await tx.rows<any>('SELECT network_id, id AS location_id, category, ward FROM locations WHERE deleted_at IS NULL') as Spot[];
+  const list = await tx.rows<any>(`${PLACES} WHERE l.deleted_at IS NULL`) as Place[];
   // Network chưa có địa điểm thì vẫn có khách, chỉ là chưa biết ở đâu.
-  return (network: string): Spot[] => [...list.filter((l) => l.network_id === network), { network_id: network, location_id: null, category: '', ward: '' }];
+  return (network: string): Place[] => [...list.filter((l) => l.network_id === network), { network_id: network, location_id: null, category: '', ward: '' }];
 };
 const LIST = `SELECT c.id, c.name, ${STATE} AS state, to_char(now() AT TIME ZONE t.timezone, 'YYYY-MM-DD"T"HH24:MI') AS local_now, c.starts_on, c.ends_on, c.priority, ${PLANS} AS plans,
     (SELECT coalesce(jsonb_agg(jsonb_build_object('type', type, 'target', target)), '[]') FROM campaign_targets g WHERE g.campaign_id = c.id) AS targets

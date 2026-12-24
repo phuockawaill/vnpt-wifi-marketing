@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, download, Row } from './api';
-import { FormGuide, GuideBody, NetworkCampaigns } from './network-campaigns';
+import { FormGuide, GuideBody, NetworkCampaigns, Waves } from './network-campaigns';
 import { PLACE_STATE, Position } from './places';
 import { Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
@@ -123,6 +123,7 @@ export function Networks({ me }: Props) {
   const [verify, setVerify] = useState<Record<string, { ok?: boolean; message: string }>>({});
   const write = can(me, 'network:write');
   const names = Object.fromEntries((adapters?.data ?? []).map((a) => [a.id, a.name]));
+  const noSsid = (vendor: string) => !!adapters!.data.find((a) => a.id === vendor)?.no_ssid;
   const [ads, setAds] = useState<Row | null>(null);
   const done = () => { setEdit(null); setRemove(null); list.reload(); };
   const test = async (n: Row) => {
@@ -141,7 +142,11 @@ export function Networks({ me }: Props) {
     ...(v.vendor && write ? [{ name: 'draft', label: 'Hướng dẫn cấu hình', type: 'custom' as const, section: `Cài đặt trên thiết bị ${names[v.vendor] ?? ''}`, render: (draft: string | undefined, set: (x: unknown) => void) =>
       <FormGuide network={edit?.id} vendor={v.vendor} draft={draft} setDraft={set}
         config={Object.fromEntries(((adapters!.data.find((a) => a.id === v.vendor)?.fields ?? []) as Row[]).filter((f) => f.type === 'select' && v.config?.[f.key]).map((f) => [f.key, v.config[f.key]]))} /> }] : []),
-    ...sessionFields('session_defaults', false), landing, { name: 'note', label: 'Ghi chú', type: 'textarea' },
+    ...sessionFields('session_defaults', false),
+    ...(v.vendor ? [{ name: 'ssids', label: 'Sóng WiFi (SSID)', section: 'Các sóng của mạng', type: 'custom' as const, ...(noSsid(v.vendor)
+      ? { render: () => <p className="muted">{names[v.vendor]} không cho phần mềm biết khách vào sóng nào. Muốn tách sóng khách và sóng VIP thì tạo cho mỗi sóng một Wifi Network.</p> }
+      : { help: 'Chỉ cần khai báo khi AP phát nhiều sóng. Tên phải giống hệt trên thiết bị. VLAN chỉ để ghi nhớ, đặt thật ở thiết bị.', render: (x: Row[] | undefined, set: (s: unknown) => void) => <Waves value={x ?? []} set={set} /> }) }] : []),
+    landing, { name: 'note', label: 'Ghi chú', type: 'textarea' },
   ];
   return (
     <Page title="Wifi Network" intro="Nhóm địa điểm dùng chung một thiết bị điều khiển và một cổng khách."

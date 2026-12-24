@@ -16,4 +16,6 @@ export const sessionOverrides = z.object({
   duration_min: z.number().int().min(1).max(43_200), down_kbps: int(10_000_000), up_kbps: int(10_000_000),
   quota_mb: int(10_000_000), returning_days: int(365),
 }).partial();
+/** Phần một sóng (SSID) hoặc một chiến dịch ghi đè. */
+export const sessionLimits = sessionOverrides.omit({ returning_days: true });
 export const landingUrl = z.union([z.literal(''), z.string().refine((u) => httpUrl(u), 'Địa chỉ phải bắt đầu bằng http:// hoặc https://')]).default('');
