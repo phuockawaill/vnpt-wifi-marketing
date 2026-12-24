@@ -32,6 +32,7 @@ export function PlacesOnMap({ me }: { me: User }) {
       {Object.keys(PLACE_STATE).map((k) => <button key={k} type="button" aria-pressed={state === k} onClick={() => setState(k)}><i style={{ background: PLACE_STATE[k]![2] }} />{PLACE_STATE[k]![1]} {num(data.data.filter((p) => p.state === k).length)}</button>)}</div>
     {lost > 0 && <Notice kind="warn">{num(lost)} địa điểm chưa có tọa độ nên chưa hiện trên bản đồ.{can(me, 'location:write') && <> Mở <Link to="/locations">Địa điểm</Link>, bấm Sửa rồi chọn vị trí.</>}</Notice>}
     <MapOf places={rows} tiles={data.tiles} />
+    <p className="muted">Phóng gần một điểm phát để thấy từng AP, là các chấm vàng.</p>
     {rows.length ? <PlaceTable rows={rows} /> : <div className="empty">Không có địa điểm nào.</div>}
   </Page>;
 }

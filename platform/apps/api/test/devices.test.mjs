@@ -256,3 +256,17 @@ test('AP xếp theo khu vực, điểm phát; thêm AP tạo luôn được nơi
   assert.equal((await add('X', '02:EE:00:00:00:09', { location_id: first.body.location_id, ...spot('Phường Mới', 'x') })).status, 422);
   assert.equal((await t.api('GET', '/api/v1/locations')).body.data.length, 3);
 });
+
+test('AP có tọa độ riêng và hiện trên bản đồ', async () => {
+  const t = await s.tenant('toado', 5);
+  const ap = { name: 'A1', mac_lan: '02:EF:00:00:00:01', lat: 12.6799, lng: 108.0424, new_location: { ward: 'Phường Buôn Ma Thuột', name: 'Chợ', network_id: t.network.id } };
+  const a = await t.api('POST', '/api/v1/access-points', ap);
+  assert.deepEqual([a.status, a.body.lat, a.body.lng], [201, 12.6799, 108.0424]);
+  const status = async () => (await t.api('GET', '/api/v1/locations/status')).body.data[0];
+  assert.deepEqual([(await status()).lat, (await status()).points], [12.6799, [{ id: a.body.id, name: 'A1', lat: 12.6799, lng: 108.0424 }]], 'điểm phát mới lấy luôn vị trí của AP');
+  const patch = (x) => t.api('PATCH', `/api/v1/access-points/${a.body.id}`, { name: 'A1', mac_lan: ap.mac_lan, location_id: a.body.location_id, ...x });
+  assert.equal((await patch({ lat: 12.7 })).status, 422, 'thiếu kinh độ');
+  assert.equal((await patch({ lat: 99, lng: 108 })).status, 422);
+  assert.equal((await patch({})).body.lat, null);
+  assert.deepEqual((await status()).points, []);
+});

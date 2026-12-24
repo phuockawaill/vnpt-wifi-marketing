@@ -36,7 +36,15 @@ export default function PlacesMap({ places, tiles }: { places: Row[]; tiles: Row
       if (p.last_seen_at) line('div', `Khách gần nhất ${fmtTime(p.last_seen_at)}`);
       L.circleMarker([p.lat, p.lng], { radius: 9, color: '#fff', weight: 2, fillColor: PLACE_STATE[p.state]![2], fillOpacity: 1 }).bindPopup(card).bindTooltip(document.createTextNode(p.name) as unknown as HTMLElement).addTo(map);
     }
+    // AP chỉ hiện khi phóng gần, vì các AP của một điểm phát cách nhau vài chục mét.
+    const aps = L.layerGroup();
+    for (const p of places) for (const a of p.points as Row[]) {
+      L.circleMarker([a.lat, a.lng], { radius: 6, color: '#14263d', weight: 2, fillColor: '#ffd24d', fillOpacity: 1 }).bindTooltip(document.createTextNode(`${a.name}, ${p.name}`) as unknown as HTMLElement).addTo(aps);
+    }
+    const near = () => { if (map.getZoom() >= 15) aps.addTo(map); else aps.remove(); };
+    map.on('zoomend', near);
     if (at.length) map.fitBounds(L.latLngBounds(at.map((p) => [p.lat, p.lng])), { padding: [40, 40], maxZoom: 15 });
+    near();
     return () => { map.remove(); };
   }, [places, tiles]);
   return <div ref={box} className="map" role="region" aria-label="Bản đồ địa điểm. Danh sách ở bảng bên dưới." />;

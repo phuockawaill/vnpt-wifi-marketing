@@ -18,7 +18,7 @@ import { CampaignController } from './campaigns.js';
 import { config, isHttps } from './config.js';
 import { CreativeController } from './creatives.js';
 import { asSystem, migrate, pool } from './db.js';
-import { seedDemo } from './demo.js';
+import { seedDemo, seedPositionsDemo } from './demo.js';
 import { seedMarketingDemo } from './demo-marketing.js';
 import { events } from './events.js';
 import { GuestController } from './guests.js';
@@ -71,6 +71,7 @@ await migrate();
 await ensureFirstAdmin();
 if (config.DEMO_PASSWORD && await seedDemo(config.DEMO_PASSWORD)) console.log('Đã nạp dữ liệu giả, tài khoản: demo và demo-chu');
 if (config.DEMO_PASSWORD && await seedMarketingDemo(config.DEMO_PASSWORD)) console.log('Đã nạp chiến dịch, voucher và khách giả, tài khoản: demo-nhanhang');
+if (config.DEMO_PASSWORD && await seedPositionsDemo()) console.log('Đã gắn tọa độ và thêm điểm du lịch cho dữ liệu giả');
 
 const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['error', 'warn'] });
 app.set('trust proxy', config.TRUST_PROXY);

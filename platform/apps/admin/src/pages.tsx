@@ -288,9 +288,11 @@ function PlacePick({ value: v, set, network }: { value: Place; set: (p: unknown)
 
 interface ApActions { add?: (place: Row) => void; edit?: (a: Row) => void; remove?: (a: Row) => void }
 
+const At = ({ at }: { at: Row }) => (typeof at.lat === 'number' ? <small>Tọa độ {at.lat.toFixed(5)}, {at.lng.toFixed(5)}</small> : null);
+
 function ApRow({ a, act }: { a: Row; act: ApActions }) {
   const recent = a.last_seen_at && Date.now() - Date.parse(a.last_seen_at) < 86_400_000;
-  return <li className="ap"><div><span className="strong">{a.name}</span><small>{a.model}</small></div>
+  return <li className="ap"><div><span className="strong">{a.name}</span><small>{a.model}</small><At at={a} /></div>
     <span className="mono">{[a.mac_lan, a.mac_24, a.mac_5].filter(Boolean).map((m: string) => <span key={m}>{m}</span>)}</span>
     <div>{a.last_seen_at ? <Tag kind={recent ? 'ok' : 'warn'}>{recent ? 'Có khách trong 24 giờ' : 'Quá 24 giờ không có khách'}</Tag> : <Tag>Chưa có khách</Tag>}{a.last_seen_at && <small>Khách gần nhất {fmtTime(a.last_seen_at)}</small>}
       {a.reported_at && <small>Thiết bị báo {a.reported_online ? 'đang bật' : <b className="bad">mất kết nối</b>} lúc {fmtTime(a.reported_at)}</small>}</div>
@@ -301,7 +303,7 @@ function ApRow({ a, act }: { a: Row; act: ApActions }) {
 function Spots({ spots, aps, act }: { spots: Row[]; aps: Row[]; act: ApActions }) {
   return <div className="spots">{spots.map((l) => {
     const mine = aps.filter((a) => a.location_id === l.id);
-    return <section key={l.id} className="spot"><header><h3>{l.name}</h3>{l.state && <Tag kind={PLACE_STATE[l.state]![0]}>{PLACE_STATE[l.state]![1]}</Tag>}
+    return <section key={l.id} className="spot"><header><div><h3>{l.name}</h3><At at={l} /></div>{l.state && <Tag kind={PLACE_STATE[l.state]![0]}>{PLACE_STATE[l.state]![1]}</Tag>}
       {act.add && <button className="link" onClick={() => act.add!(l)}>Thêm AP vào đây</button>}</header>
       {mine.length ? <ul>{mine.map((a) => <ApRow key={a.id} a={a} act={act} />)}</ul> : l.aps ? null : <p className="muted">Chưa có AP nào.</p>}</section>;
   })}</div>;
@@ -339,14 +341,14 @@ export function AccessPoints({ me }: Props) {
   const reload = () => { places.reload(); found.reload(); setTurn((n) => n + 1); };
   const done = () => { setEdit(null); setRemove(null); reload(); };
   const open = (a: Row) => { setAdded(''); setEdit(a); };
-  const save = (v: Row) => api(v.id ? 'PATCH' : 'POST', `/access-points${v.id ? `/${v.id}` : ''}`, { ...placeBody(v.place), name: v.name, model: v.model ?? '', note: v.note ?? '', mac_lan: v.mac_lan ?? '', mac_24: v.mac_24 ?? '', mac_5: v.mac_5 ?? '' }).then((a) => {
+  const save = (v: Row) => api(v.id ? 'PATCH' : 'POST', `/access-points${v.id ? `/${v.id}` : ''}`, { ...placeBody(v.place), name: v.name, model: v.model ?? '', note: v.note ?? '', lat: v.pos.lat ?? null, lng: v.pos.lng ?? null, mac_lan: v.mac_lan ?? '', mac_24: v.mac_24 ?? '', mac_5: v.mac_5 ?? '' }).then((a) => {
     setOpened((old) => (old.includes(a.ward) ? old : [...old, a.ward]));
     if (v.id || !again) return done();
     setAdded(`Đã thêm ${a.name} vào ${a.location_name}.`);
     setEdit({ ward: a.ward, location_id: a.location_id, turn: a.id });
     reload();
   });
-  const act: ApActions = write ? { add: (l) => open({ ward: l.ward, location_id: l.id }), edit: open, remove: setRemove } : {};
+  const act: ApActions = write ? { add: (l) => open({ ward: l.ward, location_id: l.id, lat: l.lat, lng: l.lng }), edit: open, remove: setRemove } : {};
   const searching = found.q.trim() !== '';
   const areas = groupBy(places.data?.data ?? [], 'ward').sort(([a], [b]) => byName(a, b));
   const wards = areas.map(([w]) => w);
@@ -373,9 +375,10 @@ export function AccessPoints({ me }: Props) {
             {show && <AreaBody ward={ward} spots={spots} turn={turn} act={act} />}</li>;
         })}</ul>}
       {edit && <Dialog title={edit.id ? 'Sửa AP' : 'Thêm AP'} onClose={() => setEdit(null)}>
-        <Form key={edit.turn} initial={{ ...edit, place: { ward: edit.ward, location_id: edit.location_id } }} onCancel={() => setEdit(null)} fields={[
+        <Form key={edit.turn} initial={{ ...edit, place: { ward: edit.ward, location_id: edit.location_id }, pos: { lat: edit.lat ?? null, lng: edit.lng ?? null } }} onCancel={() => setEdit(null)} fields={[
           { name: 'place', label: 'Nơi đặt', type: 'custom', render: (v, set) => <PlacePick value={v} set={set} /> }, { name: 'name', label: 'Tên AP', required: true },
           { name: 'mac_lan', label: 'MAC LAN', help: 'Cần ít nhất một MAC. Thường in trên nhãn của thiết bị.' }, { name: 'mac_24', label: 'MAC 2.4 GHz', half: true }, { name: 'mac_5', label: 'MAC 5 GHz', half: true },
+          { name: 'pos', label: 'Tọa độ lắp đặt', type: 'custom', help: 'Để trống thì dùng vị trí của điểm phát.', render: (v, set) => <Position value={v} set={set} /> },
           { name: 'model', label: 'Model' }, { name: 'note', label: 'Ghi chú', type: 'textarea' }]}
           submit={save}>{!edit.id && <label className="again"><input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} /> Lưu xong thêm tiếp AP khác ở cùng nơi</label>}{added && <Notice kind="ok">{added}</Notice>}</Form></Dialog>}
       {remove && <Confirm title="Xóa AP" text={`Xóa "${remove.name}"? Khách qua AP này sẽ thấy cấu hình mặc định của Wifi Network.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/access-points/${remove.id}`).then(done)} />}

@@ -14,13 +14,17 @@ export const CATEGORIES = {
 } as const;
 
 const optional = (max: number) => z.string().trim().max(max).default('');
+/** Vĩ độ, kinh độ: để trống cả hai, hoặc nhập đủ cả hai. */
+export const position = {
+  lat: z.number().min(-90, 'Từ -90 đến 90').max(90, 'Từ -90 đến 90').nullable().default(null),
+  lng: z.number().min(-180, 'Từ -180 đến 180').max(180, 'Từ -180 đến 180').nullable().default(null),
+};
 const body = z.object({
   name: z.string().trim().min(1, 'Hãy nhập tên').max(200),
   network_id: z.uuid('Hãy chọn Wifi Network'),
   category: z.enum(Object.keys(CATEGORIES) as [keyof typeof CATEGORIES]).default('other'),
   province: optional(100), ward: optional(100), address: optional(300),
-  lat: z.number().min(-90).max(90).nullable().default(null),
-  lng: z.number().min(-180).max(180).nullable().default(null),
+  ...position,
   owner_user_id: z.uuid().nullable().default(null),
   landing_url: landingUrl,
   session_overrides: sessionOverrides.default({}),
@@ -33,15 +37,15 @@ const query = listQuery.extend({ network_id: z.uuid().optional(), ward: z.string
 export const newPlace = z.object({
   ward: z.string().trim().min(1, 'Hãy nhập tên khu vực').max(100), province: optional(100), name: optional(200), network_id: z.uuid('Hãy chọn Wifi Network'),
 });
-export async function placeIn(tx: Tx, me: Actor, tenantId: string, p: z.infer<typeof newPlace>): Promise<string> {
+export async function placeIn(tx: Tx, me: Actor, tenantId: string, p: z.infer<typeof newPlace>, at: { lat: number | null; lng: number | null }): Promise<string> {
   if (!await tx.one('SELECT 1 FROM networks WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [p.network_id])) {
     throw new Problem(422, 'VALIDATION', 'Dữ liệu chưa hợp lệ', [{ field: 'new_location.network_id', message: 'Không tìm thấy Wifi Network' }]);
   }
   // Gõ lại tên khu vực đã có, khác chữ hoa thường, thì vẫn vào đúng khu vực đó.
   const known = await tx.one(`SELECT ward, province FROM locations WHERE deleted_at IS NULL AND lower(ward) = lower($1) AND ($2 = '' OR lower(province) = lower($2)) ORDER BY id LIMIT 1`, [p.ward, p.province]);
   const l = (await tx.one(
-    `INSERT INTO locations (id, tenant_id, network_id, name, ward, province, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$7) RETURNING *`,
-    [uuid7(), tenantId, p.network_id, p.name || p.ward, known?.ward ?? p.ward, known?.province ?? p.province, me.userId]))!;
+    `INSERT INTO locations (id, tenant_id, network_id, name, ward, province, created_by, updated_by, lat, lng) VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9) RETURNING *`,
+    [uuid7(), tenantId, p.network_id, p.name || p.ward, known?.ward ?? p.ward, known?.province ?? p.province, me.userId, at.lat, at.lng]))!;
   await audit(tx, me, 'create', 'location', l.id, null, l);
   return l.id;
 }
@@ -106,7 +110,8 @@ export class LocationController {
     return inTenant(me, async (tx) => ({
       tiles: { url: config.MAP_TILES, credit: config.MAP_CREDIT, credit_url: config.MAP_CREDIT_URL },
       data: (await tx.rows(
-        `SELECT l.id, l.name, l.address, l.ward, l.province, l.lat, l.lng, n.check_failures >= $2 AS network_down, a.*, e.connections
+        `SELECT l.id, l.name, l.address, l.ward, l.province, l.lat, l.lng, n.check_failures >= $2 AS network_down, a.*, e.connections,
+                (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'lat', p.lat, 'lng', p.lng) ORDER BY p.name), '[]') FROM access_points p WHERE p.location_id = l.id AND p.deleted_at IS NULL AND p.lat IS NOT NULL) AS points
            FROM locations l JOIN networks n ON n.id = l.network_id
            CROSS JOIN LATERAL (SELECT count(*) AS aps, max(last_seen_at) AS last_seen_at,
              count(*) FILTER (WHERE CASE WHEN reported_at > now() - interval '30 minutes' THEN reported_online ELSE last_seen_at > now() - interval '24 hours' END) AS aps_on

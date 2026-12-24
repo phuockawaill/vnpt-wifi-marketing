@@ -30,7 +30,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Hai khu tách biệt về quyền: Hệ thống (đơn vị, license, tài khoản hệ thống, nhật ký hệ thống) và Đơn vị (việc bên trong một đơn vị). Máy chủ xét quyền theo khu ở từng yêu cầu; mỗi lần người của hệ thống vào một đơn vị được ghi vào nhật ký của đơn vị đó.
 - Nhóm quyền cho vai trò Nhân viên: bảy nhóm có sẵn trong đơn vị (Vận hành khai thác, Vận hành, Khai thác, Chăm sóc khách, Duyệt nội dung, Kế toán, Chỉ xem), hai nhóm hệ thống, và nhóm tự tạo với từng mục Không, Xem hoặc Làm. Một người có thể ở nhiều nhóm. Nhân viên hệ thống được giao một số hoặc mọi đơn vị và tự chuyển qua lại. Quản lý tài khoản và nhóm quyền chỉ dành cho Super Admin và quản trị đơn vị.
 - Giao diện Noel cho trang chào khách và trang quản trị (`apps/api/public/noel.js`), tự tắt khi hết ngày 02/01/2027 giờ Việt Nam.
-- Wifi Network, AP xếp theo khu vực (xã, phường) rồi điểm phát (địa điểm). Thêm AP thì chọn hoặc tạo luôn khu vực và điểm phát. Nhập AP từ Excel hoặc CSV, xuất Excel.
+- Wifi Network, AP xếp theo khu vực (xã, phường) rồi điểm phát (địa điểm). Thêm AP thì chọn hoặc tạo luôn khu vực và điểm phát. Mỗi AP có tọa độ riêng, hiện trên bản đồ khi phóng gần. Nhập AP từ Excel hoặc CSV, xuất Excel.
 - Trang quảng cáo dựng theo khối (văn bản, ảnh, slide, video, đếm ngược, liên kết, khảo sát, OTP, voucher), xem trước, phiên bản, gửi duyệt và duyệt.
 - Chiến dịch theo nơi, ngày, khung giờ, đối tượng, chỉ tiêu lượt bấm, tần suất và mức ưu tiên. Thay đổi có hiệu lực ngay ở cổng khách.
 - Voucher: tạo lô, in phiếu kèm mã QR vào WiFi, thu hồi, giới hạn thiết bị và địa điểm.

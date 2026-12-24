@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
-import { newPlace, ownerOf, placeIn } from './locations.js';
+import { newPlace, ownerOf, placeIn, position } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
 import { reserveAps } from './tenants.js';
 import { normalizeMac } from './util.js';
@@ -36,7 +36,8 @@ const place = { location_id: z.uuid('Hãy chọn điểm phát').optional(), new
 const checkPlace = (b: { location_id?: string; new_location?: unknown }, ctx: z.RefinementCtx) => {
   if (!b.location_id === !b.new_location) ctx.addIssue({ code: 'custom', path: ['location_id'], message: 'Hãy chọn điểm phát' });
 };
-const body = z.object({ ...place, ...fields }).superRefine(checkMacs).superRefine(checkPlace);
+const body = z.object({ ...place, ...fields, ...position }).superRefine(checkMacs).superRefine(checkPlace)
+  .refine((a) => (a.lat === null) === (a.lng === null), { path: ['pos'], message: 'Hãy nhập đủ vĩ độ và kinh độ' });
 type Ap = z.infer<typeof body>;
 const importRow = z.object({ location: z.string().trim().min(1, 'Hãy nhập tên địa điểm'), ...fields }).superRefine(checkMacs);
 const query = listQuery.extend({ location_id: z.uuid().optional(), ward: z.string().trim().max(100).optional() });
@@ -120,11 +121,11 @@ async function checkRows(tx: Tx, table: string[][]) {
   return { total: lines.length, good: free, errors: errors.sort((a, b) => a.line - b.line) };
 }
 
-async function insertAps(tx: Tx, me: Actor, tenantId: string, rows: { locationId: string; ap: Omit<Ap, 'location_id' | 'new_location'> }[]) {
-  const list = rows.map((r) => ({ id: uuid7(), location_id: r.locationId, name: r.ap.name, model: r.ap.model, note: r.ap.note, macs: macsOf(r.ap) }));
+async function insertAps(tx: Tx, me: Actor, tenantId: string, rows: { locationId: string; ap: Omit<Ap, 'location_id' | 'new_location' | 'lat' | 'lng'> & Partial<Pick<Ap, 'lat' | 'lng'>> }[]) {
+  const list = rows.map((r) => ({ id: uuid7(), location_id: r.locationId, name: r.ap.name, model: r.ap.model, note: r.ap.note, lat: r.ap.lat ?? null, lng: r.ap.lng ?? null, macs: macsOf(r.ap) }));
   await tx.count(
-    `INSERT INTO access_points (id, tenant_id, location_id, name, model, note, created_by, updated_by)
-     SELECT id, $2, location_id, name, model, note, $3, $3 FROM jsonb_to_recordset($1::jsonb) AS x(id uuid, location_id uuid, name text, model text, note text)`,
+    `INSERT INTO access_points (id, tenant_id, location_id, name, model, note, lat, lng, created_by, updated_by)
+     SELECT id, $2, location_id, name, model, note, lat, lng, $3, $3 FROM jsonb_to_recordset($1::jsonb) AS x(id uuid, location_id uuid, name text, model text, note text, lat float8, lng float8)`,
     [JSON.stringify(list), tenantId, me.userId]);
   await insertMacs(tx, tenantId, list.flatMap((a) => a.macs.map((m) => ({ ap_id: a.id, ...m }))));
   return list.map((a) => a.id);
@@ -144,8 +145,8 @@ export class AccessPointController {
     return (await tx.one(`${SELECT} WHERE a.id = $1`, [id]))!;
   }
   /** Mã điểm phát để gắn AP vào; điểm phát mới thì tạo luôn trong cùng giao dịch. */
-  private async place(tx: Tx, me: Actor, tenantId: string, b: Pick<Ap, 'location_id' | 'new_location'>): Promise<string> {
-    if (b.new_location) return placeIn(tx, me, tenantId, b.new_location);
+  private async place(tx: Tx, me: Actor, tenantId: string, b: Pick<Ap, 'location_id' | 'new_location'> & Partial<Pick<Ap, 'lat' | 'lng'>>): Promise<string> {
+    if (b.new_location) return placeIn(tx, me, tenantId, b.new_location, { lat: b.lat ?? null, lng: b.lng ?? null });
     const id = b.location_id!;
     if (!await tx.one('SELECT 1 FROM locations WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [id])) {
       throw new Problem(422, 'VALIDATION', 'Dữ liệu chưa hợp lệ', [{ field: 'location_id', message: 'Không tìm thấy điểm phát' }]);
@@ -172,7 +173,7 @@ export class AccessPointController {
   async export(@Me() me: Actor, @Res() res: Response) {
     const rows = await inTenant(me, (tx) => tx.rows(
       `${SELECT} WHERE a.deleted_at IS NULL AND ($1::uuid IS NULL OR l.owner_user_id = $1) ORDER BY ${ORDER}`, [ownerOf(me)]));
-    sendXlsx(res, 'danh-sach-ap.xlsx', rows.map((a) => [a.location_name, a.name, a.mac_lan ?? '', a.mac_24 ?? '', a.mac_5 ?? '', a.model, a.note, a.ward]), ['Khu vực']);
+    sendXlsx(res, 'danh-sach-ap.xlsx', rows.map((a) => [a.location_name, a.name, a.mac_lan ?? '', a.mac_24 ?? '', a.mac_5 ?? '', a.model, a.note, a.ward, a.lat ?? '', a.lng ?? ''].map(String)), ['Khu vực', 'Vĩ độ', 'Kinh độ']);
   }
 
   /** mode=check: chỉ kiểm tra. skip: bỏ dòng lỗi, nhập phần còn lại. strict: có một dòng lỗi thì không nhập gì. */
@@ -224,8 +225,8 @@ export class AccessPointController {
     return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
       const before = await this.load(tx, id);
       const locationId = await this.place(tx, me, tenantId, b);
-      await tx.count('UPDATE access_points SET location_id=$2, name=$3, model=$4, note=$5, updated_at=now(), updated_by=$6 WHERE id=$1',
-        [id, locationId, b.name, b.model, b.note, me.userId]);
+      await tx.count('UPDATE access_points SET location_id=$2, name=$3, model=$4, note=$5, updated_at=now(), updated_by=$6, lat=$7, lng=$8 WHERE id=$1',
+        [id, locationId, b.name, b.model, b.note, me.userId, b.lat, b.lng]);
       await tx.count('DELETE FROM ap_macs WHERE ap_id = $1', [id]);
       await insertMacs(tx, tenantId, macsOf(b).map((m) => ({ ap_id: id, ...m })));
       const a = await this.load(tx, id);
