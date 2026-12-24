@@ -47,7 +47,7 @@ export class PrivacyController {
 <title>Dữ liệu của bạn · ${escapeHtml(n.tenant_name)}</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/portal.css">
-<script src="/static/noel.js"></script>
+<script src="/static/noel.js?v=2"></script>
 </head>
 <body class="page" data-network="${escapeHtml(key)}" style="--accent:${s.brand_accent}">
 <main class="document">

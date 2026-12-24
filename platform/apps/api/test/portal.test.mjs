@@ -170,9 +170,9 @@ test('CSDL ngừng: khách vẫn vào mạng từ bộ nhớ đệm, sự kiện
 
 test('trang trí Noel nạp ở trang chào và có ngày kết thúc', async () => {
   const get = async (path) => { const r = await fetch(s.base + path); return [r.status, await r.text()]; };
-  assert.match((await get('/p/khong-co'))[1], /<script src="\/static\/noel\.js">/);
+  assert.match((await get('/p/khong-co'))[1], /<script src="\/static\/noel\.js\?v=\d+">/);
   const [status, js] = await get('/static/noel.js');
   assert.equal(status, 200);
   assert.match(js, /2027-01-03T00:00:00\+07:00/);
-  for (const f of ['noel.css', 'noel-den.svg', 'noel-mu.svg', 'noel-canh.svg']) assert.equal((await get(`/static/${f}`))[0], 200, f);
+  for (const f of ['noel.css', 'noel-den.svg', 'noel-mu.svg', 'noel-canh.svg', 'noel-tuyet.svg']) assert.equal((await get(`/static/${f}`))[0], 200, f);
 });

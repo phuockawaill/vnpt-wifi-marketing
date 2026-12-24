@@ -5,7 +5,7 @@
   if (left <= 0) return;
   var root = document.documentElement;
   var css = document.createElement('link');
-  css.rel = 'stylesheet'; css.href = '/static/noel.css';
+  css.rel = 'stylesheet'; css.href = '/static/noel.css?v=2';
   document.head.appendChild(css);
   root.classList.add('noel');
 
@@ -15,15 +15,17 @@
   view.className = 'canh'; view.src = '/static/noel-canh.svg'; view.alt = '';
   var wish = document.createElement('p');
   wish.textContent = /^en/i.test(navigator.language || 'vi') && !document.getElementById('root') ? 'Merry Christmas and a Happy New Year 2027' : 'Chúc mừng Giáng sinh và Năm mới 2027';
-  for (var n = 0; n < 24; n++) {
-    var flake = document.createElement('i'), time = 9 + Math.random() * 10;
-    flake.style.cssText = '--x:' + Math.random() * 100 + '%;--s:' + (4 + Math.random() * 6) + 'px;--t:' + time + 's;--d:-' + Math.random() * time + 's;--w:' + (Math.random() * 80 - 40) + 'px';
-    box.appendChild(flake);
+  var snow = document.createElement('div');
+  snow.id = 'tuyet'; snow.setAttribute('aria-hidden', 'true');
+  for (var n = 0, many = window.innerWidth < 760 ? 22 : 45; n < many; n++) {
+    var flake = document.createElement('i'), time = 9 + Math.random() * 11;
+    flake.style.cssText = '--x:' + Math.random() * 100 + '%;--s:' + (9 + Math.random() * 13) + 'px;--t:' + time + 's;--d:-' + Math.random() * time + 's;--w:' + (Math.random() * 120 - 60) + 'px;--r:' + (Math.random() * 360 - 180) + 'deg';
+    snow.appendChild(flake);
   }
   box.appendChild(view); box.appendChild(wish);
-  function show() { document.body.appendChild(box); }
+  function show() { document.body.appendChild(box); document.body.appendChild(snow); }
   if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
 
   // Trang đang mở qua thời điểm kết thúc cũng tự về giao diện thường. Trình duyệt không hẹn giờ quá 24 ngày.
-  setTimeout(function () { root.classList.remove('noel'); box.remove(); css.remove(); }, Math.min(left, 2e9));
+  setTimeout(function () { root.classList.remove('noel'); box.remove(); snow.remove(); css.remove(); }, Math.min(left, 2e9));
 })();

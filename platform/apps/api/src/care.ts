@@ -259,7 +259,7 @@ const stopPage = (title: string, body: string) => `<!doctype html>
 <title>${title}</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/portal.css">
-<script src="/static/noel.js"></script>
+<script src="/static/noel.js?v=2"></script>
 </head>
 <body class="page">
 <main class="document"><h1>${title}</h1><section>${body}</section></main>
