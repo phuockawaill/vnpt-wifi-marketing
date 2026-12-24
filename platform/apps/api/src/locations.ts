@@ -59,6 +59,9 @@ const stateOf = (l: Row) => (!l.aps || (!l.last_seen_at && !l.aps_on) ? 'new' : 
 const COLUMNS = ['name', 'network_id', 'category', 'province', 'ward', 'address', 'lat', 'lng', 'owner_user_id', 'landing_url', 'session_overrides', 'share_pct'] as const;
 const values = (b: LocationBody) => COLUMNS.map((c) => b[c]);
 
+/** AP đang hoạt động: theo thiết bị điều khiển vừa báo, không có thì theo khách gần nhất. */
+export const AP_ON = `CASE WHEN reported_at > now() - interval '30 minutes' THEN reported_online ELSE last_seen_at > now() - interval '24 hours' END`;
+
 @Controller('api/v1')
 export class LocationController {
   private async load(tx: Tx, id: string): Promise<Row> {
@@ -114,7 +117,7 @@ export class LocationController {
                 (SELECT coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'lat', p.lat, 'lng', p.lng) ORDER BY p.name), '[]') FROM access_points p WHERE p.location_id = l.id AND p.deleted_at IS NULL AND p.lat IS NOT NULL) AS points
            FROM locations l JOIN networks n ON n.id = l.network_id
            CROSS JOIN LATERAL (SELECT count(*) AS aps, max(last_seen_at) AS last_seen_at,
-             count(*) FILTER (WHERE CASE WHEN reported_at > now() - interval '30 minutes' THEN reported_online ELSE last_seen_at > now() - interval '24 hours' END) AS aps_on
+             count(*) FILTER (WHERE ${AP_ON}) AS aps_on
              FROM access_points WHERE location_id = l.id AND deleted_at IS NULL) a
            CROSS JOIN LATERAL (SELECT count(*) AS connections FROM events WHERE location_id = l.id AND type = 'auth_success' AND ts > now() - interval '7 days') e
           WHERE l.deleted_at IS NULL AND ($1::uuid IS NULL OR l.owner_user_id = $1) ORDER BY l.name`, [ownerOf(me), FAILURES_TO_WARN])).map(({ network_down, ...l }) => ({ ...l, state: stateOf({ ...l, network_down }) })),

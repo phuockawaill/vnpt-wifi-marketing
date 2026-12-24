@@ -67,3 +67,33 @@ test('các bước bắt đầu của đơn vị mới', async () => {
   assert.deepEqual(setup, { network: true, location: false, ap: false, creative: false, campaign: false, guest: false });
   assert.equal(await status(s.as(s.root)('GET', '/api/v1/setup')), 403);
 });
+
+test('bảng điều khiển: số của kỳ này và kỳ trước, đúng đơn vị, đúng quyền', async () => {
+  const loc = (await a.api('POST', '/api/v1/locations', { name: 'Chợ', network_id: a.network.id, category: 'market' })).body;
+  await a.api('POST', '/api/v1/access-points', { location_id: loc.id, name: 'Cổng', mac_lan: '02:DA:00:00:00:01' });
+  const add = (tenant, network, ago, type, device, location = null) => s.db.query(
+    `INSERT INTO events (id, ts, tenant_id, network_id, location_id, type, auth_method, device_hash) VALUES (gen_random_uuid(), now() - $1::interval, $2, $3, $4, $5, 'click', $6)`, [ago, tenant, network, location, type, device]);
+  for (const [ago, type, device] of [['0', 'auth_success', 'x'], ['0', 'auth_success', 'x'], ['0', 'auth_success', 'y'], ['0', 'auth_error', 'z'], ['1 day', 'auth_success', 'x'], ['8 days', 'auth_success', 'x']]) await add(a.id, a.network.id, ago, type, device, loc.id);
+  await add(b.id, b.network.id, '0', 'auth_success', 'k');
+  const at = async (days, api = a.api) => (await api('GET', `/api/v1/dashboard?days=${days}`)).body;
+  const day = await at(1);
+  assert.deepEqual([day.now.connections, day.now.devices, day.now.errors, day.before.connections], [3, 2, 1, 1]);
+  assert.equal(day.series.length, 24);
+  const add2 = (key) => day.series.reduce((n, x) => n + x[key], 0);
+  assert.deepEqual([add2('connections'), add2('before')], [3, 1]);
+  assert.deepEqual([day.locations[0].name, day.locations[0].connections, day.locations[0].aps], ['Chợ', 3, 1]);
+  assert.deepEqual([day.aps, day.money, day.recent.length], [{ total: 1, active: 0, unused: 1 }, null, 5]);
+  const week = await at(7);
+  assert.deepEqual([week.series.length, week.now.connections, week.before.connections], [7, 4, 1]);
+  assert.equal((await at(1, b.api)).now.connections, 1);
+  assert.equal(await status(a.api('GET', '/api/v1/dashboard?days=5')), 422);
+  for (const role of ['location_owner', 'brand']) {
+    await s.user(a.id, `xem-${role.slice(0, 5)}`, role);
+    assert.equal(await status(s.as((await s.login(`xem-${role.slice(0, 5)}`)).token)('GET', '/api/v1/dashboard')), 403, role);
+  }
+  const all = (await s.as(s.root)('GET', '/api/v1/system/overview')).body;
+  assert.equal(all.now.connections, 4);
+  const mine = all.tenants.find((t) => t.id === a.id);
+  assert.deepEqual([mine.connections, mine.errors, mine.used_aps, mine.aps_on, mine.networks_down], [3, 1, 1, 0, 0]);
+  assert.deepEqual(all.vendors.map((v) => [v.name, v.networks, v.aps]), [['Thiết bị giả lập', 2, 1]]);
+});

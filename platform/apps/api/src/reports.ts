@@ -44,7 +44,7 @@ async function totals(tx: Tx, p: unknown[]): Promise<Row> {
        FROM events e WHERE ${WHERE}`, p))!;
 }
 
-const METHOD_NAMES: Record<string, string> = { click: 'Bấm nút', survey: 'Khảo sát', otp: 'Mã điện thoại', voucher: 'Voucher', ...SOCIAL_NAMES };
+export const METHOD_NAMES: Record<string, string> = { click: 'Bấm nút', survey: 'Khảo sát', otp: 'Mã điện thoại', voucher: 'Voucher', ...SOCIAL_NAMES };
 
 export async function overview(tx: Tx, me: Pick<Actor, 'role' | 'userId'>, tenantId: string, q: ReportQuery) {
   const days = lengthOf(q);

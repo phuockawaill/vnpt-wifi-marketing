@@ -12,6 +12,7 @@ const sum = (rows: Row[], key: string) => rows.reduce((n, r) => n + r[key], 0);
 export function BrandHome() {
   const { data: campaigns, error } = useLoad<{ data: Row[] }>('/campaigns?limit=200');
   const { data: orders } = useLoad<{ data: Row[] }>('/ad-orders?limit=200');
+  const { data: todo } = useLoad<{ data: Row[] }>('/attention');
   if (error) return <Notice kind="error">{error}</Notice>;
   if (!campaigns || !orders) return <p className="muted">Đang tải…</p>;
   const c = campaigns.data;
@@ -22,6 +23,7 @@ export function BrandHome() {
   const goal = (x: Row) => { const i = order[x.id]; return i && i.pricing !== 'fixed' ? { now: i.pricing === 'cpm' ? x.impressions : x.clicks, max: i.quantity, unit: i.pricing === 'cpm' ? 'lượt xem đã mua' : 'lượt bấm đã mua' } : x.kpi_total ? { now: x.clicks, max: x.kpi_total, unit: 'lượt bấm' } : null; };
   return <Page title="Quảng cáo của bạn" actions={<Link className="button" to="/reports">Báo cáo chi tiết</Link>}>
     {waiting.length > 0 && <section className="todo" aria-label="Cần chú ý"><strong>Báo giá đang chờ bạn</strong>{waiting.map((o) => <Link key={o.id} to={`/orders/${o.id}`}>{o.code}, {vnd(o.total)}</Link>)}</section>}
+    {!!todo?.data.length && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{todo.data.map((x) => <Link key={x.text} to={x.to}>{x.text}</Link>)}</section>}
     <dl className="stats four"><div><dt>Lượt xem</dt><dd>{num(views)}</dd></div><div><dt>Lượt bấm</dt><dd>{num(clicks)}</dd><small>{views ? `${((clicks / views) * 100).toLocaleString('vi-VN', { maximumFractionDigits: 1 })}% lượt xem` : ''}</small></div>
       <div><dt>Chiến dịch đang chạy</dt><dd>{num(c.filter((x) => x.state === 'running').length)}</dd></div><div><dt>Còn phải thanh toán</dt><dd>{vnd(sum(orders.data, 'due'))}</dd></div></dl>
     {c.length ? <ul className="cards">{c.map((x) => { const g = goal(x); return <li key={x.id} className="panel"><div className="row"><span className="strong">{x.name}</span><Tag kind={STATES[x.state]![0]}>{STATES[x.state]![1]}</Tag></div>

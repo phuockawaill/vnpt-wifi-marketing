@@ -227,3 +227,12 @@ button.area-head:hover { background: var(--wash); } button.area-head::after { co
 .map .leaflet-control-layers label { display: block; margin: 0; font-weight: 400; } .map .leaflet-control-layers label > span { display: flex; gap: 8px; align-items: center; } .map .leaflet-control-layers input { width: 16px; height: 16px; margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; padding: 0; list-style: none; } .chips li { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid var(--line); border-radius: 999px; }
 .plan .checks label { align-items: center; margin: 0; }
+/* Trang đầu */
+.home { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 20px; } .chart > header, .columns section > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; padding: 0; margin: 0; }
+.feed { margin-top: 6px; } .feed li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; } .feed li + li { border-top: 1px solid var(--line); } .feed li > div { min-width: 0; overflow-wrap: anywhere; }
+.meter { display: block; height: 6px; margin: 5px 0 3px; border-radius: 3px; background: #e3e9f0; overflow: hidden; } .meter b { display: block; height: 100%; background: var(--series); } .meter.ok b { background: #23884f; } .meter.warn b { background: #d98a00; } .meter.bad b { background: #c9342f; } td .meter { max-width: 180px; }
+.up { color: var(--ok); } .down { color: var(--bad); } small.bad { color: var(--bad); }
+.keys { font-size: 13px; color: var(--soft); } .keys i { background: var(--series); } .keys i.line { height: 0; border-top: 2px solid #7a8798; border-radius: 0; background: none; vertical-align: middle; } .past { fill: none; stroke: #7a8798; stroke-width: 2; stroke-linejoin: round; pointer-events: none; }
+.stats.even { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .stats.even dd { overflow-wrap: anywhere; } .chips li { padding: 4px 12px; }
+@media (max-width: 1100px) { .home { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .stats.even { grid-template-columns: 1fr 1fr; } }

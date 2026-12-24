@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, getTenant, login, logout, refresh, Row, setSignedOut, setTenant } from './api';
 import { CreativeEditor, Creatives } from './creatives';
-import { Dashboard } from './dashboard';
+import { Reports } from './dashboard';
+import { UnitHome } from './home';
 import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from './marketing';
 import { Care } from './care';
 import { CareRules } from './care-rules';
@@ -53,20 +54,18 @@ const SYSTEM_MENU: Menu = [
   ['Quản lý', [['/tenants', 'Đơn vị và license', 'tenant:read'], ['/users', 'Tài khoản hệ thống', 'user:read'], ['/access-groups', 'Nhóm quyền', 'user:write'], ['/audit', 'Nhật ký hệ thống', 'audit:read']]],
 ];
 const WORK_MENU: Menu = [
-  ['', [['/', 'Tổng quan', 'report:read']]],
+  ['', [['/', 'Tổng quan', 'report:read'], ['/reports', 'Báo cáo chi tiết', 'report:read']]],
   ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
   ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
   ['Khách hàng', [['/loyalty', 'Khách quay lại', 'guest:read'], ['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write'], ['/care-rules', 'Tin tự động', 'care:write']]],
   ['Điểm phát WiFi', [['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
 ];
 const UNIT_ADMIN_MENU: Menu = [['Quản trị đơn vị', [['/users', 'Người dùng', 'user:read'], ['/access-groups', 'Nhóm quyền', 'user:write'], ['/settings', 'Cấu hình', 'settings:write'], ['/integrations', 'Kết nối phần mềm', 'integration:write'], ['/audit', 'Nhật ký', 'audit:read']]]];
-/** Chủ địa điểm và nhà quảng cáo có trang đầu riêng, báo cáo đầy đủ nằm ở mục thứ hai. */
-const PARTNER_MENU: Menu = [['', [['/', 'Tổng quan', 'report:read'], ['/reports', 'Báo cáo chi tiết', 'report:read']]], ...WORK_MENU.slice(1)];
 
 /** Các mảng của tài khoản này ở nơi đang làm việc, kèm menu. */
 function areasOf(me: User): [Area, Menu][] {
   const menus: [Area, Menu][] = !me.tenant_id ? [['admin', SYSTEM_MENU]]
-    : isPartner(me) ? [['work', PARTNER_MENU]]
+    : isPartner(me) ? [['work', WORK_MENU]]
     // Quản trị đơn vị đổi được giữa hai mảng. Người khác, kể cả Super Admin đang vào đơn vị, thấy mọi mục của đơn vị trong một menu.
     : me.role === 'tenant_admin' && !me.platform ? [['work', WORK_MENU], ['admin', UNIT_ADMIN_MENU]]
     : [['work', [...WORK_MENU, ...UNIT_ADMIN_MENU]]];
@@ -110,7 +109,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
   const pages: Record<string, ReactNode> = system
     ? { '/': <SystemHome onChoose={go} units={tenants} tenants={has('tenant:read')} />, '/tenants': <Tenants me={me} units={tenants} onChoose={go} onChanged={loadTenants} />, '/users': <Users me={me} units={tenants} />, '/access-groups': <AccessGroups me={me} />, '/audit': <Audit me={me} /> }
     : {
-      '/': me.role === 'brand' ? <BrandHome /> : me.role === 'location_owner' ? <OwnerHome /> : <Dashboard me={me} />, '/reports': <Dashboard me={me} />,
+      '/': me.role === 'brand' ? <BrandHome /> : me.role === 'location_owner' ? <OwnerHome /> : <UnitHome me={me} />, '/reports': <Reports me={me} />,
       '/orders': <Orders me={me} />, '/packages': <Packages />, '/revenue': <Revenue me={me} />, '/map': <PlacesOnMap me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
       '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/care-rules': <CareRules />, '/loyalty': <Loyalty me={me} />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
       '/networks': <Networks me={me} />, '/users': <Users me={me} units={[]} />, '/access-groups': <AccessGroups me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations me={me} />, '/audit': <Audit me={me} />,

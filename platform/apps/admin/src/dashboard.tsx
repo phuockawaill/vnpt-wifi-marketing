@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, download, Row } from './api';
-import { alertError, LicenseBanner, REPORT_EVERY, useLoad, User } from './pages';
+import { alertError, REPORT_EVERY, useLoad, User } from './pages';
 import { Dialog, fmtDate, Form, messageOf, Notice, num, Page } from './ui';
 
 const DAY = 86_400_000;
@@ -51,7 +51,7 @@ const STEPS: [string, string, string, string][] = [
   ['creative', '/creatives', 'Tạo và duyệt trang quảng cáo', 'Trang khách thấy trước khi vào mạng'], ['campaign', '/campaigns', 'Chạy chiến dịch', 'Chọn trang nào hiện ở đâu'], ['guest', '/networks', 'Kết nối thử bằng điện thoại', 'Bấm Hướng dẫn ở Wifi Network để cấu hình thiết bị'],
 ];
 /** Dẫn đơn vị mới đi từng bước. Tự ẩn khi đã có khách đầu tiên và đủ các bước. */
-function Start() {
+export function Start() {
   const { data } = useLoad<Record<string, boolean>>('/setup');
   const next = data && STEPS.find(([key]) => !data[key]);
   if (!data || !next) return null;
@@ -60,13 +60,13 @@ function Start() {
       <div><Link to={to}>{label}</Link><small>{data[key] ? 'Đã xong' : help}</small></div></li>)}</ol></section>;
 }
 
-export function Dashboard({ me }: { me: User }) {
+/** Báo cáo chi tiết: chọn khoảng ngày, lọc, xuất file. Trang đầu của từng vai trò nằm ở nơi khác. */
+export function Reports({ me }: { me: User }) {
   const [range, setRange] = useState<[string, string]>(PRESETS[2]![1]());
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Record<string, string>>({});
   const [mail, setMail] = useState(false);
-  const { data: todo } = useLoad<{ data: Row[] }>('/attention');
   const query = `from=${range[0]}&to=${range[1]}${Object.entries(filter).map(([k, v]) => v && `&${k}=${v}`).join('')}`;
   const pick = (key: string, value: string) => setFilter((f) => ({ ...f, [key]: value }));
   const has = (x: string) => me.permissions.includes(x);
@@ -77,15 +77,11 @@ export function Dashboard({ me }: { me: User }) {
     const t = setInterval(load, 60_000);
     return () => { live = false; clearInterval(t); };
   }, [query]);
-  const partner = me.role === 'brand' || me.role === 'location_owner';
   const c = data?.current;
   const p = data?.previous;
   return (
-    <Page title={partner ? 'Báo cáo chi tiết' : 'Tổng quan'} actions={<><button className="quiet" onClick={() => setMail(true)}>Nhận qua email</button><button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button></>}>
+    <Page title="Báo cáo chi tiết" actions={<><button className="quiet" onClick={() => setMail(true)}>Nhận qua email</button><button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button></>}>
       {mail && <Dialog title="Nhận báo cáo qua email" onClose={() => setMail(false)} wide><ReportMail /></Dialog>}
-      {has('license:read') && <LicenseBanner />}
-      {['network:write', 'location:write', 'campaign:write'].every(has) && <Start />}
-      {!!todo?.data.length && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{todo.data.map((x) => <Link key={x.text} to={x.to}>{x.text}</Link>)}</section>}
       <div className="filters">
         <div className="segments" role="group" aria-label="Khoảng ngày">{PRESETS.map(([label, get]) => { const r = get(); return <button key={label} type="button" aria-pressed={r[0] === range[0] && r[1] === range[1]} onClick={() => setRange(r)}>{label}</button>; })}</div>
         <label>Từ <input type="date" value={range[0]} max={range[1]} onChange={(e) => e.target.value && setRange([e.target.value, range[1]])} /></label>
@@ -137,7 +133,8 @@ export function niceMax(max: number) {
   const step = [1, 2, 5, 10].map((m) => m * 10 ** Math.floor(Math.log10(Math.max(1, max / 4)))).find((s) => s * 4 >= max)!;
   return { step, top: Math.max(step, Math.ceil(max / step) * step) };
 }
-function Chart({ series, hourly }: { series: { t: string; connections: number; opens: number }[]; hourly: boolean }) {
+/** Cột là kỳ này. `before` là tên của kỳ trước, có thì vẽ thêm một đường xám. */
+export function Chart({ series, hourly, before }: { series: { t: string; connections: number; opens?: number; before?: number }[]; hourly: boolean; before?: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(900);
@@ -147,7 +144,7 @@ function Chart({ series, hourly }: { series: { t: string; connections: number; o
     return () => watch.disconnect();
   }, []);
   const H = 240, L = 44, B = 26, T = 12;
-  const { step, top } = niceMax(Math.max(...series.map((s) => s.connections)));
+  const { step, top } = niceMax(Math.max(...series.map((s) => Math.max(s.connections, s.before ?? 0))));
   const band = (W - L) / series.length;
   const w = Math.min(24, Math.max(2, band - 2));
   const y = (v: number) => T + (H - T - B) * (1 - v / top);
@@ -156,7 +153,7 @@ function Chart({ series, hourly }: { series: { t: string; connections: number; o
   const at = hover === null ? null : series[hover]!;
   return (
     <section className="chart">
-      <h2>Lượt kết nối theo {hourly ? 'giờ' : 'ngày'}</h2>
+      <header><h2>Lượt kết nối theo {hourly ? 'giờ' : 'ngày'}</h2>{before && <p className="keys"><span><i />{hourly ? 'Hôm nay' : 'Kỳ này'}</span><span><i className="line" />{before}</span></p>}</header>
       <div className="plot" ref={plot} onMouseLeave={() => setHover(null)}>
         <svg width={W} height={H} role="img" aria-label={`Biểu đồ lượt kết nối theo ${hourly ? 'giờ' : 'ngày'}. Số liệu ở bảng bên dưới.`}>
           {Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step).map((v) => <g key={v}><line x1={L} x2={W} y1={y(v)} y2={y(v)} className="grid" /><text x={L - 8} y={y(v) + 4} textAnchor="end">{num(v)}</text></g>)}
@@ -170,10 +167,11 @@ function Chart({ series, hourly }: { series: { t: string; connections: number; o
               {i % every === 0 && <text x={x + w / 2} y={H - 8} textAnchor="middle">{label(s.t)}</text>}
             </g>;
           })}
+          {before && <polyline className="past" points={series.map((s, i) => `${L + band * (i + 0.5)},${y(s.before ?? 0)}`).join(' ')} />}
         </svg>
-        {at && <div className="tip" style={{ left: Math.min(W - 75, Math.max(75, L + band * (hover! + 0.5))) }}><strong>{num(at.connections)} lượt kết nối</strong><span>{num(at.opens)} lượt mở cổng</span><span>{hourly ? `${at.t.slice(11, 16)}, ${fmtDate(at.t)}` : fmtDate(at.t)}</span></div>}
+        {at && <div className="tip" style={{ left: Math.min(W - 75, Math.max(75, L + band * (hover! + 0.5))) }}><strong>{num(at.connections)} lượt kết nối</strong><span>{before ? `${before}: ${num(at.before ?? 0)}` : `${num(at.opens ?? 0)} lượt mở cổng`}</span><span>{hourly ? `${at.t.slice(11, 16)}, ${fmtDate(at.t)}` : fmtDate(at.t)}</span></div>}
       </div>
-      <details><summary>Xem dạng bảng</summary><div className="table short"><table><thead><tr><th>{hourly ? 'Giờ' : 'Ngày'}</th><th className="right">Mở cổng</th><th className="right">Kết nối</th></tr></thead><tbody>{series.map((s) => <tr key={s.t}><td>{hourly ? s.t.slice(11, 16) : fmtDate(s.t)}</td><td className="right">{num(s.opens)}</td><td className="right">{num(s.connections)}</td></tr>)}</tbody></table></div></details>
+      <details><summary>Xem dạng bảng</summary><div className="table short"><table><thead><tr><th>{hourly ? 'Giờ' : 'Ngày'}</th><th className="right">{before ?? 'Mở cổng'}</th><th className="right">Kết nối</th></tr></thead><tbody>{series.map((s) => <tr key={s.t}><td>{hourly ? s.t.slice(11, 16) : fmtDate(s.t)}</td><td className="right">{num((before ? s.before : s.opens) ?? 0)}</td><td className="right">{num(s.connections)}</td></tr>)}</tbody></table></div></details>
     </section>
   );
 }
