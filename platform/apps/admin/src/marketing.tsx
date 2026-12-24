@@ -131,13 +131,21 @@ export function newCampaign(targets: Row[] = []): Row {
   const iso = (n: number) => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000 + n * 86_400_000).toISOString().slice(0, 10);
   return { starts_on: iso(0), ends_on: iso(30), weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], targets, priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null };
 }
+const BULK: Record<string, string> = { start: 'Đã chạy', pause: 'Đã tạm dừng', extend: 'Đã đổi ngày kết thúc của' };
 export function Campaigns({ me }: Props) {
   const [params, setParams] = useSearchParams();
   const [state, setState] = useState(params.get('status') ?? '');
   const [share, setShare] = useState<Row | null>(null);
   const [results, setResults] = useState<Row | null>(null);
   const [why, setWhy] = useState<Row | null>(null);
-  const list = useList('/campaigns', state && `&status=${state}`);
+  const list = useList('/campaigns', state && `&status=${state}`, true);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [extending, setExtending] = useState(false);
+  const [report, setReport] = useState<Row | null>(null);
+  // Đổi bộ lọc hay chữ tìm thì bỏ chọn, để không làm nhầm với dòng đã khuất.
+  useEffect(() => setPicked([]), [state, list.q]);
+  const asked = params.get('q');
+  useEffect(() => { if (asked) setState(''); }, [asked]);
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
   const write = can(me, 'campaign:write');
@@ -150,13 +158,16 @@ export function Campaigns({ me }: Props) {
     if (editId || network) setParams({}, { replace: true });
   }, [editId, network]);
   const done = () => { setEdit(null); setRemove(null); list.reload(); };
+  const bulk = (action: string, ends_on?: string) => api<Row>('POST', '/campaigns/bulk', { ids: picked, action, ends_on }).then((r) => { setReport({ action, ...r }); setPicked([]); setExtending(false); list.reload(); });
   const act = (c: Row, what: string) => api('POST', `/campaigns/${c.id}/${what}`).then(list.reload, alertError);
   const kpi = (n: number, max: number, unit: string) => max ? <div className="kpi"><span>{num(n)} / {num(max)} {unit}</span><i><b style={{ width: `${Math.min(100, (n / max) * 100)}%` }} /></i></div> : null;
   return (
     <Page title="Chiến dịch" intro={write ? 'Chọn trang nào hiện ở đâu, lúc nào, cho ai. Thay đổi có hiệu lực ngay ở cổng khách.' : undefined}
       actions={write && <button onClick={() => setEdit(newCampaign())}>Tạo chiến dịch</button>}>
       <label className="inline">Trạng thái <select value={state} onChange={(e) => setState(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATES).map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>
-      <List list={list} search="Tìm theo tên" empty={write ? 'Chưa có chiến dịch nào. Khách đang thấy trang kết nối mặc định.' : 'Chưa có chiến dịch nào dành cho bạn.'}
+      {report && <Notice kind={report.failed.length ? 'warn' : 'ok'}>{BULK[report.action]} {num(report.done)} chiến dịch.{report.failed.length > 0 && <> Chưa làm được {num(report.failed.length)}: {report.failed.map((f: Row) => `${f.name} (${f.reason})`).join('; ')}.</>} <button className="link" onClick={() => setReport(null)}>Đóng</button></Notice>}
+      {picked.length > 0 && <div className="bulk" role="region" aria-label="Việc với các chiến dịch đã chọn"><strong>Đã chọn {num(picked.length)}</strong><button onClick={() => bulk('start').catch(alertError)}>Chạy</button><button onClick={() => bulk('pause').catch(alertError)}>Tạm dừng</button><button onClick={() => setExtending(true)}>Đổi ngày kết thúc</button><button className="link" onClick={() => setPicked([])}>Bỏ chọn</button></div>}
+      <List list={list} pick={write ? { ids: picked, set: setPicked } : undefined} search="Tìm theo tên" empty={write ? 'Chưa có chiến dịch nào. Khách đang thấy trang kết nối mặc định.' : 'Chưa có chiến dịch nào dành cho bạn.'}
         columns={[
           { label: 'Tên', cell: (c) => <><span className="strong">{c.name}</span><small>{c.creatives.map((x: Row) => x.name).join(', ')}</small></> },
           { label: 'Trạng thái', cell: (c) => <><Tag kind={STATES[c.state]![0]}>{STATES[c.state]![1]}</Tag><small><button className="link nowrap" onClick={() => setWhy(c)}>Vì sao chưa hiện?</button></small></> },
@@ -167,6 +178,7 @@ export function Campaigns({ me }: Props) {
         ]}
         actions={me.role === 'location_owner' ? undefined : (c) => <>{write && (c.status === 'active' ? <button className="link" onClick={() => act(c, 'pause')}>Tạm dừng</button> : <button className="link" onClick={() => act(c, 'start')}>Chạy</button>)}{write && <button className="link" onClick={() => setEdit(c)}>Sửa</button>}
           <More label={c.name} items={[c.split !== 'rotate' && ['Kết quả A/B', () => setResults(c)], ['Chia sẻ báo cáo', () => setShare(c)], write && ['Nhân bản', () => act(c, 'clone')], write && c.status !== 'active' && ['Xóa', () => setRemove(c)]]} /></>} />
+      {extending && <Dialog title={`Đổi ngày kết thúc của ${num(picked.length)} chiến dịch`} onClose={() => setExtending(false)}><Form initial={{}} onCancel={() => setExtending(false)} fields={[{ name: 'ends_on', label: 'Ngày kết thúc mới', type: 'date', required: true }]} submit={(v) => bulk('extend', v.ends_on)} /></Dialog>}
       {why && <Dialog title={`Vì sao chưa hiện? ${why.name}`} onClose={() => setWhy(null)}><Why campaign={why} write={write} onEdit={() => { setEdit(why); setWhy(null); }} onStart={() => { setWhy(null); act(why, 'start'); }} /></Dialog>}
       {share && <Dialog title={`Chia sẻ báo cáo: ${share.name}`} onClose={() => setShare(null)}><Share kind="campaign" id={share.id} /></Dialog>}
       {results && <Dialog title={`Kết quả A/B: ${results.name}`} onClose={() => setResults(null)} wide><Experiment campaign={results} write={write} onDone={() => { setResults(null); list.reload(); }} /></Dialog>}
@@ -201,7 +213,7 @@ function Why({ campaign, write, onEdit, onStart }: { campaign: Row; write: boole
 const VOUCHER: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = { unused: ['', 'Chưa dùng'], active: ['ok', 'Đang dùng'], expired: ['warn', 'Hết hạn'], revoked: ['bad', 'Thu hồi'] };
 const span = (m: number) => (m % 1440 === 0 ? `${m / 1440} ngày` : m % 60 === 0 ? `${m / 60} giờ` : `${m} phút`);
 export function Vouchers({ me }: Props) {
-  const list = useList('/voucher-batches');
+  const list = useList('/voucher-batches', '', true);
   const [creating, setCreating] = useState(false);
   const [view, setView] = useState<Row | null>(null);
   const navigate = useNavigate();
@@ -361,6 +373,7 @@ export function Settings({ onBrand }: { onBrand: () => void }) {
   return <Page title="Cấu hình"><Brand settings={data} onSaved={onBrand} /><Domain />{saved && <Notice kind="ok">Đã lưu.</Notice>}<section className="panel narrow"><h2>Dữ liệu khách và kênh gửi tin</h2><Form initial={data} fields={[
     { name: 'policy', label: 'Chính sách dữ liệu', type: 'textarea', help: `Khách đọc trước khi đồng ý chia sẻ thông tin. ${data.policy_version ? `Đang dùng bản ${data.policy_version}. ` : 'Chưa có chính sách nên chưa dùng được khảo sát và OTP. '}Sửa nội dung sẽ tạo bản mới, bản cũ vẫn được giữ.` },
     { name: 'privacy_contact', label: 'Liên hệ về dữ liệu cá nhân', help: 'Email hoặc số điện thoại hiện trên trang chính sách.' },
+    { name: 'incident_email', label: 'Email nhận tin sự cố', type: 'email', help: 'Gửi khi có điểm phát mất kết nối. Để trống là không gửi.' },
     { name: 'retention_months', label: 'Giữ hồ sơ khách không quay lại', type: 'number', required: true, unit: 'tháng', half: true, help: 'Quá thời hạn này hồ sơ tự xóa.' },
     { name: 'otp_sms', label: 'Gửi qua SMS', type: 'select', required: true, options: channels, section: 'SMS và Zalo: mã xác thực, tin chăm sóc khách' }, { name: 'otp_zalo', label: 'Gửi qua Zalo', type: 'select', required: true, options: channels },
     ...['google', 'facebook', 'zalo'].map((k, i): Field => ({ name: `social_${k}`, label: SOURCE[k]!, type: 'select', required: true, options: logins, ...(i ? {} : { section: 'Khách đăng nhập WiFi bằng mạng xã hội', help: 'Chỉ bật giả lập để thử. Khách thật cần ứng dụng đăng ký với từng nhà cung cấp.' }) })),

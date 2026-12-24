@@ -21,10 +21,10 @@ export async function checkNetwork(n: Row) {
     message = (e as Error).message;
   }
   await asSystem(async (tx) => {
-    await tx.count('UPDATE networks SET checked_at = now(), check_message = $2, check_failures = CASE WHEN $3 THEN 0 ELSE check_failures + 1 END WHERE id = $1', [n.id, ok ? '' : message.slice(0, 500), ok]);
+    await tx.count('UPDATE networks SET checked_at = now(), check_message = $2, check_failures = CASE WHEN $3 THEN 0 ELSE check_failures + 1 END, failing_since = CASE WHEN $3 THEN NULL WHEN check_failures = 0 THEN now() ELSE coalesce(failing_since, now()) END WHERE id = $1', [n.id, ok ? '' : message.slice(0, 500), ok]);
     if (devices.length) {
       await tx.count(
-        `UPDATE access_points a SET reported_online = d.online, reported_at = now()
+        `UPDATE access_points a SET reported_online = d.online, reported_at = now(), down_since = CASE WHEN d.online THEN NULL ELSE coalesce(a.down_since, now()) END
            FROM jsonb_to_recordset($2::jsonb) AS d(mac macaddr, online boolean), ap_macs m, locations l
           WHERE m.mac = d.mac AND a.id = m.ap_id AND l.id = a.location_id AND l.network_id = $1 AND a.deleted_at IS NULL`, [n.id, JSON.stringify(devices)]);
     }

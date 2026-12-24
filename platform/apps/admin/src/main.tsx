@@ -8,7 +8,9 @@ import { UnitHome } from './home';
 import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from './marketing';
 import { Care } from './care';
 import { CareRules } from './care-rules';
+import { Incidents } from './incidents';
 import { Integrations } from './integrations';
+import { QuickSearch } from './search';
 import { SystemHome } from './system';
 import { Loyalty } from './loyalty';
 import { BrandHome, isPartner, OwnerHome } from './partner';
@@ -67,7 +69,7 @@ const WORK_MENU: Menu = [
   ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
   ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
   ['Khách hàng', [['/loyalty', 'Khách quay lại', 'guest:read'], ['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write'], ['/care-rules', 'Tin tự động', 'care:write']]],
-  ['Điểm phát WiFi', [['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
+  ['Điểm phát WiFi', [['/incidents', 'Sự cố', 'location:read'], ['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
 ];
 const UNIT_ADMIN_MENU: Menu = [['Quản trị đơn vị', [['/users', 'Người dùng', 'user:read'], ['/access-groups', 'Nhóm quyền', 'user:write'], ['/settings', 'Cấu hình', 'settings:write'], ['/integrations', 'Kết nối phần mềm', 'integration:write'], ['/audit', 'Nhật ký', 'audit:read']]]];
 
@@ -89,6 +91,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
   const [menu, setMenu] = useState(false);
   const [error, setError] = useState('');
   const [ask, setAsk] = useState(false);
+  const [finding, setFinding] = useState(false);
   const navigate = useNavigate();
   const loadTenants = useCallback(() => { if (me.platform) api<{ data: Row[] }>('GET', '/me/units').then((r) => setTenants(r.data), (e) => setError(messageOf(e))); }, [me.platform]);
   useEffect(loadTenants, [loadTenants]);
@@ -97,6 +100,13 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
     window.addEventListener('app-error', on);
     return () => window.removeEventListener('app-error', on);
   }, []);
+  const quick = !system && !isPartner(me);
+  useEffect(() => {
+    if (!quick) return;
+    const on = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) { e.preventDefault(); setFinding(true); } };
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, [quick]);
   const { pathname } = useLocation();
   const has = (p: string) => me.permissions.includes(p);
   const mine = areasOf(me);
@@ -121,7 +131,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
       '/': me.role === 'brand' ? <BrandHome /> : me.role === 'location_owner' ? <OwnerHome /> : <UnitHome me={me} />, '/reports': <Reports me={me} />,
       '/orders': <Orders me={me} />, '/packages': <Packages />, '/revenue': <Revenue me={me} />, '/map': <PlacesOnMap me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
       '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/care-rules': <CareRules />, '/loyalty': <Loyalty me={me} />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
-      '/networks': <Networks me={me} />, '/users': <Users me={me} units={[]} />, '/access-groups': <AccessGroups me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations me={me} />, '/audit': <Audit me={me} />,
+      '/networks': <Networks me={me} />, '/incidents': <Incidents me={me} />, '/users': <Users me={me} units={[]} />, '/access-groups': <AccessGroups me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations me={me} />, '/audit': <Audit me={me} />,
     };
   const shown = mine.flatMap(([, menu]) => menu.flatMap(([, links]) => links));
   return (
@@ -132,6 +142,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
         {system ? <p className="tenant">Quản lý chung mọi đơn vị</p>
           : me.platform && (me.can_system || tenants.length > 1) ? <label className="tenant">Đơn vị đang làm việc<select value={me.tenant_id!} onChange={(e) => go(e.target.value)}>{!tenants.some((t) => t.id === me.tenant_id) && <option value={me.tenant_id!}>{me.tenant_name}</option>}{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
             : <p className="tenant">{me.tenant_name}</p>}
+        {quick && <button type="button" className="quiet find" onClick={() => { setMenu(false); setFinding(true); }}>Tìm nhanh<kbd>Ctrl K</kbd></button>}
         <div className="links">{groups.map(([title, links]) => <section key={title} className={title ? 'part' : ''} style={title ? { '--part': PARTS[title]![0] } as CSSProperties : undefined}>
           {title && <h2><svg viewBox="0 0 24 24" aria-hidden="true">{PARTS[title]![1]}</svg>{title}</h2>}
           <ul>{links.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'} onClick={() => setMenu(false)}>{label}</NavLink></li>)}</ul></section>)}</div>
@@ -146,6 +157,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
           <Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
       </main>
       {account && <Account me={me} roles={roles} area={area} onTake={take} onClose={() => setAccount(false)} onSignOut={onSignOut} />}
+      {finding && <QuickSearch pages={shown.map(([to, label]) => [to, label])} onClose={() => setFinding(false)} />}
       {ask && <Dialog title="Chọn đơn vị" onClose={() => setAsk(false)}><div className="form">{tenants.length ? <ul className="choose">{tenants.map((t) => <li key={t.id}><button type="button" className="quiet" onClick={() => go(t.id)}>{t.name}</button></li>)}</ul>
         : <p>Chưa có đơn vị nào. Hãy thêm đơn vị ở mục Đơn vị và license.</p>}</div></Dialog>}
     </div>

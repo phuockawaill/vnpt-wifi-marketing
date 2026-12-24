@@ -417,9 +417,6 @@ test('mục cần chú ý theo quyền; báo cáo lọc theo trang quảng cáo'
   await t.api('POST', `${P}/creatives/${c.id}/reject`, { reason: 'Sửa lại' });
   assert.ok((await list(brand)).some((x) => x.includes('bị từ chối')));
   assert.ok(!(await list(t.api)).some((x) => x.includes('chờ duyệt')));
-  await s.db.query(`UPDATE access_points SET last_seen_at = now() - interval '2 days'`);
-  assert.ok((await list(t.api)).some((x) => x.startsWith('2 AP')));
-  assert.ok((await list(owner)).some((x) => x.startsWith('1 AP')));
   assert.deepEqual(await list(other.api), []);
   const q = `${P}/reports/overview?from=${day()}&to=${day()}`;
   const all = (await t.api('GET', q)).body;

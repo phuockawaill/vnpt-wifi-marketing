@@ -31,6 +31,8 @@ import { PortalController } from './portal.js';
 import { PrivacyController } from './privacy.js';
 import { startRadius } from './radius.js';
 import { DashboardController } from './dashboard.js';
+import { IncidentController } from './incidents.js';
+import { SearchController } from './search.js';
 import { ReportController } from './reports.js';
 import { RevenueController } from './revenue.js';
 import { SettingsController } from './settings.js';
@@ -61,7 +63,7 @@ class RootController {
 
 @Module({
   controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, PartnerController, AccessGroupController, NetworkController, LocationController,
-    AccessPointController, DashboardController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
+    AccessPointController, DashboardController, IncidentController, SearchController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
     GuestController, VoucherController, DomainController, DomainPublicController, SettingsController, ShareController, SharedController, AttentionController,
     SocialController, CareController, CareRuleController, LoyaltyController, StopController, SegmentController, OrderController, RevenueController, ReportMailController, ApiKeyController, WebhookController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],

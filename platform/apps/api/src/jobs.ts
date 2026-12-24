@@ -5,6 +5,7 @@ import { asSystem } from './db.js';
 import { eraseInactive } from './guests.js';
 import { checkDevices } from './health.js';
 import { recheckDomains } from './domains.js';
+import { watchIncidents } from './incidents.js';
 import { sendMail } from './mail.js';
 import { sendReports } from './report-mail.js';
 import { deliverWebhooks } from './webhooks.js';
@@ -48,14 +49,18 @@ const cleanUp = () => asSystem(async (tx) => {
   await tx.count(`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`);
 });
 
+const watchDevices = () => checkDevices().catch((e) => console.error('Chưa kiểm tra được thiết bị:', e.message))
+  .then(watchIncidents).catch((e) => console.error('Chưa cập nhật được sự cố:', e.message));
+
 export function startJobs() {
   const run = () => Promise.all([remindLicenses(), cleanUp(), eraseInactive(), sendReports(), recheckDomains()]).catch((e) => console.error('Việc định kỳ lỗi:', e.message));
   void run();
+  void watchDevices();
   const timer = setInterval(run, 3600_000);
   const minute = setInterval(() => completeCampaigns().catch((e) => console.error('Chưa cập nhật được chiến dịch đạt KPI:', e.message)), 60_000);
   const hooks = setInterval(() => deliverWebhooks().catch((e) => console.error('Chưa gửi được webhook:', e.message)), 5000);
   const care = setInterval(() => sendCareMessages().catch((e) => console.error('Chưa gửi được tin chăm sóc khách:', e.message)), 5000);
   const rules = setInterval(() => runCareRules().catch((e) => console.error('Chưa chạy được tin tự động:', e.message)), 20_000);
-  const devices = setInterval(() => checkDevices().catch((e) => console.error('Chưa kiểm tra được thiết bị:', e.message)), 300_000);
+  const devices = setInterval(() => watchDevices(), 300_000);
   return () => { clearInterval(devices); clearInterval(rules); clearInterval(care); clearInterval(hooks); clearInterval(timer); clearInterval(minute); };
 }

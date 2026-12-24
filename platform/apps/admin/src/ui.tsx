@@ -1,4 +1,5 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
 import { api, ApiError, Row } from './api';
 
 export const fmtTime = (s?: string | null) => (s ? new Date(s).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '');
@@ -13,7 +14,8 @@ export const Tag = ({ kind = '', children }: { kind?: '' | 'ok' | 'warn' | 'bad'
 export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => { ref.current?.showModal(); }, []);
+  // showModal đưa con trỏ vào nút Đóng, nên ô nào cần gõ ngay thì đánh dấu data-focus.
+  useEffect(() => { ref.current?.showModal(); ref.current?.querySelector<HTMLElement>('[data-focus]')?.focus(); }, []);
   return (
     <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <header><h2 id={id}>{title}</h2><button type="button" className="icon" aria-label="Đóng" onClick={onClose}>✕</button></header>
@@ -141,8 +143,12 @@ export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, 
 }
 
 // ---- Danh sách có tìm kiếm và "tải thêm"
-export function useList(path: string, params = '') {
-  const [q, setQ] = useState('');
+/** fromUrl: danh sách chính của trang, nhận chữ tìm từ ?q= khi mở bằng Tìm nhanh. */
+export function useList(path: string, params = '', fromUrl = false) {
+  const { key, search } = useLocation();
+  const asked = fromUrl ? new URLSearchParams(search).get('q') : null;
+  const [q, setQ] = useState(asked ?? '');
+  useEffect(() => { if (asked !== null) setQ(asked); }, [key]);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -166,9 +172,12 @@ export function useList(path: string, params = '') {
   return { q, setQ, rows, cursor, error, reload: () => load(), more: () => load(cursor!) };
 }
 export interface Column { label: string; cell: (r: Row) => ReactNode; right?: boolean }
-export function List({ list, columns, empty, search, actions }: {
+export function List({ list, columns, empty, search, actions, pick }: {
   list: ReturnType<typeof useList>; columns: Column[]; empty: ReactNode; search?: string; actions?: (r: Row) => ReactNode;
+  /** Có thì mỗi dòng có ô chọn, để làm một việc với nhiều dòng. */
+  pick?: { ids: string[]; set: (ids: string[]) => void };
 }) {
+  const all = !!list.rows?.length && list.rows.every((r) => pick?.ids.includes(r.id));
   return (
     <>
       {search && <input type="search" className="search" aria-label={search} placeholder={search} value={list.q} onChange={(e) => list.setQ(e.target.value)} />}
@@ -176,8 +185,8 @@ export function List({ list, columns, empty, search, actions }: {
       {!list.rows ? !list.error && <p className="muted">Đang tải…</p>
         : !list.rows.length ? <div className="empty">{list.q ? `Không có kết quả cho "${list.q}".` : empty}</div>
         : <div className="table"><table>
-            <thead><tr>{columns.map((c) => <th key={c.label} className={c.right ? 'right' : ''}>{c.label}</th>)}{actions && <th><span className="sr">Thao tác</span></th>}</tr></thead>
-            <tbody>{list.rows.map((r) => <tr key={r.id}>{columns.map((c) => <td key={c.label} className={c.right ? 'right' : ''}>{c.cell(r)}</td>)}{actions && <td className="actions">{actions(r)}</td>}</tr>)}</tbody>
+            <thead><tr>{pick && <th className="pick"><input type="checkbox" aria-label="Chọn tất cả" checked={all} onChange={() => pick.set(all ? [] : list.rows!.map((r) => r.id))} /></th>}{columns.map((c) => <th key={c.label} className={c.right ? 'right' : ''}>{c.label}</th>)}{actions && <th><span className="sr">Thao tác</span></th>}</tr></thead>
+            <tbody>{list.rows.map((r) => <tr key={r.id}>{pick && <td className="pick"><input type="checkbox" aria-label={`Chọn ${r.name}`} checked={pick.ids.includes(r.id)} onChange={() => pick.set(pick.ids.includes(r.id) ? pick.ids.filter((x) => x !== r.id) : [...pick.ids, r.id])} /></td>}{columns.map((c) => <td key={c.label} className={c.right ? 'right' : ''}>{c.cell(r)}</td>)}{actions && <td className="actions">{actions(r)}</td>}</tr>)}</tbody>
           </table></div>}
       {list.cursor && <button type="button" className="quiet" onClick={list.more}>Tải thêm</button>}
     </>

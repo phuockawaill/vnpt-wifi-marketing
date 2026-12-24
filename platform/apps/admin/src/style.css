@@ -245,3 +245,10 @@ button.area-head:hover { background: var(--wash); } button.area-head::after { co
 .system .part, .noel .shell > nav .part { --card: rgb(255 255 255 / .09); }
 .noel .shell > nav .part a.active { color: var(--part); background: #fff; box-shadow: inset 4px 0 0 var(--part); }
 @media (max-width: 900px) { .part a { padding: 9px 10px; } }
+
+/* Sự cố, tìm nhanh, làm nhiều dòng một lúc */
+.states { display: flex; flex-wrap: wrap; gap: 6px; } .states button { padding: 8px 16px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); } .states button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.row.wrap { flex-wrap: wrap; } .incident h3 { margin: 0 0 6px; } .incident p { overflow-wrap: anywhere; } .incident form { display: grid; gap: 12px; } .lines { margin: 0; padding: 0; list-style: none; } .lines li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); } .lines li > :last-child { text-align: right; flex: none; max-width: 50%; } .lines small { display: block; color: var(--soft); } .lines span { overflow-wrap: anywhere; }
+.find { display: flex; justify-content: space-between; align-items: center; } .find kbd { font: inherit; font-size: 12px; font-weight: 400; color: #5b6b7d; }
+.quick ul { display: grid; gap: 6px; max-height: 50vh; margin: 0; padding: 2px; overflow-y: auto; list-style: none; } .quick li button { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; } .quick li span { min-width: 0; overflow-wrap: anywhere; } .quick li small { font-weight: 400; color: var(--soft); } .quick li span small { display: block; } .quick li button > small { flex: none; }
+.bulk { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--ink); color: #fff; } .bulk .link { color: #fff; } td.pick, th.pick { width: 1%; } .pick input { width: 18px; height: 18px; }

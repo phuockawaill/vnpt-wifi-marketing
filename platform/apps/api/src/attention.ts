@@ -4,7 +4,7 @@ import { goalsReached } from './network-campaigns.js';
 import { FAILURES_TO_WARN } from './state.js';
 import { ownerOf } from './locations.js';
 
-interface Item { kind: 'creative' | 'campaign' | 'ap' | 'license' | 'network' | 'domain'; text: string; to: string }
+interface Item { kind: 'creative' | 'campaign' | 'incident' | 'license' | 'network' | 'domain'; text: string; to: string }
 
 /** Những việc cần người dùng để ý, tính ngay lúc mở trang nên luôn đúng hiện trạng và tự hết khi đã xử lý. */
 @Controller('api/v1')
@@ -53,16 +53,13 @@ export class AttentionController {
         if (t) push('domain', '/settings', 1, `Tên miền ${t.domain} không mở được`);
       }
       if (can('network:write')) {
-        const { n } = (await tx.one('SELECT count(*) AS n FROM networks WHERE deleted_at IS NULL AND check_failures >= $1', [FAILURES_TO_WARN]))!;
+        const { n } = (await tx.one(`SELECT count(*) AS n FROM networks n WHERE deleted_at IS NULL AND check_failures >= $1
+            AND NOT ($2 AND EXISTS (SELECT 1 FROM incidents i WHERE i.network_id = n.id AND i.kind = 'network'))`, [FAILURES_TO_WARN, can('location:read')]))!;
         push('network', '/networks', n, `${n} Wifi Network mất kết nối tới thiết bị điều khiển`);
       }
       if (can('location:read')) {
-        // AP mới khai báo chưa có khách thì chưa coi là mất tín hiệu.
-        const { n } = (await tx.one(
-          `SELECT count(*) AS n FROM access_points a JOIN locations l ON l.id = a.location_id
-            WHERE a.deleted_at IS NULL AND a.last_seen_at < now() - interval '24 hours'
-              AND NOT (coalesce(a.reported_online, false) AND a.reported_at > now() - interval '30 minutes') AND ($1::uuid IS NULL OR l.owner_user_id = $1)`, [ownerOf(me)]))!;
-        push('ap', '/access-points', n, `${n} AP không có khách quá 24 giờ, cần kiểm tra`);
+        const { n } = (await tx.one(`SELECT count(*) AS n FROM incidents WHERE status <> 'done' AND ($1::uuid IS NULL OR location_id IN (SELECT id FROM locations WHERE owner_user_id = $1))`, [ownerOf(me)]))!;
+        push('incident', '/incidents', n, `${n} sự cố điểm phát chưa xử lý xong`);
       }
       return { data: out };
     });

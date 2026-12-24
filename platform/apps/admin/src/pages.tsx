@@ -113,7 +113,7 @@ function DeviceImport({ network, onDone, onClose }: { network: Row; onDone: (mes
 }
 
 export function Networks({ me }: Props) {
-  const list = useList('/networks');
+  const list = useList('/networks', '', true);
   const { data: adapters } = useLoad<{ data: Row[] }>('/adapters');
   const [edit, setEdit] = useState<Row | null>(null);
   const [guide, setGuide] = useState<Row | null>(null);
@@ -188,7 +188,7 @@ export function Copy({ text }: { text: string }) {
 
 // ---- Địa điểm
 export function Locations({ me }: Props) {
-  const list = useList('/locations');
+  const list = useList('/locations', '', true);
   const { data: categories } = useLoad<{ data: Row[] }>('/location-categories');
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
@@ -332,7 +332,7 @@ const byName = (a: string, b: string) => Number(!a) - Number(!b) || a.localeComp
 
 export function AccessPoints({ me }: Props) {
   const places = useLoad<{ data: Row[] }>('/locations/status');
-  const found = useList('/access-points', '&limit=200');
+  const found = useList('/access-points', '&limit=200', true);
   const [opened, setOpened] = useState<string[]>([]);
   const [turn, setTurn] = useState(0);
   const [again, setAgain] = useState(false);
@@ -421,7 +421,7 @@ function Import({ onClose }: { onClose: () => void }) {
 const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_code_failed: 'Nhập sai mã hai lớp', login_recovery: 'Đăng nhập bằng mã dự phòng', two_factor_on: 'Bật đăng nhập hai lớp', two_factor_off: 'Tắt đăng nhập hai lớp', two_factor_reset: 'Tắt hai lớp cho người khác', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', enter: 'Người của hệ thống vào làm việc', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
   pick_winner: 'Kết thúc thử nghiệm A/B', share: 'Tạo liên kết chia sẻ', unshare: 'Thu hồi liên kết', submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
   send: 'Gửi tin', cancel: 'Hủy gửi tin', stop_messages: 'Khách từ chối nhận tin', revoke: 'Thu hồi', export: 'Xuất dữ liệu', view_personal: 'Xem thông tin cá nhân', withdraw: 'Khách rút đồng ý', self_delete: 'Khách tự xóa dữ liệu' };
-const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', access_group: 'Nhóm quyền', network: 'Wifi Network', location: 'Địa điểm', ad_order: 'Đơn quảng cáo', ad_payment: 'Thu tiền', ad_package: 'Gói quảng cáo', revenue: 'Đối soát', access_point: 'AP',
+const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', access_group: 'Nhóm quyền', network: 'Wifi Network', location: 'Địa điểm', ad_order: 'Đơn quảng cáo', ad_payment: 'Thu tiền', ad_package: 'Gói quảng cáo', revenue: 'Đối soát', access_point: 'AP', incident: 'Sự cố',
   segment: 'Nhóm khách', care_message: 'Tin chăm sóc khách', care_rule: 'Tin tự động', api_key: 'Khóa API', webhook: 'Webhook', creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };
 export function Audit({ me }: Props) {
   const platform = !me.tenant_id;

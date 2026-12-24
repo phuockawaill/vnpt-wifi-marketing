@@ -46,6 +46,8 @@ const body = z.object({
   .refine((c) => c.split === 'rotate' || !c.creatives.some(ownPlan), { path: ['creatives'], message: 'Thử nghiệm A/B cần các nội dung chạy cùng giờ và cùng nơi. Hãy bỏ giờ và nơi riêng, hoặc chọn Luân phiên.' })
   .refine((c) => !hasPixel(c) || c.pixel_partner, { path: ['pixel_partner'], message: 'Hãy nhập tên đối tác để khách biết dữ liệu gửi cho ai' });
 type CampaignBody = z.infer<typeof body>;
+const bulkBody = z.object({ ids: z.array(z.uuid()).min(1, 'Hãy chọn chiến dịch').max(200), action: z.enum(['start', 'pause', 'extend']), ends_on: z.iso.date('Hãy chọn ngày kết thúc').optional() })
+  .refine((b) => b.action !== 'extend' || b.ends_on, { path: ['ends_on'], message: 'Hãy chọn ngày kết thúc' });
 const priorityBody = z.object({ priority });
 const winnerBody = z.object({ creative_id: z.uuid() });
 const query = listQuery.extend({ location_id: z.uuid().optional(), status: z.enum(['draft', 'scheduled', 'running', 'paused', 'completed', 'expired']).optional() });
@@ -156,6 +158,34 @@ export class CampaignController {
       const c = await tx.one(`UPDATE campaigns SET status=$2, updated_at=now(), updated_by=$3,
         split_since = CASE WHEN $2 = 'active' AND split <> 'rotate' THEN coalesce(split_since, now()) ELSE split_since END WHERE id=$1 RETURNING *`, [id, to, me.userId]);
       await audit(tx, me, action, 'campaign', id, before, c);
+      return c;
+    }));
+  }
+  /** Làm một việc với nhiều chiến dịch. Chiến dịch nào không làm được thì báo lý do, các chiến dịch khác vẫn làm. */
+  @Need('campaign:write') @Post('bulk') @HttpCode(200)
+  async bulk(@Me() me: Actor, @Body(valid(bulkBody)) b: z.infer<typeof bulkBody>) {
+    let done = 0;
+    const failed: { name: string; reason: string }[] = [];
+    for (const id of new Set(b.ids)) {
+      try {
+        if (b.action === 'extend') await this.extend(me, id, b.ends_on!);
+        else await (b.action === 'start' ? this.start(me, id) : this.pause(me, id));
+        done++;
+      } catch (e) {
+        if (!(e instanceof Problem)) throw e;
+        const c = await inTenant(me, (tx) => tx.one('SELECT name FROM campaigns WHERE id = $1', [id]));
+        failed.push({ name: c?.name ?? 'Chiến dịch đã xóa', reason: e.message });
+      }
+    }
+    return { done, failed };
+  }
+  private extend(me: Actor, id: string, endsOn: string) {
+    return thenRefreshPortal(inTenant(me, async (tx) => {
+      const before = await this.load(tx, id);
+      const { today } = (await tx.one(`SELECT to_char(now() AT TIME ZONE timezone, 'YYYY-MM-DD') AS today FROM tenants WHERE id = $1`, [before.tenant_id]))!;
+      if (endsOn < before.starts_on || endsOn < today) throw new Problem(422, 'CAMPAIGN_INVALID_SCHEDULE', 'Ngày kết thúc đã qua hoặc trước ngày bắt đầu');
+      const c = await tx.one('UPDATE campaigns SET ends_on = $2, updated_at = now(), updated_by = $3 WHERE id = $1 RETURNING *', [id, endsOn, me.userId]);
+      await audit(tx, me, 'update', 'campaign', id, before, c);
       return c;
     }));
   }

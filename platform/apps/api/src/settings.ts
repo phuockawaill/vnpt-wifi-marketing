@@ -18,6 +18,8 @@ export const tenantSettings = z.object({
   /** Số tháng giữ hồ sơ khách không quay lại (FR-CRM-07). */
   retention_months: z.number().int().min(1).max(120).default(24),
   privacy_contact: z.string().trim().max(200).default(''),
+  /** Nơi nhận thư khi có sự cố điểm phát mới. Để trống là không gửi. */
+  incident_email: z.union([z.literal(''), z.email('Email không hợp lệ')]).default(''),
 });
 const brandBody = z.object({
   brand_name: z.string().trim().max(100).default(''),
