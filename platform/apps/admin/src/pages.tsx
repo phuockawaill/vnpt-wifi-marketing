@@ -104,11 +104,11 @@ function DeviceImport({ network, onDone, onClose }: { network: Row; onDone: (mes
     <label><input type="checkbox" checked={chosen.length === free.length} onChange={(e) => set(e.target.checked ? free.map((d) => d.mac) : [])} /> Chọn tất cả {num(free.length)} AP chưa khai báo</label>
     {free.map((d) => <label key={d.mac}><input type="checkbox" checked={chosen.includes(d.mac)} onChange={(e) => set(e.target.checked ? [...chosen, d.mac] : chosen.filter((m) => m !== d.mac))} />
       <span>{d.name || d.mac} <span className="muted">{[d.model, d.mac, d.online === false && 'đang mất kết nối'].filter(Boolean).join(', ')}</span></span></label>)}</div>;
-  return <Form initial={{ macs: free.map((d) => d.mac) }} submitLabel="Thêm vào địa điểm" onCancel={onClose}
-    fields={[{ name: 'location_id', label: 'Địa điểm', type: 'picker', source: '/locations', labelFrom: 'location_name', required: true, filter: (l) => l.network_id === network.id, help: 'Mỗi lần thêm cho một địa điểm. Có nhiều địa điểm thì chọn từng nhóm AP.' },
+  return <Form initial={{ place: {}, macs: free.map((d) => d.mac) }} submitLabel="Thêm vào điểm phát" onCancel={onClose}
+    fields={[{ name: 'place', label: 'Nơi đặt', type: 'custom', help: 'Mỗi lần thêm cho một điểm phát. Có nhiều điểm phát thì chọn từng nhóm AP.', render: (v, set) => <PlacePick value={v} set={set} network={network} /> },
       { name: 'macs', label: 'AP', type: 'custom', required: true, render: (v, set) => pick(v ?? [], set) }]}
-    submit={(v) => api('POST', '/access-points/from-devices', { location_id: v.location_id, devices: free.filter((d) => v.macs.includes(d.mac)).map((d) => ({ mac: d.mac, name: d.name, model: d.model })) })
-      .then((r) => onDone(`Đã thêm ${num(r.imported)} AP vào ${v.location_name}.`))} />;
+    submit={(v) => api('POST', '/access-points/from-devices', { ...placeBody(v.place), devices: free.filter((d) => v.macs.includes(d.mac)).map((d) => ({ mac: d.mac, name: d.name, model: d.model })) })
+      .then((r) => onDone(`Đã thêm ${num(r.imported)} AP.`))} />;
 }
 
 export function Networks({ me }: Props) {
@@ -198,7 +198,7 @@ export function Locations({ me }: Props) {
     { name: 'network_id', label: 'Wifi Network', type: 'picker', source: '/networks', labelFrom: 'network_name', required: true },
     { name: 'category', label: 'Loại địa điểm', type: 'select', required: true, half: true, options: (categories?.data ?? []).map((c) => ({ value: c.id, label: c.name })) },
     { name: 'owner_user_id', label: 'Chủ địa điểm', type: 'picker', source: '/partners?role=location_owner', labelFrom: 'owner_name', half: true },
-    { name: 'province', label: 'Tỉnh, thành phố', half: true }, { name: 'ward', label: 'Xã, phường', half: true },
+    { name: 'province', label: 'Tỉnh, thành phố', half: true }, { name: 'ward', label: 'Khu vực (xã, phường)', half: true },
     { name: 'address', label: 'Địa chỉ' },
     { name: 'pos', label: 'Vị trí trên bản đồ', type: 'custom', render: (v, set) => <Position value={v} set={set} /> },
     { name: 'share_pct', label: 'Doanh thu quảng cáo chia cho chủ địa điểm', type: 'number', unit: '%', help: 'Đổi tỉ lệ thì các kỳ cũ cũng tính lại theo tỉ lệ mới. Hãy xuất Excel khi chốt từng kỳ.' },
@@ -253,34 +253,82 @@ export function Share({ kind, id }: { kind: 'creative' | 'campaign'; id: string 
 }
 
 // ---- AP
+/** Nơi đặt đang chọn trong biểu mẫu: khu vực (undefined là chưa chọn), rồi điểm phát có sẵn hoặc mới. */
+interface Place { ward?: string; location_id?: string; fresh?: boolean; area?: string; province?: string; name?: string; network_id?: string }
+const NEW = '+';
+const placeBody = (p: Place) => (p.fresh ? { new_location: { ward: (p.ward === NEW ? p.area : p.ward) ?? '', province: p.ward === NEW ? p.province ?? '' : '', name: p.name ?? '', network_id: p.network_id ?? '' } } : { location_id: p.location_id });
+
+/** Chọn khu vực, rồi điểm phát trong khu vực đó. Chưa có thì tạo ngay tại đây. */
+function PlacePick({ value: v, set, network }: { value: Place; set: (p: unknown) => void; network?: Row }) {
+  const { data: areas, error } = useLoad<{ data: Row[] }>('/locations/areas');
+  const { data: networks } = useLoad<{ data: Row[] }>('/networks?limit=200');
+  const [spots, setSpots] = useState<Row[] | null>(null);
+  useEffect(() => {
+    if (v.ward === undefined || v.ward === NEW) return;
+    let live = true;
+    setSpots(null);
+    api<{ data: Row[] }>('GET', `/locations?limit=200&ward=${encodeURIComponent(v.ward)}${network ? `&network_id=${network.id}` : ''}`).then((r) => live && setSpots(r.data), alertError);
+    return () => { live = false; };
+  }, [v.ward, network]);
+  if (error) return <Notice kind="error">{error}</Notice>;
+  if (!areas || !networks) return <p className="muted">Đang tải…</p>;
+  const nets = network ? [network] : networks.data;
+  const fresh = { fresh: true, network_id: nets.length === 1 ? nets[0]!.id : undefined };
+  return <div className="place">
+    <label>Khu vực<select aria-label="Khu vực" required value={v.ward === undefined ? '-' : v.ward} onChange={(e) => set(e.target.value === NEW ? { ward: NEW, ...fresh } : { ward: e.target.value })}>
+      <option value="-" disabled>Chọn khu vực…</option>{areas.data.map((a) => <option key={a.ward} value={a.ward}>{a.ward || 'Chưa xếp khu vực'}</option>)}<option value={NEW}>+ Khu vực mới</option></select></label>
+    {v.ward === NEW && <div className="pair"><label>Tên khu vực mới<input required maxLength={100} placeholder="Ví dụ: Phường Tân An" value={v.area ?? ''} onChange={(e) => set({ ...v, area: e.target.value })} /></label>
+      <label>Tỉnh, thành phố<input maxLength={100} value={v.province ?? ''} onChange={(e) => set({ ...v, province: e.target.value })} /></label></div>}
+    {v.ward !== undefined && v.ward !== NEW && <label>Điểm phát<select aria-label="Điểm phát" required disabled={!spots} value={v.fresh ? NEW : v.location_id ?? ''} onChange={(e) => set(e.target.value === NEW ? { ward: v.ward, ...fresh } : { ward: v.ward, location_id: e.target.value })}>
+      <option value="" disabled>{spots ? 'Chọn điểm phát…' : 'Đang tải…'}</option>{spots?.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}{v.ward && <option value={NEW}>+ Điểm phát mới</option>}</select></label>}
+    {v.fresh && <div className="pair"><label>Tên điểm phát mới<input maxLength={200} placeholder="Để trống thì lấy tên khu vực" value={v.name ?? ''} onChange={(e) => set({ ...v, name: e.target.value })} /></label>
+      <label>Wifi Network<select aria-label="Wifi Network" required value={v.network_id ?? ''} onChange={(e) => set({ ...v, network_id: e.target.value })}><option value="" disabled>Chọn…</option>{nets.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select></label></div>}
+  </div>;
+}
+
 export function AccessPoints({ me }: Props) {
-  const list = useList('/access-points');
+  const [ward, setWard] = useState<string | null>(null);
+  const list = useList('/access-points', ward === null ? '' : `&ward=${encodeURIComponent(ward)}`);
+  const areas = useLoad<{ data: Row[] }>('/locations/areas');
+  const [again, setAgain] = useState(false);
+  const [added, setAdded] = useState('');
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
   const [importing, setImporting] = useState(false);
   const write = can(me, 'location:write');
-  const done = () => { setEdit(null); setRemove(null); list.reload(); };
+  const reload = () => { list.reload(); areas.reload(); };
+  const done = () => { setEdit(null); setRemove(null); reload(); };
+  const open = (a: Row) => { setAdded(''); setEdit(a); };
+  const save = (v: Row) => api(v.id ? 'PATCH' : 'POST', `/access-points${v.id ? `/${v.id}` : ''}`, { ...placeBody(v.place), name: v.name, model: v.model ?? '', note: v.note ?? '', mac_lan: v.mac_lan ?? '', mac_24: v.mac_24 ?? '', mac_5: v.mac_5 ?? '' }).then((a) => {
+    if (v.id || !again) return done();
+    setAdded(`Đã thêm ${a.name} vào ${a.location_name}.`);
+    setEdit({ ward: a.ward, location_id: a.location_id, turn: a.id });
+    reload();
+  });
   const active = (a: Row) => a.last_seen_at && Date.now() - Date.parse(a.last_seen_at) < 86_400_000;
   const macs: Column = { label: 'MAC', cell: (a) => <span className="mono">{[a.mac_lan, a.mac_24, a.mac_5].filter(Boolean).map((m: string) => <span key={m}>{m}</span>)}</span> };
   return (
     <Page title="Thiết bị phát (AP)" actions={<><button className="quiet" onClick={() => download('/access-points/export', 'danh-sach-ap.xlsx').catch(alertError)}>Xuất Excel</button>
-      {write && <><button className="quiet" onClick={() => setImporting(true)}>Nhập từ file</button><button onClick={() => setEdit({})}>Thêm AP</button></>}</>}>
+      {write && <><button className="quiet" onClick={() => setImporting(true)}>Nhập từ file</button><button onClick={() => open(ward === null ? {} : { ward })}>Thêm AP</button></>}</>}>
       {can(me, 'license:read') && <LicenseSummary key={list.rows?.length} />}
-      <List list={list} search="Tìm theo tên, địa điểm, MAC" empty={write ? 'Chưa có AP nào. Thêm từng AP, hoặc nhập cả danh sách từ file Excel.' : 'Địa điểm của bạn chưa có AP nào.'}
+      {(areas.data?.data.length ?? 0) > 1 && <label className="inline">Khu vực <select value={ward ?? '-'} onChange={(e) => setWard(e.target.value === '-' ? null : e.target.value)}><option value="-">Tất cả</option>{areas.data!.data.map((a) => <option key={a.ward} value={a.ward}>{a.ward || 'Chưa xếp khu vực'} ({num(a.aps)} AP)</option>)}</select></label>}
+      <List list={list} search="Tìm theo tên, khu vực, điểm phát, MAC" group={(a) => [
+        { key: a.ward, title: <>{a.ward || 'Chưa xếp khu vực'}{a.ward && a.province && <span className="muted">, {a.province}</span>}</> },
+        { key: a.location_id, title: <div className="row"><span>{a.location_name}</span>{write && <button className="link" onClick={() => open({ ward: a.ward, location_id: a.location_id })}>Thêm AP vào đây</button>}</div> }]} empty={write ? 'Chưa có AP nào. Thêm từng AP, hoặc nhập cả danh sách từ file Excel.' : 'Địa điểm của bạn chưa có AP nào.'}
         columns={[
-          { label: 'Tên', cell: (a) => <><span className="strong">{a.name}</span><small>{a.model}</small></> }, { label: 'Địa điểm', cell: (a) => a.location_name }, macs,
+          { label: 'Tên', cell: (a) => <><span className="strong">{a.name}</span><small>{a.model}</small></> }, macs,
           { label: 'Khách gần nhất', cell: (a) => a.last_seen_at ? <>{active(a) ? <Tag kind="ok">Trong 24 giờ</Tag> : <Tag kind="warn">Quá 24 giờ</Tag>}<small>{fmtTime(a.last_seen_at)}</small></> : <Tag>Chưa có khách</Tag> },
           { label: 'Thiết bị báo', cell: (a) => a.reported_at ? <>{a.reported_online ? <Tag kind="ok">Đang bật</Tag> : <Tag kind="bad">Mất kết nối</Tag>}<small>{fmtTime(a.reported_at)}</small></> : <span className="muted">Không có</span> },
         ]}
-        actions={write ? (a) => <><button className="link" onClick={() => setEdit(a)}>Sửa</button><button className="link" onClick={() => setRemove(a)}>Xóa</button></> : undefined} />
+        actions={write ? (a) => <><button className="link" onClick={() => open(a)}>Sửa</button><button className="link" onClick={() => setRemove(a)}>Xóa</button></> : undefined} />
       {edit && <Dialog title={edit.id ? 'Sửa AP' : 'Thêm AP'} onClose={() => setEdit(null)}>
-        <Form initial={edit} onCancel={() => setEdit(null)} fields={[
-          { name: 'name', label: 'Tên AP', required: true }, { name: 'location_id', label: 'Địa điểm', type: 'picker', source: '/locations', labelFrom: 'location_name', required: true },
+        <Form key={edit.turn} initial={{ ...edit, place: { ward: edit.ward, location_id: edit.location_id } }} onCancel={() => setEdit(null)} fields={[
+          { name: 'place', label: 'Nơi đặt', type: 'custom', render: (v, set) => <PlacePick value={v} set={set} /> }, { name: 'name', label: 'Tên AP', required: true },
           { name: 'mac_lan', label: 'MAC LAN', help: 'Cần ít nhất một MAC. Thường in trên nhãn của thiết bị.' }, { name: 'mac_24', label: 'MAC 2.4 GHz', half: true }, { name: 'mac_5', label: 'MAC 5 GHz', half: true },
           { name: 'model', label: 'Model' }, { name: 'note', label: 'Ghi chú', type: 'textarea' }]}
-          submit={(v) => api(v.id ? 'PATCH' : 'POST', `/access-points${v.id ? `/${v.id}` : ''}`, { ...v, mac_lan: v.mac_lan ?? '', mac_24: v.mac_24 ?? '', mac_5: v.mac_5 ?? '' }).then(done)} /></Dialog>}
+          submit={save}>{!edit.id && <label className="again"><input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} /> Lưu xong thêm tiếp AP khác ở cùng nơi</label>}{added && <Notice kind="ok">{added}</Notice>}</Form></Dialog>}
       {remove && <Confirm title="Xóa AP" text={`Xóa "${remove.name}"? Khách qua AP này sẽ thấy cấu hình mặc định của Wifi Network.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/access-points/${remove.id}`).then(done)} />}
-      {importing && <Import onClose={() => { setImporting(false); list.reload(); }} />}
+      {importing && <Import onClose={() => { setImporting(false); reload(); }} />}
     </Page>
   );
 }

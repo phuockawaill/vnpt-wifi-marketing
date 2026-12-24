@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
-import { ownerOf } from './locations.js';
+import { newPlace, ownerOf, placeIn } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
 import { reserveAps } from './tenants.js';
 import { normalizeMac } from './util.js';
@@ -31,20 +31,28 @@ const checkMacs = (a: any, ctx: z.RefinementCtx) => {
   if (!m.length) ctx.addIssue({ code: 'custom', path: ['mac_lan'], message: 'Hãy nhập ít nhất một địa chỉ MAC' });
   if (new Set(m).size < m.length) ctx.addIssue({ code: 'custom', path: ['mac_lan'], message: 'Các MAC của một AP phải khác nhau' });
 };
-const body = z.object({ location_id: z.uuid('Hãy chọn địa điểm'), ...fields }).superRefine(checkMacs);
+/** AP nằm ở một điểm phát đã có, hoặc ở điểm phát mới tạo ngay trong khu vực. */
+const place = { location_id: z.uuid('Hãy chọn điểm phát').optional(), new_location: newPlace.optional() };
+const checkPlace = (b: { location_id?: string; new_location?: unknown }, ctx: z.RefinementCtx) => {
+  if (!b.location_id === !b.new_location) ctx.addIssue({ code: 'custom', path: ['location_id'], message: 'Hãy chọn điểm phát' });
+};
+const body = z.object({ ...place, ...fields }).superRefine(checkMacs).superRefine(checkPlace);
 type Ap = z.infer<typeof body>;
 const importRow = z.object({ location: z.string().trim().min(1, 'Hãy nhập tên địa điểm'), ...fields }).superRefine(checkMacs);
-const query = listQuery.extend({ location_id: z.uuid().optional() });
+const query = listQuery.extend({ location_id: z.uuid().optional(), ward: z.string().trim().max(100).optional() });
 const deviceBody = z.object({
-  location_id: z.uuid('Hãy chọn địa điểm'),
+  ...place,
   devices: z.array(z.object({ mac, name: text(200), model: text(100) })).min(1, 'Hãy chọn ít nhất một AP').max(2000),
-});
+}).superRefine(checkPlace);
 const importQuery = z.object({ mode: z.enum(['check', 'skip', 'strict']) });
 
 const SELECT = `
-  SELECT a.*, l.name AS location_name,
+  SELECT a.*, l.name AS location_name, l.ward, l.province,
          ${KINDS.map(([f, k]) => `(SELECT upper(m.mac::text) FROM ap_macs m WHERE m.ap_id = a.id AND m.kind = '${k}') AS ${f}`).join(', ')}
     FROM access_points a JOIN locations l ON l.id = a.location_id`;
+
+/** Xếp theo khu vực, rồi điểm phát; nơi chưa có khu vực đứng cuối. */
+const ORDER = "l.ward = '', lower(l.ward), l.ward, lower(l.name), l.id, lower(a.name), a.id";
 
 const HEADERS = ['Địa điểm', 'Tên AP', 'MAC LAN', 'MAC 2.4 GHz', 'MAC 5 GHz', 'Model', 'Ghi chú'];
 const KEYS = ['location', 'name', 'mac_lan', 'mac_24', 'mac_5', 'model', 'note'] as const;
@@ -112,7 +120,7 @@ async function checkRows(tx: Tx, table: string[][]) {
   return { total: lines.length, good: free, errors: errors.sort((a, b) => a.line - b.line) };
 }
 
-async function insertAps(tx: Tx, me: Actor, tenantId: string, rows: { locationId: string; ap: Omit<Ap, 'location_id'> }[]) {
+async function insertAps(tx: Tx, me: Actor, tenantId: string, rows: { locationId: string; ap: Omit<Ap, 'location_id' | 'new_location'> }[]) {
   const list = rows.map((r) => ({ id: uuid7(), location_id: r.locationId, name: r.ap.name, model: r.ap.model, note: r.ap.note, macs: macsOf(r.ap) }));
   await tx.count(
     `INSERT INTO access_points (id, tenant_id, location_id, name, model, note, created_by, updated_by)
@@ -125,8 +133,8 @@ const insertMacs = (tx: Tx, tenantId: string, macs: Row[]) => tx.count(
   `INSERT INTO ap_macs (tenant_id, ap_id, kind, mac) SELECT $2, ap_id, kind, mac FROM jsonb_to_recordset($1::jsonb) AS x(ap_id uuid, kind text, mac macaddr)`,
   [JSON.stringify(macs), tenantId]);
 
-function sendXlsx(res: Response, name: string, rows: string[][]) {
-  res.type(XLSX_TYPE).attachment(name).send(xlsx('AP', WIDTHS, [HEADERS, ...rows]));
+function sendXlsx(res: Response, name: string, rows: string[][], more: string[] = []) {
+  res.type(XLSX_TYPE).attachment(name).send(xlsx('AP', [...WIDTHS, ...more.map(() => 24)], [[...HEADERS, ...more], ...rows]));
 }
 
 @Controller('api/v1/access-points')
@@ -135,19 +143,24 @@ export class AccessPointController {
     if (!await tx.one('SELECT 1 FROM access_points WHERE id = $1 AND deleted_at IS NULL FOR UPDATE', [id])) throw notFound('AP');
     return (await tx.one(`${SELECT} WHERE a.id = $1`, [id]))!;
   }
-  private async checkLocation(tx: Tx, id: string) {
+  /** Mã điểm phát để gắn AP vào; điểm phát mới thì tạo luôn trong cùng giao dịch. */
+  private async place(tx: Tx, me: Actor, tenantId: string, b: Pick<Ap, 'location_id' | 'new_location'>): Promise<string> {
+    if (b.new_location) return placeIn(tx, me, tenantId, b.new_location);
+    const id = b.location_id!;
     if (!await tx.one('SELECT 1 FROM locations WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [id])) {
-      throw new Problem(422, 'VALIDATION', 'Dữ liệu chưa hợp lệ', [{ field: 'location_id', message: 'Không tìm thấy địa điểm' }]);
+      throw new Problem(422, 'VALIDATION', 'Dữ liệu chưa hợp lệ', [{ field: 'location_id', message: 'Không tìm thấy điểm phát' }]);
     }
+    return id;
   }
 
   @Need('location:read') @Get()
   list(@Me() me: Actor, @Query(valid(query)) q: z.infer<typeof query>) {
     return inTenant(me, async (tx) => page(await tx.rows(
-      `${SELECT} WHERE a.deleted_at IS NULL AND ($2::uuid IS NULL OR a.id < $2) AND ($3::uuid IS NULL OR a.location_id = $3)
+      `${SELECT} WHERE a.deleted_at IS NULL AND ($2::uuid IS NULL OR (${ORDER}) > (SELECT ${ORDER} FROM access_points a JOIN locations l ON l.id = a.location_id WHERE a.id = $2)) AND ($3::uuid IS NULL OR a.location_id = $3)
           AND ($4::uuid IS NULL OR l.owner_user_id = $4)
-          AND (a.name ILIKE $1 OR l.name ILIKE $1 OR EXISTS (SELECT 1 FROM ap_macs m WHERE m.ap_id = a.id AND m.mac::text ILIKE $1))
-        ORDER BY a.id DESC LIMIT $5`, [like(q.q), q.cursor ?? null, q.location_id ?? null, ownerOf(me), q.limit + 1]), q.limit));
+          AND ($6::text IS NULL OR l.ward = $6)
+          AND (a.name ILIKE $1 OR l.name ILIKE $1 OR l.ward ILIKE $1 OR EXISTS (SELECT 1 FROM ap_macs m WHERE m.ap_id = a.id AND m.mac::text ILIKE $1))
+        ORDER BY ${ORDER} LIMIT $5`, [like(q.q), q.cursor ?? null, q.location_id ?? null, ownerOf(me), q.limit + 1, q.ward ?? null]), q.limit));
   }
 
   @Need('location:write') @Get('template')
@@ -158,8 +171,8 @@ export class AccessPointController {
   @Need('location:read') @Get('export')
   async export(@Me() me: Actor, @Res() res: Response) {
     const rows = await inTenant(me, (tx) => tx.rows(
-      `${SELECT} WHERE a.deleted_at IS NULL AND ($1::uuid IS NULL OR l.owner_user_id = $1) ORDER BY l.name, a.name`, [ownerOf(me)]));
-    sendXlsx(res, 'danh-sach-ap.xlsx', rows.map((a) => [a.location_name, a.name, a.mac_lan ?? '', a.mac_24 ?? '', a.mac_5 ?? '', a.model, a.note]));
+      `${SELECT} WHERE a.deleted_at IS NULL AND ($1::uuid IS NULL OR l.owner_user_id = $1) ORDER BY ${ORDER}`, [ownerOf(me)]));
+    sendXlsx(res, 'danh-sach-ap.xlsx', rows.map((a) => [a.location_name, a.name, a.mac_lan ?? '', a.mac_24 ?? '', a.mac_5 ?? '', a.model, a.note, a.ward]), ['Khu vực']);
   }
 
   /** mode=check: chỉ kiểm tra. skip: bỏ dòng lỗi, nhập phần còn lại. strict: có một dòng lỗi thì không nhập gì. */
@@ -182,25 +195,24 @@ export class AccessPointController {
   @Need('location:write') @Post()
   create(@Me() me: Actor, @Body(valid(body)) b: Ap) {
     return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
-      await this.checkLocation(tx, b.location_id);
       await reserveAps(tx, tenantId, 1);
-      const [id] = await insertAps(tx, me, tenantId, [{ locationId: b.location_id, ap: b }]);
+      const [id] = await insertAps(tx, me, tenantId, [{ locationId: await this.place(tx, me, tenantId, b), ap: b }]);
       const a = await this.load(tx, id!);
       await audit(tx, me, 'create', 'access_point', id!, null, a);
       return a;
     }));
   }
 
-  /** Thêm các AP chọn từ danh sách của thiết bị điều khiển vào một địa điểm. */
+  /** Thêm các AP chọn từ danh sách của thiết bị điều khiển vào một điểm phát. */
   @Need('location:write') @Post('from-devices')
   addDevices(@Me() me: Actor, @Body(valid(deviceBody)) b: z.infer<typeof deviceBody>) {
     return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
-      await this.checkLocation(tx, b.location_id);
       const wanted = new Map(b.devices.flatMap((d) => (d.mac ? [[d.mac, d] as const] : [])));
       for (const m of await asSystem((sys) => sys.rows('SELECT upper(mac::text) AS mac FROM ap_macs WHERE mac = ANY($1::macaddr[])', [[...wanted.keys()]]))) wanted.delete(m.mac);
       if (wanted.size) {
         await reserveAps(tx, tenantId, wanted.size);
-        await insertAps(tx, me, tenantId, [...wanted].map(([m, d]) => ({ locationId: b.location_id, ap: { name: d.name || m, model: d.model, note: '', mac_lan: m, mac_24: null, mac_5: null } })));
+        const locationId = await this.place(tx, me, tenantId, b);
+        await insertAps(tx, me, tenantId, [...wanted].map(([m, d]) => ({ locationId, ap: { name: d.name || m, model: d.model, note: '', mac_lan: m, mac_24: null, mac_5: null } })));
         await audit(tx, me, 'import', 'access_point', null, null, { imported: wanted.size, skipped: b.devices.length - wanted.size });
       }
       return { imported: wanted.size, skipped: b.devices.length - wanted.size };
@@ -211,9 +223,9 @@ export class AccessPointController {
   update(@Me() me: Actor, @Param('id', uuidParam) id: string, @Body(valid(body)) b: Ap) {
     return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
       const before = await this.load(tx, id);
-      await this.checkLocation(tx, b.location_id);
+      const locationId = await this.place(tx, me, tenantId, b);
       await tx.count('UPDATE access_points SET location_id=$2, name=$3, model=$4, note=$5, updated_at=now(), updated_by=$6 WHERE id=$1',
-        [id, b.location_id, b.name, b.model, b.note, me.userId]);
+        [id, locationId, b.name, b.model, b.note, me.userId]);
       await tx.count('DELETE FROM ap_macs WHERE ap_id = $1', [id]);
       await insertMacs(tx, tenantId, macsOf(b).map((m) => ({ ap_id: id, ...m })));
       const a = await this.load(tx, id);

@@ -27,7 +27,24 @@ const body = z.object({
   share_pct: z.number().min(0, 'Từ 0 đến 100').max(100, 'Từ 0 đến 100').default(0),
 }).refine((l) => (l.lat === null) === (l.lng === null), { path: ['lat'], message: 'Hãy nhập đủ vĩ độ và kinh độ' });
 type LocationBody = z.infer<typeof body>;
-const query = listQuery.extend({ network_id: z.uuid().optional() });
+const query = listQuery.extend({ network_id: z.uuid().optional(), ward: z.string().trim().max(100).optional() });
+
+/** Điểm phát tạo nhanh khi thêm AP: chỉ cần khu vực và mạng, phần còn lại sửa sau ở mục Địa điểm. */
+export const newPlace = z.object({
+  ward: z.string().trim().min(1, 'Hãy nhập tên khu vực').max(100), province: optional(100), name: optional(200), network_id: z.uuid('Hãy chọn Wifi Network'),
+});
+export async function placeIn(tx: Tx, me: Actor, tenantId: string, p: z.infer<typeof newPlace>): Promise<string> {
+  if (!await tx.one('SELECT 1 FROM networks WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [p.network_id])) {
+    throw new Problem(422, 'VALIDATION', 'Dữ liệu chưa hợp lệ', [{ field: 'new_location.network_id', message: 'Không tìm thấy Wifi Network' }]);
+  }
+  // Gõ lại tên khu vực đã có, khác chữ hoa thường, thì vẫn vào đúng khu vực đó.
+  const known = await tx.one(`SELECT ward, province FROM locations WHERE deleted_at IS NULL AND lower(ward) = lower($1) AND ($2 = '' OR lower(province) = lower($2)) ORDER BY id LIMIT 1`, [p.ward, p.province]);
+  const l = (await tx.one(
+    `INSERT INTO locations (id, tenant_id, network_id, name, ward, province, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$7) RETURNING *`,
+    [uuid7(), tenantId, p.network_id, p.name || p.ward, known?.ward ?? p.ward, known?.province ?? p.province, me.userId]))!;
+  await audit(tx, me, 'create', 'location', l.id, null, l);
+  return l.id;
+}
 
 /** Location Owner chỉ thấy địa điểm của mình. Dùng với tham số là ownerOf(me). */
 export const ownerOf = (me: Pick<Actor, 'role' | 'userId'>) => (me.role === 'location_owner' ? me.userId : null);
@@ -60,6 +77,17 @@ export class LocationController {
     return { data: Object.entries(CATEGORIES).map(([id, name]) => ({ id, name })) };
   }
 
+  /** Các khu vực đang có, kèm số điểm phát và AP. Khu vực rỗng là những điểm phát chưa xếp. */
+  @Need('location:read') @Get('locations/areas')
+  areas(@Me() me: Actor) {
+    return inTenant(me, async (tx) => ({
+      data: await tx.rows(
+        `SELECT l.ward, max(l.province) AS province, count(*) AS locations,
+                coalesce(sum((SELECT count(*) FROM access_points a WHERE a.location_id = l.id AND a.deleted_at IS NULL)), 0)::int AS aps
+           FROM locations l WHERE l.deleted_at IS NULL AND ($1::uuid IS NULL OR l.owner_user_id = $1) GROUP BY l.ward ORDER BY l.ward = '', lower(l.ward)`, [ownerOf(me)]),
+    }));
+  }
+
   @Need('location:read') @Get('locations')
   list(@Me() me: Actor, @Query(valid(query)) q: z.infer<typeof query>) {
     return inTenant(me, async (tx) => page(await tx.rows(
@@ -68,7 +96,8 @@ export class LocationController {
          FROM locations l JOIN networks n ON n.id = l.network_id LEFT JOIN users u ON u.id = l.owner_user_id
         WHERE l.deleted_at IS NULL AND (l.name ILIKE $1 OR l.address ILIKE $1 OR l.ward ILIKE $1)
           AND ($2::uuid IS NULL OR l.id < $2) AND ($3::uuid IS NULL OR l.network_id = $3) AND ($4::uuid IS NULL OR l.owner_user_id = $4)
-        ORDER BY l.id DESC LIMIT $5`, [like(q.q), q.cursor ?? null, q.network_id ?? null, ownerOf(me), q.limit + 1]), q.limit));
+          AND ($6::text IS NULL OR l.ward = $6)
+        ORDER BY l.id DESC LIMIT $5`, [like(q.q), q.cursor ?? null, q.network_id ?? null, ownerOf(me), q.limit + 1, q.ward ?? null]), q.limit));
   }
 
   /** Mọi địa điểm kèm tình trạng, cho bản đồ và trang của chủ địa điểm. */

@@ -166,7 +166,9 @@ export function useList(path: string, params = '') {
   return { q, setQ, rows, cursor, error, reload: () => load(), more: () => load(cursor!) };
 }
 export interface Column { label: string; cell: (r: Row) => ReactNode; right?: boolean }
-export function List({ list, columns, empty, search, actions }: {
+export function List({ list, columns, empty, search, actions, group }: {
+  /** Tiêu đề nhóm của một dòng, từ nhóm lớn tới nhóm nhỏ; tiêu đề hiện khi nhóm đổi. Danh sách phải xếp sẵn theo nhóm. */
+  group?: (r: Row) => { key: string; title: ReactNode }[];
   list: ReturnType<typeof useList>; columns: Column[]; empty: ReactNode; search?: string; actions?: (r: Row) => ReactNode;
 }) {
   return (
@@ -177,7 +179,15 @@ export function List({ list, columns, empty, search, actions }: {
         : !list.rows.length ? <div className="empty">{list.q ? `Không có kết quả cho "${list.q}".` : empty}</div>
         : <div className="table"><table>
             <thead><tr>{columns.map((c) => <th key={c.label} className={c.right ? 'right' : ''}>{c.label}</th>)}{actions && <th><span className="sr">Thao tác</span></th>}</tr></thead>
-            <tbody>{list.rows.map((r) => <tr key={r.id}>{columns.map((c) => <td key={c.label} className={c.right ? 'right' : ''}>{c.cell(r)}</td>)}{actions && <td className="actions">{actions(r)}</td>}</tr>)}</tbody>
+            <tbody>{list.rows.flatMap((r, i) => {
+              const before = i && group ? group(list.rows![i - 1]!).map((g) => g.key) : [];
+              const now = group?.(r) ?? [];
+              const from = now.findIndex((g, k) => g.key !== before[k]);
+              return [
+                ...(from < 0 ? [] : now.slice(from)).map((g, k) => <tr key={`${r.id}-${k}`} className={`group g${from + k}`}><th colSpan={columns.length + (actions ? 1 : 0)} scope="rowgroup">{g.title}</th></tr>),
+                <tr key={r.id}>{columns.map((c) => <td key={c.label} className={c.right ? 'right' : ''}>{c.cell(r)}</td>)}{actions && <td className="actions">{actions(r)}</td>}</tr>,
+              ];
+            })}</tbody>
           </table></div>}
       {list.cursor && <button type="button" className="quiet" onClick={list.more}>Tải thêm</button>}
     </>

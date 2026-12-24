@@ -208,3 +208,6 @@ iframe.mail { width: 100%; height: 420px; border: 1px solid var(--line); border-
 .levels { display: grid; gap: 6px; } .levels label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 400; } .levels select { width: 110px; flex: none; }
 .checks.two { grid-template-columns: 1fr 1fr; }
 .kinds button[aria-pressed="true"] { background: var(--wash); border-color: var(--accent); color: var(--accent-dark); }
+.group th { text-align: left; } .g0 th { padding-top: 14px; font-size: 15px; font-weight: 700; color: var(--ink); background: var(--wash); } .g1 th { font-weight: 600; color: var(--ink); background: var(--ground); } .g1 .row { justify-content: space-between; } .g1 button { font-size: 14px; }
+.place, .place label { display: grid; gap: 6px; } .place { gap: 12px; } .place label { font-weight: 500; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; } .again { display: flex; gap: 8px; align-items: center; font-weight: 400; } .again input { width: auto; }
+@media (max-width: 480px) { .pair { grid-template-columns: 1fr; } }

@@ -230,3 +230,29 @@ test('Các hãng dùng RADIUS: đúng biểu mẫu đăng nhập, không gửi k
     assert.equal((await connect(n, evil)).status, 503, vendor);
   }
 });
+
+test('AP xếp theo khu vực, điểm phát; thêm AP tạo luôn được nơi đặt', async () => {
+  const t = await s.tenant('khuvuc', 6);
+  const add = (name, mac_lan, x) => t.api('POST', '/api/v1/access-points', { name, mac_lan, ...x });
+  const spot = (ward, name) => ({ new_location: { ward, name, network_id: t.network.id } });
+  const first = await add('B1', '02:EE:00:00:00:01', spot('Phường Tân An', 'Bến xe'));
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.deepEqual([first.body.ward, first.body.location_name], ['Phường Tân An', 'Bến xe']);
+  assert.equal((await add('A1', '02:EE:00:00:00:02', spot('Phường Ea Kao', ''))).body.location_name, 'Phường Ea Kao', 'không đặt tên thì lấy tên khu vực');
+  assert.equal((await add('C1', '02:EE:00:00:00:03', spot('phường tân an', 'Chợ'))).body.ward, 'Phường Tân An', 'gõ khác chữ hoa vẫn là một khu vực');
+  assert.equal((await add('B0', '02:EE:00:00:00:04', { location_id: first.body.location_id })).status, 201);
+
+  const names = async (q) => (await t.api('GET', `/api/v1/access-points${q}`)).body;
+  assert.deepEqual((await names('')).data.map((a) => a.name), ['A1', 'B0', 'B1', 'C1']);
+  const seen = [];
+  for (let cursor = ''; ;) { const p = await names(`?limit=1${cursor && `&cursor=${cursor}`}`); seen.push(...p.data.map((a) => a.name)); if (!p.next_cursor) break; cursor = p.next_cursor; }
+  assert.deepEqual(seen, ['A1', 'B0', 'B1', 'C1'], 'tải từng trang không sót, không lặp');
+  assert.equal((await names(`?ward=${encodeURIComponent('Phường Tân An')}`)).data.length, 3);
+  assert.deepEqual((await t.api('GET', '/api/v1/locations/areas')).body.data.map((a) => [a.ward, a.locations, a.aps]), [['Phường Ea Kao', 1, 1], ['Phường Tân An', 2, 3]]);
+
+  // Hỏng ở bước sau thì điểm phát mới cũng không được giữ lại.
+  assert.equal((await add('X', '02:EE:00:00:00:01', spot('Phường Mới', 'Nơi mới'))).status, 409);
+  assert.equal((await add('X', '02:EE:00:00:00:09', {})).status, 422);
+  assert.equal((await add('X', '02:EE:00:00:00:09', { location_id: first.body.location_id, ...spot('Phường Mới', 'x') })).status, 422);
+  assert.equal((await t.api('GET', '/api/v1/locations')).body.data.length, 3);
+});

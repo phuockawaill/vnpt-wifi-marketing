@@ -4,7 +4,7 @@ import { Asset, Check, Questions, SOCIAL, Text } from './creatives';
 import { fmtDate, messageOf, Notice, Tag } from './ui';
 
 export const DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-export const TARGETS: Record<string, string> = { location: 'Địa điểm', network: 'Wifi Network', category: 'Loại địa điểm', ward: 'Xã, phường' };
+export const TARGETS: Record<string, string> = { location: 'Địa điểm', network: 'Wifi Network', category: 'Loại địa điểm', ward: 'Khu vực (xã, phường)' };
 /** Các nơi chọn được theo từng kiểu phạm vi: [mã, tên]. */
 export type Places = Record<string, [string, string][]>;
 
