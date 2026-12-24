@@ -87,6 +87,7 @@ test('nhân viên nhiều đơn vị không có quyền ở khu hệ thống, v�
   const token = await signIn('khaithac');
   const home = await me(token);
   assert.deepEqual([home.can_system, home.permissions], [false, []]);
+  assert.ok(home.unit_permissions.includes('campaign:write') && !home.unit_permissions.includes('network:write'));
   for (const p of ['tenants', 'system/overview', 'audit-logs', 'users']) assert.equal(await status(s.as(token)('GET', `/api/v1/${p}`)), 403, p);
   assert.equal((await me(token, b.id)).tenant_name, 'Đơn vị hai');
   assert.equal(await status(s.as(token, b.id)('GET', '/api/v1/campaigns')), 200);

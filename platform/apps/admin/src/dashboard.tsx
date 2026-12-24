@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, download, Row } from './api';
-import { alertError, LicenseBanner, REPORT_EVERY, useLoad, User } from './pages';
+import { alertError, REPORT_EVERY, useLoad, User } from './pages';
 import { Dialog, fmtDate, Form, messageOf, Notice, num, Page } from './ui';
 
 const DAY = 86_400_000;
@@ -51,7 +51,7 @@ const STEPS: [string, string, string, string][] = [
   ['creative', '/creatives', 'Tạo và duyệt trang quảng cáo', 'Trang khách thấy trước khi vào mạng'], ['campaign', '/campaigns', 'Chạy chiến dịch', 'Chọn trang nào hiện ở đâu'], ['guest', '/networks', 'Kết nối thử bằng điện thoại', 'Bấm Hướng dẫn ở Wifi Network để cấu hình thiết bị'],
 ];
 /** Dẫn đơn vị mới đi từng bước. Tự ẩn khi đã có khách đầu tiên và đủ các bước. */
-function Start() {
+export function Start() {
   const { data } = useLoad<Record<string, boolean>>('/setup');
   const next = data && STEPS.find(([key]) => !data[key]);
   if (!data || !next) return null;
@@ -77,14 +77,16 @@ export function Dashboard({ me }: { me: User }) {
     const t = setInterval(load, 60_000);
     return () => { live = false; clearInterval(t); };
   }, [query]);
+  const partner = me.role === 'brand' || me.role === 'location_owner';
+  // Việc của thiết bị nằm ở Tổng quan vận hành.
+  const jobs = (todo?.data ?? []).filter((x) => partner || ['creative', 'campaign'].includes(x.kind));
   const c = data?.current;
   const p = data?.previous;
   return (
-    <Page title="Tổng quan" actions={<><button className="quiet" onClick={() => setMail(true)}>Nhận qua email</button><button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button></>}>
+    <Page title={partner ? 'Báo cáo chi tiết' : 'Tổng quan khai thác'} actions={<><button className="quiet" onClick={() => setMail(true)}>Nhận qua email</button><button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button></>}>
       {mail && <Dialog title="Nhận báo cáo qua email" onClose={() => setMail(false)} wide><ReportMail /></Dialog>}
-      {has('license:read') && <LicenseBanner />}
       {['network:write', 'location:write', 'campaign:write'].every(has) && <Start />}
-      {!!todo?.data.length && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{todo.data.map((x) => <Link key={x.text} to={x.to}>{x.text}</Link>)}</section>}
+      {jobs.length > 0 && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{jobs.map((x) => <Link key={x.text} to={x.to}>{x.text}</Link>)}</section>}
       <div className="filters">
         <div className="segments" role="group" aria-label="Khoảng ngày">{PRESETS.map(([label, get]) => { const r = get(); return <button key={label} type="button" aria-pressed={r[0] === range[0] && r[1] === range[1]} onClick={() => setRange(r)}>{label}</button>; })}</div>
         <label>Từ <input type="date" value={range[0]} max={range[1]} onChange={(e) => e.target.value && setRange([e.target.value, range[1]])} /></label>

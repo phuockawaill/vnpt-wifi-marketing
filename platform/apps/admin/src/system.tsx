@@ -17,7 +17,7 @@ export function SystemHome({ onChoose, units, tenants: manage }: { onChoose: (id
   const sum = (key: string) => active.reduce((n, t) => n + (t[key] ?? 0), 0);
   const licenses = active.map((t) => ({ ...t, note: licenseNote(t) })).filter((t) => t.note) as Row[];
   return (
-    <Page title="Tổng quan hệ thống" intro="Số tổng của mọi đơn vị. Thông tin khách chỉ xem được trong khu Vận hành đơn vị.">
+    <Page title="Tổng quan hệ thống" intro="Số tổng của mọi đơn vị. Muốn làm việc trong một đơn vị thì chuyển sang vai trò Vận hành hoặc Khai thác.">
       {licenses.length > 0 && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{licenses.map((t) => manage ? <Link key={t.id} to="/tenants">{t.name}: {t.note}</Link> : <span key={t.id}>{t.name}: {t.note}</span>)}</section>}
       <dl className="stats four">
         <div><dt>Đơn vị hoạt động</dt><dd>{num(active.length)}</dd><small>trên {num(tenants.length)} đơn vị</small></div>
