@@ -59,7 +59,7 @@ test('nhân viên hệ thống chuyển giữa khu hệ thống và đúng các 
   assert.deepEqual([u.tenant_id, u.unit_ids], [null, [a.id]]);
   const token = await signIn('vanhanh');
   const home = await me(token);
-  assert.deepEqual([home.role, home.platform, home.can_system, home.groups], ['staff', true, true, ['Vận hành', 'Vận hành hệ thống']]);
+  assert.deepEqual([home.role, home.platform, home.can_system, home.groups], ['staff', true, true, ['Vận hành', 'Theo dõi hệ thống']]);
   const top = s.as(token), inA = s.as(token, a.id);
   assert.equal(await status(top('GET', '/api/v1/tenants')), 200);
   assert.equal(await status(top('POST', '/api/v1/tenants', { name: 'x', code: 'moi' })), 403);
@@ -87,7 +87,6 @@ test('nhân viên nhiều đơn vị không có quyền ở khu hệ thống, v�
   const token = await signIn('khaithac');
   const home = await me(token);
   assert.deepEqual([home.can_system, home.permissions], [false, []]);
-  assert.ok(home.unit_permissions.includes('campaign:write') && !home.unit_permissions.includes('network:write'));
   for (const p of ['tenants', 'system/overview', 'audit-logs', 'users']) assert.equal(await status(s.as(token)('GET', `/api/v1/${p}`)), 403, p);
   assert.equal((await me(token, b.id)).tenant_name, 'Đơn vị hai');
   assert.equal(await status(s.as(token, b.id)('GET', '/api/v1/campaigns')), 200);

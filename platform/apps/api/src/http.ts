@@ -82,8 +82,6 @@ const PERMISSIONS: Record<Exclude<Role, 'staff'>, readonly string[]> = {
 export const canEnter = (user: string) => `t.deleted_at IS NULL AND EXISTS (SELECT 1 FROM users u WHERE u.id = ${user} AND u.tenant_id IS NULL AND (u.role = 'super_admin'
   OR (t.status = 'active' AND (u.all_units OR EXISTS (SELECT 1 FROM user_units x WHERE x.user_id = u.id AND x.tenant_id = t.id)))))`;
 
-/** Quyền của quản trị đơn vị, cũng là quyền của Super Admin khi đã vào một đơn vị. */
-export const unitAdmin = PERMISSIONS.tenant_admin;
 const PUBLIC = 'public';
 const PERMISSION = 'permission';
 export const Public = () => SetMetadata(PUBLIC, true);

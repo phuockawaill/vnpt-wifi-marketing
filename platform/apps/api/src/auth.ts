@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { config, isHttps } from './config.js';
 import { jwtKey, newToken, sha256, uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
-import { Actor, audit, canEnter, clientOf, Me, Need, Problem, Public, RateLimit, unitAdmin, valid } from './http.js';
+import { Actor, audit, canEnter, clientOf, Me, Need, Problem, Public, RateLimit, valid } from './http.js';
 import { sendMail } from './mail.js';
 import { checkPassword, hashPassword, passwordSchema } from './passwords.js';
 import { useCode } from './two-factor.js';
@@ -183,9 +183,7 @@ export class AuthController {
               t.settings->>'brand_name' AS brand_name, t.settings->>'brand_logo' AS brand_logo
          FROM users u LEFT JOIN tenants t ON t.id = $2::uuid WHERE u.id = $1`, [me.userId, me.tenantId]));
     return { ...r, role: me.role, platform: me.platform, permissions: me.permissions,
-      groups: me.access?.names ?? [], can_system: me.platform && (!me.access || me.access.system.length > 0),
-      // Để khu hệ thống biết trước tài khoản này làm được vai trò nào khi vào đơn vị.
-      unit_permissions: me.access?.unit ?? unitAdmin };
+      groups: me.access?.names ?? [], can_system: me.platform && (!me.access || me.access.system.length > 0) };
   }
 
   /** Các đơn vị mà tài khoản nền tảng chuyển sang được. Dùng ở cả hai khu nên không cần quyền tenant:read, chỉ có mã và tên. */

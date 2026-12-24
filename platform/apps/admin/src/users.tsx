@@ -7,7 +7,7 @@ type Area = 'unit' | 'system';
 interface Module { id: string; name: string; levels: ('view' | 'edit')[] }
 interface Group { id: string; name: string; area: Area; levels: Record<string, 'view' | 'edit'>; builtin: boolean; members: number }
 interface Groups { data: Group[]; modules: Partial<Record<Area, Module[]>> }
-const AREAS: Record<Area, string> = { unit: 'Trong đơn vị', system: 'Khu hệ thống' };
+const AREAS: Record<Area, string> = { unit: 'Vận hành khai thác', system: 'Quản trị' };
 const names = (g: Group, all: Groups, level: string) => all.modules[g.area]!.filter((m) => g.levels[m.id] === level).map((m) => m.name[0]!.toLowerCase() + m.name.slice(1)).join('; ');
 /** Nhóm này làm được gì, gói trong một dòng. */
 const summary = (g: Group, all: Groups) => [['edit', 'Làm'], ['view', 'Xem']].map(([level, label]) => { const list = names(g, all, level!); return list && `${label}: ${list}`; }).filter(Boolean).join('. ');
@@ -71,7 +71,7 @@ export function AccessGroups({ me }: { me: User }) {
   const done = () => { setEdit(null); setRemove(null); reload(); };
   const fields = (v: Row): Field[] => [
     { name: 'name', label: 'Tên nhóm', required: true },
-    ...(system && !edit?.id ? [{ name: 'area', label: 'Dùng ở', type: 'select' as const, required: true, options: Object.entries(AREAS).map(([value, label]) => ({ value, label })) }] : []),
+    ...(system && !edit?.id ? [{ name: 'area', label: 'Thuộc mảng', type: 'select' as const, required: true, options: Object.entries(AREAS).map(([value, label]) => ({ value, label })) }] : []),
     { name: 'levels', label: 'Được làm gì', type: 'custom', render: (x: Group['levels'], set) => <div className="levels">{data!.modules[v.area as Area]!.map((m) => <label key={m.id}><span>{m.name}</span>
       <select value={x[m.id] ?? ''} onChange={(e) => { const { [m.id]: _, ...rest } = x; set(e.target.value ? { ...rest, [m.id]: e.target.value } : rest); }}><option value="">Không</option>{m.levels.map((l) => <option key={l} value={l}>{l === 'view' ? 'Xem' : 'Làm'}</option>)}</select></label>)}</div> },
   ];

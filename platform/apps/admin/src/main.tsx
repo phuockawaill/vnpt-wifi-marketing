@@ -9,7 +9,6 @@ import { Care } from './care';
 import { CareRules } from './care-rules';
 import { Integrations } from './integrations';
 import { SystemHome } from './system';
-import { OperateHome } from './operate';
 import { Loyalty } from './loyalty';
 import { BrandHome, isPartner, OwnerHome } from './partner';
 import { PlacesOnMap } from './places';
@@ -46,42 +45,32 @@ function Reset() {
 }
 
 type Menu = [string, [string, string, string][]][];
-/** Ba vai trò làm việc. Mục nào thiếu quyền thì không hiện và không có đường dẫn. */
-type Area = 'system' | 'operate' | 'business';
-const AREAS: Record<Area, { name: string; about: string }> = {
-  system: { name: 'Hệ thống', about: 'Quản lý chung mọi đơn vị, license, tài khoản hệ thống' },
-  operate: { name: 'Vận hành', about: 'Điểm phát WiFi, thiết bị, người dùng, cấu hình của đơn vị' },
-  business: { name: 'Khai thác', about: 'Quảng cáo, đơn hàng, khách hàng, báo cáo của đơn vị' },
-};
-const MENUS: Record<Area, Menu> = {
-  system: [
-    ['', [['/', 'Tổng quan hệ thống', 'system:read']]],
-    ['Quản lý', [['/tenants', 'Đơn vị và license', 'tenant:read'], ['/users', 'Tài khoản hệ thống', 'user:read'], ['/access-groups', 'Nhóm quyền', 'user:write'], ['/audit', 'Nhật ký hệ thống', 'audit:read']]],
-  ],
-  operate: [
-    ['', [['/operate', 'Tổng quan vận hành', 'location:read']]],
-    ['Điểm phát WiFi', [['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
-    ['Quản trị đơn vị', [['/users', 'Người dùng', 'user:read'], ['/access-groups', 'Nhóm quyền', 'user:write'], ['/settings', 'Cấu hình', 'settings:write'], ['/integrations', 'Kết nối phần mềm', 'integration:write'], ['/audit', 'Nhật ký', 'audit:read']]],
-  ],
-  business: [
-    ['', [['/', 'Tổng quan khai thác', 'report:read']]],
-    ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
-    ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
-    ['Khách hàng', [['/loyalty', 'Khách quay lại', 'guest:read'], ['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write'], ['/care-rules', 'Tin tự động', 'care:write']]],
-  ],
-};
-const REPORT: Menu[number] = ['Báo cáo', [['/', 'Báo cáo kết nối', 'report:read']]];
-/** Chủ địa điểm và nhà quảng cáo có một trang đầu riêng và không chia vai trò. */
-const PARTNER: Menu = [['', [['/', 'Tổng quan', 'report:read'], ['/reports', 'Báo cáo chi tiết', 'report:read']]], ...MENUS.business.slice(1), MENUS.operate[1]!];
+/** Hai mảng việc. Mục nào thiếu quyền thì không hiện và không có đường dẫn. */
+type Area = 'admin' | 'work';
+const AREAS: Record<Area, string> = { admin: 'Quản trị', work: 'Vận hành khai thác' };
+const SYSTEM_MENU: Menu = [
+  ['', [['/', 'Tổng quan hệ thống', 'system:read']]],
+  ['Quản lý', [['/tenants', 'Đơn vị và license', 'tenant:read'], ['/users', 'Tài khoản hệ thống', 'user:read'], ['/access-groups', 'Nhóm quyền', 'user:write'], ['/audit', 'Nhật ký hệ thống', 'audit:read']]],
+];
+const WORK_MENU: Menu = [
+  ['', [['/', 'Tổng quan', 'report:read']]],
+  ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
+  ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
+  ['Khách hàng', [['/loyalty', 'Khách quay lại', 'guest:read'], ['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write'], ['/care-rules', 'Tin tự động', 'care:write']]],
+  ['Điểm phát WiFi', [['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
+];
+const UNIT_ADMIN_MENU: Menu = [['Quản trị đơn vị', [['/users', 'Người dùng', 'user:read'], ['/access-groups', 'Nhóm quyền', 'user:write'], ['/settings', 'Cấu hình', 'settings:write'], ['/integrations', 'Kết nối phần mềm', 'integration:write'], ['/audit', 'Nhật ký', 'audit:read']]]];
+/** Chủ địa điểm và nhà quảng cáo có trang đầu riêng, báo cáo đầy đủ nằm ở mục thứ hai. */
+const PARTNER_MENU: Menu = [['', [['/', 'Tổng quan', 'report:read'], ['/reports', 'Báo cáo chi tiết', 'report:read']]], ...WORK_MENU.slice(1)];
 
-const allowed = (menu: Menu, has: (p: string) => boolean): Menu => menu.map(([title, links]) => [title, links.filter((l) => has(l[2]))] as Menu[number]).filter(([, links]) => links.length > 0);
-/** Các vai trò trong đơn vị mà tài khoản này làm được, kèm menu. */
-function unitAreas(me: User, has: (p: string) => boolean): [Area, Menu][] {
-  if (isPartner(me)) return [['business', allowed(PARTNER, has)]];
-  const operate = allowed(MENUS.operate, has), business = allowed(MENUS.business, has);
-  // Chỉ có trang báo cáo thì chưa thành một vai trò: đưa báo cáo vào menu Vận hành.
-  if (operate.length && business.flatMap(([, l]) => l).every(([to]) => to === '/')) return [['operate', [...operate, ...allowed([REPORT], has)]]];
-  return ([['operate', operate], ['business', business]] as [Area, Menu][]).filter(([, menu]) => menu.length);
+/** Các mảng của tài khoản này ở nơi đang làm việc, kèm menu. */
+function areasOf(me: User): [Area, Menu][] {
+  const menus: [Area, Menu][] = !me.tenant_id ? [['admin', SYSTEM_MENU]]
+    : isPartner(me) ? [['work', PARTNER_MENU]]
+    // Quản trị đơn vị đổi được giữa hai mảng. Người khác, kể cả Super Admin đang vào đơn vị, thấy mọi mục của đơn vị trong một menu.
+    : me.role === 'tenant_admin' && !me.platform ? [['work', WORK_MENU], ['admin', UNIT_ADMIN_MENU]]
+    : [['work', [...WORK_MENU, ...UNIT_ADMIN_MENU]]];
+  return menus.map(([area, menu]) => [area, menu.map(([title, links]) => [title, links.filter((l) => me.permissions.includes(l[2]))] as Menu[number]).filter(([, links]) => links.length > 0)]);
 }
 const under = (path: string, to: string) => (to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`));
 
@@ -91,8 +80,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
   const [account, setAccount] = useState(false);
   const [menu, setMenu] = useState(false);
   const [error, setError] = useState('');
-  /** Đang chọn đơn vị để vào làm vai trò này. */
-  const [ask, setAsk] = useState<Area | null>(null);
+  const [ask, setAsk] = useState(false);
   const navigate = useNavigate();
   const loadTenants = useCallback(() => { if (me.platform) api<{ data: Row[] }>('GET', '/me/units').then((r) => setTenants(r.data), (e) => setError(messageOf(e))); }, [me.platform]);
   useEffect(loadTenants, [loadTenants]);
@@ -103,25 +91,21 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
   }, []);
   const { pathname } = useLocation();
   const has = (p: string) => me.permissions.includes(p);
-  const mine: [Area, Menu][] = system ? [['system', allowed(MENUS.system, has)]] : unitAreas(me, has);
-  // Vai trò trong đơn vị đi theo trang đang mở, nên bấm liên kết sang việc của vai trò kia thì menu đổi theo.
+  const mine = areasOf(me);
+  // Mảng đi theo trang đang mở, nên bấm liên kết sang mảng kia thì menu đổi theo.
   const [area, groups] = mine.find(([, menu]) => menu.some(([, links]) => links.some(([to]) => under(pathname, to)))) ?? mine[0]!;
-  const first = (a: Area) => mine.find(([x]) => x === a)?.[1][0]?.[1][0]?.[0] ?? '/';
-  const enter = (id: string, to: string) => { onSwitch(id).then(() => navigate(to), (e) => setError(messageOf(e))); };
-  /** Vào đơn vị khác thì giữ nguyên vai trò đang làm. */
-  const go = (id: string, as: Area = area) => enter(id, as === 'operate' ? '/operate' : '/');
-  /** Vai trò chọn được. Ở khu hệ thống chưa biết quyền trong đơn vị nên máy chủ trả sẵn trong unit_permissions. */
-  const inUnit = system ? unitAreas(me, (p) => me.unit_permissions.includes(p)).map(([a]) => a) : mine.map(([a]) => a);
-  const roles: Area[] = [...(me.can_system ? ['system' as const] : []), ...(!system || tenants.length || me.role === 'super_admin' ? inUnit : [])];
+  const go = (id: string) => { onSwitch(id).then(() => navigate('/'), (e) => setError(messageOf(e))); };
+  /** Tài khoản nền tảng: Quản trị là khu hệ thống, Vận hành khai thác là một đơn vị. */
+  const roles: Area[] = !me.platform ? mine.map(([a]) => a) : [...(me.can_system ? ['admin' as const] : []), ...(!system || tenants.length || me.role === 'super_admin' ? ['work' as const] : [])];
   const take = (to: Area) => {
     if (to === area) return;
     setMenu(false);
-    if (to === 'system') return enter('', '/');
-    if (!system) return void navigate(first(to));
+    if (!me.platform) return void navigate(mine.find(([a]) => a === to)![1][0]![1][0]![0]);
+    if (to === 'admin') return go('');
     // Về đơn vị vừa làm việc; có nhiều đơn vị mà chưa vào đâu thì hỏi.
     const unit = tenants.find((t) => t.id === sessionStorage.getItem('last-tenant')) ?? (tenants.length === 1 ? tenants[0] : undefined);
-    if (unit) go(unit.id, to);
-    else setAsk(to);
+    if (unit) go(unit.id);
+    else setAsk(true);
   };
   const pages: Record<string, ReactNode> = system
     ? { '/': <SystemHome onChoose={go} units={tenants} tenants={has('tenant:read')} />, '/tenants': <Tenants me={me} units={tenants} onChoose={go} onChanged={loadTenants} />, '/users': <Users me={me} units={tenants} />, '/access-groups': <AccessGroups me={me} />, '/audit': <Audit me={me} /> }
@@ -129,14 +113,14 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
       '/': me.role === 'brand' ? <BrandHome /> : me.role === 'location_owner' ? <OwnerHome /> : <Dashboard me={me} />, '/reports': <Dashboard me={me} />,
       '/orders': <Orders me={me} />, '/packages': <Packages />, '/revenue': <Revenue me={me} />, '/map': <PlacesOnMap me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
       '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/care-rules': <CareRules />, '/loyalty': <Loyalty me={me} />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
-      '/networks': <Networks me={me} />, '/operate': <OperateHome me={me} />, '/users': <Users me={me} units={[]} />, '/access-groups': <AccessGroups me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations me={me} />, '/audit': <Audit me={me} />,
+      '/networks': <Networks me={me} />, '/users': <Users me={me} units={[]} />, '/access-groups': <AccessGroups me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations me={me} />, '/audit': <Audit me={me} />,
     };
   const shown = mine.flatMap(([, menu]) => menu.flatMap(([, links]) => links));
   return (
-    <div className={`shell ${roles.length > 1 || system ? area : ''}`}>
+    <div className={`shell${area === 'admin' ? ' system' : ''}`}>
       <nav aria-label="Chính" className={menu ? 'open' : ''}>
         <div className="brand">{me.brand_logo ? <img src={`/media/${me.brand_logo}/480`} alt="" /> : <Mark />}<span>{me.brand_name || 'WiFi Marketing'}</span><button type="button" className="quiet toggle" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? 'Đóng' : 'Menu'}</button></div>
-        {roles.length > 1 && <p className="role">{AREAS[area].name}</p>}
+        {roles.length > 1 && <p className="role">{AREAS[area]}</p>}
         {system ? <p className="tenant">Quản lý chung mọi đơn vị</p>
           : me.platform && (me.can_system || tenants.length > 1) ? <label className="tenant">Đơn vị đang làm việc<select value={me.tenant_id!} onChange={(e) => go(e.target.value)}>{!tenants.some((t) => t.id === me.tenant_id) && <option value={me.tenant_id!}>{me.tenant_name}</option>}{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
             : <p className="tenant">{me.tenant_name}</p>}
@@ -153,7 +137,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
           <Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
       </main>
       {account && <Account me={me} roles={roles} area={area} onTake={take} onClose={() => setAccount(false)} onSignOut={onSignOut} />}
-      {ask && <Dialog title={`${AREAS[ask].name}: chọn đơn vị`} onClose={() => setAsk(null)}><div className="form">{tenants.length ? <ul className="choose">{tenants.map((t) => <li key={t.id}><button type="button" className="quiet" onClick={() => go(t.id, ask)}>{t.name}</button></li>)}</ul>
+      {ask && <Dialog title="Chọn đơn vị" onClose={() => setAsk(false)}><div className="form">{tenants.length ? <ul className="choose">{tenants.map((t) => <li key={t.id}><button type="button" className="quiet" onClick={() => go(t.id)}>{t.name}</button></li>)}</ul>
         : <p>Chưa có đơn vị nào. Hãy thêm đơn vị ở mục Đơn vị và license.</p>}</div></Dialog>}
     </div>
   );
@@ -163,7 +147,7 @@ function Account({ me, roles, area, onTake, onClose, onSignOut }: { me: User; ro
   return <Dialog title="Tài khoản của bạn" onClose={onClose}>
     <div className="form"><p>{me.full_name}, {roleOf(me)}<br /><span className="muted">{me.email}</span></p>
       <div className="buttons"><button className="quiet" onClick={() => logout().then(onSignOut)}>Đăng xuất</button><button className="quiet" onClick={() => logout(true).then(onSignOut)}>Đăng xuất mọi thiết bị</button></div>
-      {roles.length > 1 && <><h3>Chuyển vai trò</h3><ul className="choose">{roles.map((r) => <li key={r}><button type="button" className="quiet" aria-pressed={r === area} onClick={() => { onClose(); onTake(r); }}>{AREAS[r].name}{r === area && <Tag kind="ok">Đang dùng</Tag>}<small>{AREAS[r].about}</small></button></li>)}</ul></>}
+      {roles.length > 1 && <><h3>Chuyển vai trò</h3><ul className="choose">{roles.map((r) => <li key={r}><button type="button" className="quiet" aria-pressed={r === area} onClick={() => { onClose(); onTake(r); }}>{AREAS[r]}{r === area && <Tag kind="ok">Đang dùng</Tag>}</button></li>)}</ul></>}
       <h3>Đổi mật khẩu</h3></div>
     {done ? <div className="form"><Notice kind="ok">Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất.</Notice></div>
       : <Form fields={[{ name: 'current', label: 'Mật khẩu hiện tại', type: 'password', required: true }, { name: 'password', label: 'Mật khẩu mới', type: 'password', required: true, help: 'Ít nhất 10 ký tự, có chữ và số.' }]} initial={{}} submitLabel="Đổi mật khẩu" submit={(v) => api('POST', '/me/password', v).then(() => setDone(true))} />}

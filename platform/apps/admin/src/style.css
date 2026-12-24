@@ -51,11 +51,10 @@ nav a:hover { background: var(--ground); }
 nav a.active { background: var(--wash); color: var(--accent-dark); font-weight: 600; }
 .toggle { display: none; margin-left: auto; padding: 5px 12px; }
 .role { justify-self: start; align-self: flex-start; margin: 0 8px; padding: 3px 12px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; }
-/* Mỗi vai trò một màu thanh bên, để nhìn là biết đang ở đâu: hệ thống tối, vận hành xanh lục, khai thác trắng xanh. */
+/* Mảng Quản trị có thanh bên tối, để nhìn là biết đang ở đâu. */
 .system > nav { --soft: #b3c1d2; background: var(--ink); border-color: var(--ink); color: #fff; } .system .mark { stroke: #8fbdf5; } .system .mark circle { fill: #8fbdf5; }
 .system > nav a, .system > nav .me { color: #fff; } .system > nav a:hover, .system > nav .me:hover { background: #22384f; } .system > nav a.active { background: #2f4a68; color: #fff; }
 .system > nav .role { background: #fff; color: var(--ink); } .system > nav :focus-visible { outline-color: #8fbdf5; }
-.operate > nav { background: #e3f1ee; border-color: #bcd9d2; } .operate > nav .role { background: #0f5c4d; } .operate > nav a:hover, .operate > nav .me:hover { background: #d2e8e3; } .operate > nav a.active { background: #bfded7; color: #0b4a3e; } .operate > nav { --soft: #3f5f58; }
 .choose { display: grid; gap: 8px; } .choose button { width: 100%; text-align: left; } .choose .tag { margin-left: 8px; } .choose small { font-weight: 400; } .choose button[aria-pressed="true"] { border-color: var(--accent); background: var(--wash); }
 .menu { position: fixed; inset: auto; margin: 0; width: 200px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 10px 30px rgb(16 37 63 / .2); } .menu button { display: block; width: 100%; padding: 8px 10px; border: 0; background: none; color: var(--ink); font-weight: 400; text-align: left; } .menu button:hover, .menu button:focus-visible { background: var(--wash); outline-offset: -2px; }
 .actions .menu button + button { margin-left: 0; }
