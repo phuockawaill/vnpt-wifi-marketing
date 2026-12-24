@@ -43,7 +43,8 @@ export function SystemHome({ onChoose, units, tenants: manage }: { onChoose: (id
             <li><span>Chạy liên tục</span><span className="strong">{since(data.uptime_seconds)}</span></li>
             <li><span>Dung lượng dữ liệu</span><span className="strong">{size(data.database_bytes)}</span></li>
             <li><span>Gửi email</span>{state(data.mail_ready, 'Đã cấu hình', 'Chưa cấu hình')}</li>
-            <li><span>Super Admin bật hai lớp</span>{state(!data.admins.without_two_factor, 'Đủ', `${num(data.admins.total - data.admins.without_two_factor)} trên ${num(data.admins.total)}`)}</li></ul></section>
+            <li><span>Super Admin bật hai lớp</span>{state(!data.admins.without_two_factor, 'Đủ', `${num(data.admins.total - data.admins.without_two_factor)} trên ${num(data.admins.total)}`)}</li></ul>
+            {data.vendors.length > 0 && <><h2 className="next">Hãng thiết bị</h2><ul className="feed">{data.vendors.map((v: Row) => <li key={v.vendor}><span>{v.name}</span><span className="strong">{num(v.aps)} AP, {num(v.networks)} mạng</span></li>)}</ul></>}</section>
         </div>
         <section className="chart"><h2>Theo đơn vị</h2>
           {!tenants.length ? <p className="muted">Chưa có đơn vị nào. {manage && <Link to="/tenants">Thêm đơn vị đầu tiên</Link>}</p>
@@ -53,7 +54,6 @@ export function SystemHome({ onChoose, units, tenants: manage }: { onChoose: (id
                 <td>{num(t.aps_on)} / {num(t.used_aps)}<Meter value={t.aps_on} max={t.used_aps} kind={apKind(t.aps_on, t.used_aps)} /></td>
                 <td>{t.status !== 'active' ? <Tag kind="bad">Tạm ngưng</Tag> : t.license === 'active' ? <>{fmtDate(t.expires_on)}{t.days_left <= 30 && <> <Tag kind="warn">còn {num(t.days_left)} ngày</Tag></>}</> : <Tag kind={t.license === 'grace' ? 'warn' : 'bad'}>{t.license === 'none' ? 'Chưa cấp' : 'Hết hạn'}</Tag>}</td>
                 <td className="actions">{units.some((u) => u.id === t.id) && <button className="link" onClick={() => onChoose(t.id)}>Vào làm việc</button>}</td></tr>)}</tbody></table></div>}</section>
-        {data.vendors.length > 0 && <section className="chart"><h2>Hãng thiết bị</h2><ul className="chips">{data.vendors.map((v: Row) => <li key={v.vendor}><strong>{v.name}</strong> {num(v.aps)} AP, {num(v.networks)} mạng</li>)}</ul></section>}
       </>}
     </Page>
   );

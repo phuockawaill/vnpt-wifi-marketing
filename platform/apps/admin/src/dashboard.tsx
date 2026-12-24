@@ -143,10 +143,10 @@ export function Chart({ series, hourly, before }: { series: { t: string; connect
     watch.observe(plot.current!);
     return () => watch.disconnect();
   }, []);
-  const H = 240, L = 44, B = 26, T = 12;
+  const H = W > 1000 ? 320 : 240, L = 44, B = 26, T = 12;
   const { step, top } = niceMax(Math.max(...series.map((s) => Math.max(s.connections, s.before ?? 0))));
   const band = (W - L) / series.length;
-  const w = Math.min(24, Math.max(2, band - 2));
+  const w = Math.min(40, Math.max(2, band * 0.8, band - 4));
   const y = (v: number) => T + (H - T - B) * (1 - v / top);
   const label = (t: string) => (hourly ? t.slice(11, 13) + 'h' : fmtDate(t).slice(0, 5));
   const every = Math.ceil(series.length / Math.max(3, Math.floor((W - L) / 72)));

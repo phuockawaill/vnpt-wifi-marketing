@@ -64,7 +64,7 @@ nav a.active { background: var(--wash); color: var(--accent-dark); font-weight: 
 .me { color: var(--ink); background: none; border: 0; text-align: left; padding: 8px 10px; }
 .me:hover { background: var(--ground); }
 .me small { font-weight: 400; }
-.shell > main { padding: 28px 32px 64px; display: grid; gap: 20px; align-content: start; max-width: 1240px; }
+.shell > main { padding: 28px 32px 64px; display: grid; gap: 20px; align-content: start; }
 header.page { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: start; }
 header.page p { color: var(--soft); margin-top: 2px; }
 
@@ -236,3 +236,4 @@ button.area-head:hover { background: var(--wash); } button.area-head::after { co
 .stats.even { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); } .stats.even dd { overflow-wrap: anywhere; } .chips li { padding: 4px 12px; }
 @media (max-width: 1100px) { .home { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) { .stats.even { grid-template-columns: 1fr 1fr; } }
+.feed + .next { margin-top: 18px; }
