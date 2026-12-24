@@ -30,7 +30,7 @@ const body = tenantSettings.extend({ policy: z.string().trim().max(20_000).defau
 
 @Controller('api/v1/settings')
 export class SettingsController {
-  @Need('settings:read') @Get()
+  @Need('settings:read', 'care:write') @Get()
   get(@Me() me: Actor) {
     return inTenant(me, async (tx, id) => {
       const t = (await tx.one('SELECT settings FROM tenants WHERE id = $1', [id]))!;

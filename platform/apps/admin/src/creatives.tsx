@@ -18,10 +18,11 @@ export function Creatives({ me }: { me: User }) {
   const { data: templates } = useLoad<{ data: Row[]; industries: Row[] }>('/creatives/templates');
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
+  const write = can(me, 'creative:write');
   const act = (c: Row, what: string) => api('POST', `/creatives/${c.id}/${what}`).then(list.reload, alertError);
   return (
     <Page title="Trang quảng cáo" intro="Trang khách nhìn thấy khi vào WiFi. Trang phải được duyệt trước khi đưa vào chiến dịch."
-      actions={<button disabled={!templates} onClick={() => setCreating(true)}>Tạo trang</button>}>
+      actions={write && <button disabled={!templates} onClick={() => setCreating(true)}>Tạo trang</button>}>
       <label className="inline">Trạng thái <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Tất cả</option>{Object.entries(CREATIVE_STATUS).map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>
       <List list={list} search="Tìm theo tên" empty="Chưa có trang nào. Tạo trang đầu tiên từ một mẫu có sẵn."
         columns={[
@@ -33,7 +34,7 @@ export function Creatives({ me }: { me: User }) {
         ]}
         actions={(c) => <>{can(me, 'creative:approve') && c.status === 'pending' && <button className="link" onClick={() => navigate(`/creatives/${c.id}`)}>Xem và duyệt</button>}
           {(c.status !== 'pending' || !can(me, 'creative:approve')) && <button className="link" onClick={() => navigate(`/creatives/${c.id}`)}>Mở</button>}
-          <More label={c.name} items={[['Nhân bản', () => act(c, 'clone')], c.status !== 'archived' && ['Lưu trữ', () => act(c, 'archive')]]} /></>} />
+          <More label={c.name} items={[write && ['Nhân bản', () => act(c, 'clone')], write && c.status !== 'archived' && ['Lưu trữ', () => act(c, 'archive')]]} /></>} />
       {creating && <NewCreative templates={templates!.data} industries={templates!.industries} onClose={() => setCreating(false)} onDone={(c) => navigate(`/creatives/${c.id}`)} />}
     </Page>
   );
@@ -211,13 +212,14 @@ export function CreativeEditor({ me }: { me: User }) {
   };
   const save = () => api('PUT', `/creatives/${id}`, { name, document: { ...doc, blocks: blocks.map((b) => (b.type === 'survey' ? { ...b, questions: b.questions.map((q: Row) => ({ ...q, options: q.options.filter((x: string) => x.trim()) })) } : b)) } });
   const approver = can(me, 'creative:approve');
+  const write = can(me, 'creative:write');
   const mine = c.created_by === me.id;
   const send = async (what: string) => { if (dirty) await save(); await api('POST', `/creatives/${id}/${what}`); };
   const canSend = dirty || c.status === 'draft' || c.status === 'rejected';
   return (
     <Page title={c.name} actions={<><button className="quiet" onClick={() => (dirty ? setAsking('leave') : navigate('/creatives'))}>Quay lại</button><button className="quiet" disabled={dirty} title={dirty ? 'Hãy lưu trước' : undefined} onClick={() => setAsking('phone')}>Xem trên điện thoại</button><button className="quiet" disabled={dirty} title={dirty ? 'Hãy lưu trước' : undefined} onClick={() => setAsking('share')}>Chia sẻ</button>
       {c.status === 'pending' && approver && !dirty ? <><button className="quiet" disabled={busy} onClick={() => setAsking('reject')}>Từ chối</button><button disabled={busy} onClick={() => run(() => send('approve'), 'Đã duyệt. Chiến dịch dùng trang này sẽ hiện bản mới.')}>Duyệt</button></>
-        : <><button className="quiet" disabled={busy || !dirty} onClick={() => run(save, 'Đã lưu nháp.')}>Lưu nháp</button>
+        : write && <><button className="quiet" disabled={busy || !dirty} onClick={() => run(save, 'Đã lưu nháp.')}>Lưu nháp</button>
           {approver && mine ? <button disabled={busy || !canSend} onClick={() => run(() => send('approve'), 'Đã lưu và duyệt.')}>Lưu và duyệt</button>
             : <button disabled={busy || !canSend} onClick={() => run(() => send('submit'), 'Đã gửi duyệt.')}>Gửi duyệt</button>}</>}</>}>
       <p className="muted"><Status c={c} /> {dirty ? 'Có thay đổi chưa lưu.' : c.status === 'rejected' ? `Lý do: ${c.reject_reason}` : c.approved_version_id && c.approved_version_id !== c.current_version_id ? 'Chiến dịch vẫn dùng bản đã duyệt trước đó.' : ''}</p>
@@ -232,7 +234,7 @@ export function CreativeEditor({ me }: { me: User }) {
             {open === i && <BlockFields b={b} set={(o) => setBlocks(blocks.map((x, k) => (k === i ? { ...x, ...o } : x)))} />}</li>)}</ol>
           <div className="add"><span className="label">Thêm khối</span><div className="buttons">{Object.entries(BLOCKS).filter(([k]) => !ONCE.includes(k) || !blocks.some((b) => b.type === k)).map(([k, v]) => <button key={k} type="button" className="quiet" onClick={() => { setBlocks([...blocks, { type: k, ...v.make(), align: 'center', size: 'm', space: 16 }]); setOpen(blocks.length); }}>{v.name}</button>)}</div></div>
           <details><summary>Các phiên bản</summary><ul className="versions">{c.versions.map((v: Row) => <li key={v.id}><span>Bản {v.version_no}{v.id === c.approved_version_id && <Tag kind="ok">Đang dùng</Tag>}<small>{fmtTime(v.created_at)}, {v.creator_name}</small></span>
-            {v.id !== c.current_version_id && <button type="button" className="link" disabled={busy || dirty} onClick={() => run(() => api('POST', `/creatives/${id}/versions/${v.id}/restore`), `Đã lấy lại nội dung bản ${v.version_no} thành bản nháp mới.`)}>Khôi phục</button>}</li>)}</ul></details>
+            {write && v.id !== c.current_version_id && <button type="button" className="link" disabled={busy || dirty} onClick={() => run(() => api('POST', `/creatives/${id}/versions/${v.id}/restore`), `Đã lấy lại nội dung bản ${v.version_no} thành bản nháp mới.`)}>Khôi phục</button>}</li>)}</ul></details>
         </div>
         <Preview doc={doc} />
       </div>

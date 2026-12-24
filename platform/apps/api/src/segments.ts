@@ -60,7 +60,7 @@ export async function segmentSql(tx: Tx, id: string | null | undefined, params: 
 
 @Controller('api/v1/segments')
 export class SegmentController {
-  @Need('guest:read') @Get()
+  @Need('guest:read', 'campaign:write') @Get()
   list(@Me() me: Actor, @Query(valid(listQuery)) q: ListQuery) {
     return inTenant(me, async (tx) => page(await tx.rows(
       `SELECT s.id, s.name, s.rules, s.updated_at,

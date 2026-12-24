@@ -1,6 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { creatorOf } from './assets.js';
-import { Actor, inTenant, Me, Need, permissionsOf } from './http.js';
+import { Actor, inTenant, Me, Need } from './http.js';
 import { FAILURES_TO_WARN } from './state.js';
 import { ownerOf } from './locations.js';
 
@@ -23,7 +22,7 @@ export class AttentionController {
 
   @Need('self') @Get('attention')
   list(@Me() me: Actor): Promise<{ data: Item[] }> {
-    const can = (p: string) => permissionsOf(me.role).includes(p);
+    const can = (p: string) => me.permissions.includes(p);
     return inTenant(me, async (tx, tenantId) => {
       const out: Item[] = [];
       const push = (kind: Item['kind'], to: string, n: number, text: string) => { if (n) out.push({ kind, to, text }); };
@@ -35,7 +34,7 @@ export class AttentionController {
         const { n } = (await tx.one(`SELECT count(*) AS n FROM creatives WHERE status = 'pending'`))!;
         push('creative', '/creatives?status=pending', n, `${n} trang quảng cáo chờ duyệt`);
       } else {
-        const { n } = (await tx.one(`SELECT count(*) AS n FROM creatives WHERE status = 'rejected' AND created_by = $1`, [creatorOf(me)]))!;
+        const { n } = (await tx.one(`SELECT count(*) AS n FROM creatives WHERE status = 'rejected' AND created_by = $1`, [me.userId]))!;
         push('creative', '/creatives?status=rejected', n, `${n} trang quảng cáo của bạn bị từ chối, cần sửa`);
       }
       if (can('campaign:write')) {

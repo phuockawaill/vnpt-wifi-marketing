@@ -83,7 +83,7 @@ function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () =
     { name: 'day_parts', label: 'Khung giờ', extra: true, type: 'custom', help: 'Không có khung nào thì chạy cả ngày. Nhập 24:00 cho cuối ngày.', render: (v: Row[], set) => <Hours value={v} set={set} /> },
     { name: 'kpi_total', extra: true, label: 'Tổng lượt bấm tối đa', section: 'Giới hạn và ưu tiên', type: 'number', half: true, help: '0 = không giới hạn.' }, { name: 'kpi_daily', extra: true, label: 'Lượt bấm tối đa mỗi ngày', type: 'number', half: true, help: '0 = không giới hạn.' },
     { name: 'priority', extra: true, label: 'Ưu tiên (1 đến 10)', type: 'number', required: true, half: true, help: 'Số lớn được chọn trước.' }, { name: 'freq_cap_daily', extra: true, label: 'Mỗi khách xem tối đa mỗi ngày', type: 'number', half: true, help: '0 = không giới hạn.' },
-    { name: 'brand_user_id', extra: true, section: 'Khác', label: 'Nhà quảng cáo', type: 'picker', source: '/users', labelFrom: 'brand_name', filter: (u) => u.role === 'brand', help: 'Tài khoản này xem được số liệu của chiến dịch.' },
+    { name: 'brand_user_id', extra: true, section: 'Khác', label: 'Nhà quảng cáo', type: 'picker', source: '/partners?role=brand', labelFrom: 'brand_name', help: 'Tài khoản này xem được số liệu của chiến dịch.' },
     { name: 'landing_url', extra: true, label: 'Trang mở sau khi kết nối', help: 'Để trống thì dùng cấu hình của địa điểm.' },
     { name: 'pixel_partner', extra: true, label: 'Tên đối tác', section: 'Pixel theo dõi của bên thứ ba', help: 'Khách đọc tên này khi được hỏi. Pixel chỉ chạy với khách đánh dấu cho phép, nên số của đối tác thấp hơn số trong báo cáo.' },
     { name: 'pixel_impression', extra: true, label: 'Địa chỉ gọi khi khách xem' }, { name: 'pixel_click', extra: true, label: 'Địa chỉ gọi khi khách kết nối', help: 'Bắt đầu bằng https://. Biến dùng được: {campaign_id}, {location_id}, {ts}.' },
@@ -187,8 +187,9 @@ export function Vouchers({ me }: Props) {
   const [view, setView] = useState<Row | null>(null);
   const navigate = useNavigate();
   const owner = me.role === 'location_owner';
+  const write = can(me, 'voucher:write');
   return (
-    <Page title="Voucher" intro="Mã vào WiFi để in và phát cho khách. Trang quảng cáo cần có khối Voucher để khách nhập mã." actions={<button onClick={() => setCreating(true)}>Tạo lô voucher</button>}>
+    <Page title="Voucher" intro="Mã vào WiFi để in và phát cho khách. Trang quảng cáo cần có khối Voucher để khách nhập mã." actions={write && <button onClick={() => setCreating(true)}>Tạo lô voucher</button>}>
       <List list={list} search="Tìm theo tên lô" empty="Chưa có lô voucher nào."
         columns={[
           { label: 'Lô', cell: (b) => <><button className="link strong" onClick={() => setView(b)}>{b.name}</button><small>{b.location_name ?? 'Mọi địa điểm'}</small></> },
@@ -208,17 +209,17 @@ export function Vouchers({ me }: Props) {
           { name: 'alphabet', label: 'Kiểu mã', type: 'select', required: true, options: [{ value: 'mixed', label: 'Chữ và số' }, { value: 'number', label: 'Chỉ số' }, { value: 'letter', label: 'Chỉ chữ' }] },
           { name: 'down_kbps', label: 'Tốc độ tải xuống', type: 'number', unit: 'kbps', half: true, help: '0 = theo Wifi Network.' }, { name: 'up_kbps', label: 'Tốc độ tải lên', type: 'number', unit: 'kbps', half: true }, { name: 'quota_mb', label: 'Dung lượng', type: 'number', unit: 'MB', half: true },
         ]} submit={({ duration, minutes, location_name: _, ...v }) => api('POST', '/voucher-batches', { ...v, devices_per_code: v.devices_per_code ?? 0, down_kbps: v.down_kbps ?? 0, up_kbps: v.up_kbps ?? 0, quota_mb: v.quota_mb ?? 0, duration_min: duration === 'other' ? minutes : Number(duration) }).then(() => { setCreating(false); list.reload(); })} /></Dialog>}
-      {view && <Dialog title={view.name} onClose={() => { setView(null); list.reload(); }} wide><Codes batch={view} /></Dialog>}
+      {view && <Dialog title={view.name} onClose={() => { setView(null); list.reload(); }} wide><Codes batch={view} write={write} /></Dialog>}
     </Page>
   );
 }
-function Codes({ batch }: { batch: Row }) {
+function Codes({ batch, write }: { batch: Row; write: boolean }) {
   const list = useList('/vouchers', `&batch_id=${batch.id}`);
   const [error, setError] = useState('');
   return <div className="form">{error && <Notice kind="error">{error}</Notice>}<List list={list} search="Tìm mã" empty="Lô này không có mã." columns={[
     { label: 'Mã', cell: (v) => <span className="mono">{v.code}</span> }, { label: 'Trạng thái', cell: (v) => <Tag kind={VOUCHER[v.state]![0]}>{VOUCHER[v.state]![1]}</Tag> },
     { label: 'Thiết bị', right: true, cell: (v) => `${v.devices}${v.devices_per_code ? ` / ${v.devices_per_code}` : ''}` }, { label: 'Hết hạn', cell: (v) => fmtTime(v.expires_at) },
-  ]} actions={(v) => ['unused', 'active'].includes(v.state) && <button className="link" onClick={() => api('POST', `/vouchers/${v.id}/revoke`).then(list.reload, (e) => setError(messageOf(e)))}>Thu hồi</button>} /></div>;
+  ]} actions={(v) => write && ['unused', 'active'].includes(v.state) && <button className="link" onClick={() => api('POST', `/vouchers/${v.id}/revoke`).then(list.reload, (e) => setError(messageOf(e)))}>Thu hồi</button>} /></div>;
 }
 export function PrintVouchers() {
   const { id } = useParams();

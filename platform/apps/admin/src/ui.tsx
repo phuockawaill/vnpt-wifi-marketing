@@ -57,7 +57,7 @@ function Picker({ id, field, value, label, onPick, invalid }: { id: string; fiel
   useEffect(() => {
     if (text === null) return;
     let live = true;
-    const t = setTimeout(() => api<{ data: Row[] }>('GET', `${field.source}?limit=${field.filter ? 200 : 20}&q=${encodeURIComponent(text)}`)
+    const t = setTimeout(() => api<{ data: Row[] }>('GET', `${field.source}${field.source!.includes('?') ? '&' : '?'}limit=${field.filter ? 200 : 20}&q=${encodeURIComponent(text)}`)
       .then((r) => live && setFound(field.filter ? r.data.filter(field.filter).slice(0, 20) : r.data), () => live && setFound([])), 200);
     return () => { live = false; clearTimeout(t); };
   }, [text, field]);

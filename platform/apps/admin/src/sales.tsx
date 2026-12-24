@@ -53,7 +53,7 @@ function OrderForm({ initial, onDone, onClose }: { initial: Row; onDone: (o: Row
     { name: 'items', label: 'Các dòng', type: 'custom', render: (v, set) => <Items value={v} set={set} /> },
     { name: 'discount_pct', label: 'Giảm giá', type: 'number', unit: '%', half: true }, { name: 'vat_pct', label: 'Thuế GTGT', type: 'number', unit: '%', half: true, help: 'Theo thuế suất đang áp dụng.' },
     { name: 'valid_until', label: 'Báo giá có hiệu lực tới', type: 'date', required: true, half: true },
-    { name: 'brand_user_id', label: 'Tài khoản nhà quảng cáo', type: 'picker', source: '/users', labelFrom: 'brand_name', filter: (u) => u.role === 'brand', half: true, help: 'Người này xem được đơn và tiến độ.' },
+    { name: 'brand_user_id', label: 'Tài khoản nhà quảng cáo', type: 'picker', source: '/partners?role=brand', labelFrom: 'brand_name', half: true, help: 'Người này xem được đơn và tiến độ.' },
     { name: 'note', label: 'Ghi chú trên báo giá', type: 'textarea' },
   ]} submit={(v) => api(v.id ? 'PUT' : 'POST', `/ad-orders${v.id ? `/${v.id}` : ''}`, { ...v, discount_pct: v.discount_pct ?? 0, vat_pct: v.vat_pct ?? 0 }).then(onDone)} />;
 }

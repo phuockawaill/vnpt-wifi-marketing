@@ -83,7 +83,7 @@ export function Dashboard({ me }: { me: User }) {
     <Page title="Tổng quan" actions={<><button className="quiet" onClick={() => setMail(true)}>Nhận qua email</button><button className="quiet" onClick={() => download(`/reports/export?${query}`, `bao-cao-${range[0]}-${range[1]}.xlsx`).catch(alertError)}>Xuất Excel</button></>}>
       {mail && <Dialog title="Nhận báo cáo qua email" onClose={() => setMail(false)} wide><ReportMail /></Dialog>}
       {has('license:read') && <LicenseBanner />}
-      {has('network:write') && <Start />}
+      {['network:write', 'location:write', 'campaign:write'].every(has) && <Start />}
       {!!todo?.data.length && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{todo.data.map((x) => <Link key={x.text} to={x.to}>{x.text}</Link>)}</section>}
       <div className="filters">
         <div className="segments" role="group" aria-label="Khoảng ngày">{PRESETS.map(([label, get]) => { const r = get(); return <button key={label} type="button" aria-pressed={r[0] === range[0] && r[1] === range[1]} onClick={() => setRange(r)}>{label}</button>; })}</div>

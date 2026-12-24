@@ -1,6 +1,6 @@
 import { activeCampaigns, Blocker, blockers, Campaign, Clock, clockAt, contentsFor, counters, Counts, isOnAir, Place } from './ads.js';
 import { asSystem, Row, Tx } from './db.js';
-import { Actor, permissionsOf } from './http.js';
+import { Actor } from './http.js';
 import { ownerOf } from './locations.js';
 import { GRACE_DAYS } from './tenants.js';
 
@@ -131,7 +131,7 @@ export async function whyNotShown(tx: Tx, me: Actor, tenantId: string, c: Row) {
   const blind: Spot[] = networks.filter((n) => !known.some((p) => p.network_id === n.id)).map((n) => ({ network_id: n.id, location_id: null, category: '', ward: '', name: n.name }));
   const zero = { total: 0, day: 0, here: 0 };
   const result = explain({
-    campaign, status: c.status, licensed: t.licensed, now, showRivals: me.role !== 'brand', canEdit: permissionsOf(me.role).includes('campaign:write'),
+    campaign, status: c.status, licensed: t.licensed, now, showRivals: me.role !== 'brand', canEdit: me.permissions.includes('campaign:write'),
     pendingCreatives: c.creatives.filter((x: Row) => !x.approved).map((x: Row) => x.name),
     spots: [...known, ...blind],
     withoutAp: places.filter((p) => !p.has_ap && c.targets.length && !blockers(campaign, p, now, zero).includes('place')).map((p) => p.name),

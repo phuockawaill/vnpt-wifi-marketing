@@ -131,8 +131,8 @@ export class ReportController {
   audit(@Me() me: Actor, @Query(valid(auditQuery)) q: z.infer<typeof auditQuery>) {
     // Khu quản trị hệ thống chỉ thấy thao tác cấp hệ thống; việc bên trong từng đơn vị thì xem ở đơn vị đó.
     const read = async (tx: Tx) => page(await tx.rows(
-      `SELECT * FROM audit_logs WHERE (${me.role === 'super_admin' ? "tenant_id IS NULL OR resource IN ('tenant', 'license')" : 'true'}) AND ($1::uuid IS NULL OR id < $1) AND ($2::text IS NULL OR resource = $2) AND (actor_name ILIKE $3 OR action ILIKE $3)
+      `SELECT * FROM audit_logs WHERE (${me.tenantId === null ? "tenant_id IS NULL OR resource IN ('tenant', 'license')" : 'true'}) AND ($1::uuid IS NULL OR id < $1) AND ($2::text IS NULL OR resource = $2) AND (actor_name ILIKE $3 OR action ILIKE $3)
         ORDER BY id DESC LIMIT $4`, [q.cursor ?? null, q.resource ?? null, like(q.q), q.limit + 1]), q.limit);
-    return me.role === 'super_admin' ? asSystem(read) : inTenant(me, read);
+    return me.tenantId === null ? asSystem(read) : inTenant(me, read);
   }
 }

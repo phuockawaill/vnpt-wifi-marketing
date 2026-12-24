@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { config, isHttps } from './config.js';
 import { jwtKey, newToken, sha256, uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
-import { Actor, audit, clientOf, Me, Need, permissionsOf, Problem, Public, RateLimit, valid } from './http.js';
+import { Actor, audit, canEnter, clientOf, Me, Need, Problem, Public, RateLimit, valid } from './http.js';
 import { sendMail } from './mail.js';
 import { checkPassword, hashPassword, passwordSchema } from './passwords.js';
 import { useCode } from './two-factor.js';
@@ -182,19 +182,20 @@ export class AuthController {
       `SELECT u.id, u.email, u.username, u.full_name, u.totp_on, u.report_every, cardinality(u.recovery_hashes) AS recovery_left, t.id AS tenant_id, t.name AS tenant_name,
               t.settings->>'brand_name' AS brand_name, t.settings->>'brand_logo' AS brand_logo
          FROM users u LEFT JOIN tenants t ON t.id = $2::uuid WHERE u.id = $1`, [me.userId, me.tenantId]));
-    return { ...r, role: me.role, platform: me.platform, permissions: permissionsOf(me.role) };
+    return { ...r, role: me.role, platform: me.platform, permissions: me.permissions,
+      groups: me.access?.names ?? [], can_system: me.platform && (!me.access || me.access.system.length > 0) };
   }
 
-  /** Các đơn vị mà Super Admin chuyển sang được. Dùng ở cả hai khu nên không cần quyền tenant:read, chỉ có mã và tên. */
+  /** Các đơn vị mà tài khoản nền tảng chuyển sang được. Dùng ở cả hai khu nên không cần quyền tenant:read, chỉ có mã và tên. */
   @Need('self') @Get('me/units')
   async units(@Me() me: Actor) {
-    return { data: me.platform ? await asSystem((tx) => tx.rows('SELECT id, name FROM tenants WHERE deleted_at IS NULL ORDER BY name')) : [] };
+    return { data: me.platform && (!me.access || me.access.unit.length) ? await asSystem((tx) => tx.rows(`SELECT t.id, t.name FROM tenants t WHERE ${canEnter('$1')} ORDER BY t.name`, [me.userId])) : [] };
   }
 
-  /** Ghi vào nhật ký của đơn vị mỗi khi Super Admin chuyển sang làm việc trong đơn vị đó. */
+  /** Ghi vào nhật ký của đơn vị mỗi khi người của hệ thống chuyển sang làm việc trong đơn vị đó. */
   @Need('self') @Post('me/enter') @HttpCode(204)
   async enter(@Me() me: Actor) {
-    if (!me.platform || !me.tenantId) throw new Problem(409, 'NOT_SWITCHING', 'Chỉ dùng khi Super Admin chọn một đơn vị');
+    if (!me.platform || !me.tenantId) throw new Problem(409, 'NOT_SWITCHING', 'Chỉ dùng khi chuyển sang một đơn vị');
     await asSystem((tx) => audit(tx, me, 'enter', 'tenant', me.tenantId));
   }
 }

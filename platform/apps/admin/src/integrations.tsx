@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, Row } from './api';
-import { alertError, Copy } from './pages';
+import { alertError, can, Copy, User } from './pages';
 import { Confirm, Dialog, Field, fmtTime, Form, List, Notice, num, Page, Tag, useList } from './ui';
 
 const SCOPES: Record<string, string> = {
@@ -18,7 +18,7 @@ const checks = (name: string, label: string, all: Record<string, string>): Field
 });
 const { ping: _, ...CHOOSABLE } = EVENTS;
 
-export function Integrations() {
+export function Integrations({ me }: { me: User }) {
   const keys = useList('/api-keys'), hooks = useList('/webhooks');
   const [addKey, setAddKey] = useState(false);
   const [edit, setEdit] = useState<Row | null>(null);
@@ -42,7 +42,7 @@ export function Integrations() {
         ]} actions={(w) => <><button className="link" onClick={() => setLog(w)}>Lịch sử gửi</button><button className="link" onClick={() => setEdit(w)}>Sửa</button><button className="link" onClick={() => setRemove(w)}>Xóa</button></>} /></section>
 
       {addKey && <Dialog title="Tạo khóa API" onClose={() => setAddKey(false)}><Form initial={{ scopes: [] }} submitLabel="Tạo" onCancel={() => setAddKey(false)} fields={[
-        { name: 'name', label: 'Tên', required: true, help: 'Đặt theo phần mềm sẽ dùng khóa này, mỗi phần mềm một khóa.' }, checks('scopes', 'Quyền', SCOPES),
+        { name: 'name', label: 'Tên', required: true, help: 'Đặt theo phần mềm sẽ dùng khóa này, mỗi phần mềm một khóa.' }, checks('scopes', 'Quyền', Object.fromEntries(Object.entries(SCOPES).filter(([s]) => can(me, s)))),
       ]} submit={(v) => api('POST', '/api-keys', v).then((k) => { setAddKey(false); keys.reload(); setOnce({ title: 'Khóa API mới', text: 'Hãy chép khóa này ngay. Đóng hộp này rồi thì không xem lại được, chỉ có thể tạo khóa khác.', value: k.key }); })} /></Dialog>}
       {edit && <Dialog title={edit.id ? 'Sửa webhook' : 'Thêm webhook'} onClose={() => setEdit(null)}><Form initial={{ ...edit, enabled: edit.enabled === false ? '0' : '1' }} onCancel={() => setEdit(null)} fields={[
         { name: 'url', label: 'Địa chỉ nhận tin', required: true, help: 'Bắt đầu bằng https:// và mở được từ Internet.' }, checks('events', 'Gửi tin khi', CHOOSABLE),

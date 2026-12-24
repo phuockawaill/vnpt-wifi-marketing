@@ -3,10 +3,12 @@ import { api, download, Row } from './api';
 import { Position } from './places';
 import { Column, Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
-export interface User { id: string; full_name: string; role: string; platform: boolean; permissions: string[]; tenant_id: string | null; tenant_name: string | null; email: string; brand_name?: string | null; brand_logo?: string | null }
+export interface User { id: string; full_name: string; role: string; platform: boolean; permissions: string[]; groups: string[]; can_system: boolean; tenant_id: string | null; tenant_name: string | null; email: string; brand_name?: string | null; brand_logo?: string | null }
 type Props = { me: User };
 export const can = (me: User, p: string) => me.permissions.includes(p);
-export const ROLES: Record<string, string> = { super_admin: 'Quản trị hệ thống', tenant_admin: 'Quản trị đơn vị', location_owner: 'Chủ địa điểm', brand: 'Nhà quảng cáo' };
+export const ROLES: Record<string, string> = { super_admin: 'Quản trị hệ thống', tenant_admin: 'Quản trị đơn vị', location_owner: 'Chủ địa điểm', brand: 'Nhà quảng cáo', staff: 'Nhân viên' };
+/** Nhân viên thì hiện tên nhóm quyền, vì đó mới là việc họ làm. */
+export const roleOf = (me: User) => me.groups.join(', ') || ROLES[me.role]!;
 
 export function useLoad<T>(path: string) {
   const [data, setData] = useState<T | null>(null);
@@ -28,14 +30,14 @@ const tenantFields = (creating: boolean): Field[] => [
   { name: 'locale', label: 'Ngôn ngữ', type: 'select', required: true, half: true, options: [{ value: 'vi', label: 'Tiếng Việt' }, { value: 'en', label: 'English' }] },
   ...(creating ? [] : [{ name: 'status', label: 'Trạng thái', type: 'select' as const, required: true, options: [{ value: 'active', label: 'Hoạt động' }, { value: 'suspended', label: 'Tạm ngưng: người dùng của đơn vị không đăng nhập được' }] }]),
 ];
-export function Tenants({ onChoose, onChanged }: { onChoose: (id: string) => void; onChanged: () => void }) {
+export function Tenants({ me, units, onChoose, onChanged }: { me: User; units: Row[]; onChoose: (id: string) => void; onChanged: () => void }) {
   const list = useList('/tenants');
   const [edit, setEdit] = useState<Row | null>(null);
   const [license, setLicense] = useState<Row | null>(null);
   const done = () => { setEdit(null); setLicense(null); list.reload(); onChanged(); };
   const today = new Date().toISOString().slice(0, 10);
   return (
-    <Page title="Đơn vị và license" intro="Mỗi đơn vị có dữ liệu riêng, tách biệt với đơn vị khác." actions={<button onClick={() => setEdit({ timezone: 'Asia/Ho_Chi_Minh', locale: 'vi' })}>Thêm đơn vị</button>}>
+    <Page title="Đơn vị và license" intro="Mỗi đơn vị có dữ liệu riêng, tách biệt với đơn vị khác." actions={can(me, 'tenant:write') && <button onClick={() => setEdit({ timezone: 'Asia/Ho_Chi_Minh', locale: 'vi' })}>Thêm đơn vị</button>}>
       <List list={list} search="Tìm theo tên hoặc mã" empty="Chưa có đơn vị nào. Thêm đơn vị đầu tiên, rồi cấp license để đơn vị đó khai báo được AP."
         columns={[
           { label: 'Tên', cell: (t) => <><span className="strong">{t.name}</span><small>{t.code}</small></> },
@@ -44,7 +46,7 @@ export function Tenants({ onChoose, onChanged }: { onChoose: (id: string) => voi
           { label: 'Hết hạn', cell: (t) => fmtDate(t.expires_on) },
           { label: 'Trạng thái', cell: (t) => t.status === 'active' ? <Tag kind="ok">Hoạt động</Tag> : <Tag kind="bad">Tạm ngưng</Tag> },
         ]}
-        actions={(t) => <><button className="link" onClick={() => onChoose(t.id)}>Vào làm việc</button><More label={t.name} items={[['Cấp license', () => setLicense(t)], ['Sửa thông tin', () => setEdit(t)]]} /></>} />
+        actions={(t) => <>{units.some((u) => u.id === t.id) && <button className="link" onClick={() => onChoose(t.id)}>Vào làm việc</button>}<More label={t.name} items={[can(me, 'license:write') && ['Cấp license', () => setLicense(t)], can(me, 'tenant:write') && ['Sửa thông tin', () => setEdit(t)]]} /></>} />
       {edit && <Dialog title={edit.id ? 'Sửa đơn vị' : 'Thêm đơn vị'} onClose={() => setEdit(null)}>
         <Form fields={tenantFields(!edit.id)} initial={edit} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/tenants${edit.id ? `/${edit.id}` : ''}`, v).then(done)} /></Dialog>}
       {license && <Dialog title={`License của ${license.name}`} onClose={() => setLicense(null)}>
@@ -69,46 +71,6 @@ export function LicenseSummary() {
   if (!l) return null;
   const [kind, text] = LICENSE[l.state as keyof typeof LICENSE];
   return <p className="muted">License: đang dùng {num(l.used_aps)} trên {num(l.max_aps)} AP, hết hạn {fmtDate(l.expires_on)} <Tag kind={kind}>{text}</Tag></p>;
-}
-
-// ---- Người dùng
-export function Users({ me }: Props) {
-  const list = useList('/users');
-  const [edit, setEdit] = useState<Row | null>(null);
-  const [password, setPassword] = useState<Row | null>(null);
-  const [off, setOff] = useState<Row | null>(null);
-  const platform = me.role === 'super_admin';
-  const roles = platform ? ['super_admin'] : ['tenant_admin', 'location_owner', 'brand'];
-  const done = () => { setEdit(null); setPassword(null); list.reload(); };
-  const pass: Field = { name: 'password', label: 'Mật khẩu', type: 'password', required: true, help: 'Ít nhất 10 ký tự, có chữ và số.' };
-  const fields = (creating: boolean): Field[] => [
-    { name: 'full_name', label: 'Họ tên', required: true },
-    ...(creating ? [{ name: 'username', label: 'Tên đăng nhập', required: true }] : []),
-    { name: 'email', label: 'Email', type: 'email', required: true, half: true, help: 'Dùng để nhận liên kết đặt lại mật khẩu.' },
-    { name: 'phone', label: 'Điện thoại', half: true },
-    { name: 'role', label: 'Vai trò', type: 'select', required: true, options: roles.map((r) => ({ value: r, label: ROLES[r]! })) },
-    creating ? pass : { name: 'status', label: 'Trạng thái', type: 'select', required: true, options: [{ value: 'active', label: 'Hoạt động' }, { value: 'locked', label: 'Khóa: đăng xuất ngay và không đăng nhập được' }] },
-    ...(creating || platform ? [] : [{ name: 'report_every', label: 'Gửi báo cáo qua email', type: 'select' as const, required: true, options: REPORT_EVERY, help: 'Người này nhận phần số liệu mà họ xem được khi đăng nhập.' }]),
-  ];
-  return (
-    <Page title={platform ? 'Quản trị viên hệ thống' : 'Người dùng'} intro={platform ? 'Người quản lý mọi đơn vị thuê. Người dùng của từng đơn vị nằm trong khu Vận hành đơn vị.' : 'Chủ địa điểm chỉ xem được địa điểm được gán cho mình.'}
-      actions={<button onClick={() => setEdit({ role: roles[0] })}>{platform ? 'Thêm quản trị viên' : 'Thêm người dùng'}</button>}>
-      <List list={list} search="Tìm theo tên, email" empty="Chưa có người dùng nào."
-        columns={[
-          { label: 'Họ tên', cell: (u) => <><span className="strong">{u.full_name}</span><small>{u.username}</small></> },
-          { label: 'Email', cell: (u) => u.email },
-          { label: 'Vai trò', cell: (u) => ROLES[u.role] },
-          { label: 'Trạng thái', cell: (u) => <>{u.status === 'locked' ? <Tag kind="bad">Đã khóa</Tag> : u.paused ? <Tag kind="warn">Tạm khóa 15 phút</Tag> : <Tag kind="ok">Hoạt động</Tag>}{u.totp_on && <small>Có hai lớp</small>}</> },
-          { label: 'Đăng nhập gần nhất', cell: (u) => fmtTime(u.last_login_at) || 'Chưa đăng nhập' },
-        ]}
-        actions={(u) => <><button className="link" onClick={() => setEdit(u)}>Sửa</button><More label={u.full_name} items={[u.id !== me.id && ['Đặt mật khẩu', () => setPassword(u)], u.id !== me.id && u.totp_on && ['Tắt hai lớp', () => setOff(u)]]} /></>} />
-      {edit && <Dialog title={edit.id ? 'Sửa người dùng' : 'Thêm người dùng'} onClose={() => setEdit(null)}>
-        <Form fields={fields(!edit.id)} initial={{ ...edit, report_every: edit.report_every || 'off' }} onCancel={() => setEdit(null)} submit={(v) => api(edit.id ? 'PATCH' : 'POST', `/users${edit.id ? `/${edit.id}` : ''}`, { ...v, report_every: v.report_every === 'off' ? '' : v.report_every }).then(done)} /></Dialog>}
-      {password && <Dialog title={`Đặt mật khẩu cho ${password.full_name}`} onClose={() => setPassword(null)}>
-        <Form fields={[{ ...pass, help: 'Người dùng sẽ bị đăng xuất khỏi mọi thiết bị.' }]} initial={{}} onCancel={() => setPassword(null)} submit={(v) => api('POST', `/users/${password.id}/password`, v).then(done)} /></Dialog>}
-      {off && <Confirm title="Tắt đăng nhập hai lớp" action="Tắt hai lớp" text={`Chỉ tắt khi ${off.full_name} mất điện thoại và bạn chắc chắn đúng là người đó. Lần đăng nhập sau chỉ cần mật khẩu, mọi thiết bị đang dùng bị đăng xuất.`} run={() => api('POST', `/users/${off.id}/two-factor/disable`).then(() => { setOff(null); list.reload(); })} onClose={() => setOff(null)} />}
-    </Page>
-  );
 }
 
 /** Giá trị rỗng của ô chọn bắt buộc là "chưa chọn", nên "không gửi" có mã riêng khi hiện và đổi lại khi lưu. */
@@ -235,7 +197,7 @@ export function Locations({ me }: Props) {
     { name: 'name', label: 'Tên địa điểm', required: true },
     { name: 'network_id', label: 'Wifi Network', type: 'picker', source: '/networks', labelFrom: 'network_name', required: true },
     { name: 'category', label: 'Loại địa điểm', type: 'select', required: true, half: true, options: (categories?.data ?? []).map((c) => ({ value: c.id, label: c.name })) },
-    { name: 'owner_user_id', label: 'Chủ địa điểm', type: 'picker', source: '/users', labelFrom: 'owner_name', filter: (u) => u.role === 'location_owner', half: true },
+    { name: 'owner_user_id', label: 'Chủ địa điểm', type: 'picker', source: '/partners?role=location_owner', labelFrom: 'owner_name', half: true },
     { name: 'province', label: 'Tỉnh, thành phố', half: true }, { name: 'ward', label: 'Xã, phường', half: true },
     { name: 'address', label: 'Địa chỉ' },
     { name: 'pos', label: 'Vị trí trên bản đồ', type: 'custom', render: (v, set) => <Position value={v} set={set} /> },
@@ -351,14 +313,14 @@ function Import({ onClose }: { onClose: () => void }) {
 }
 
 // ---- Nhật ký
-const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_code_failed: 'Nhập sai mã hai lớp', login_recovery: 'Đăng nhập bằng mã dự phòng', two_factor_on: 'Bật đăng nhập hai lớp', two_factor_off: 'Tắt đăng nhập hai lớp', two_factor_reset: 'Tắt hai lớp cho người khác', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', enter: 'Quản trị hệ thống vào làm việc', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
+const ACTIONS: Record<string, string> = { create: 'Tạo', update: 'Sửa', delete: 'Xóa', import: 'Nhập từ file', login: 'Đăng nhập', login_failed: 'Đăng nhập sai', login_code_failed: 'Nhập sai mã hai lớp', login_recovery: 'Đăng nhập bằng mã dự phòng', two_factor_on: 'Bật đăng nhập hai lớp', two_factor_off: 'Tắt đăng nhập hai lớp', two_factor_reset: 'Tắt hai lớp cho người khác', login_blocked: 'Bị khóa 15 phút do sai mật khẩu', logout_all: 'Đăng xuất mọi thiết bị', enter: 'Người của hệ thống vào làm việc', lock: 'Khóa', unlock: 'Mở khóa', password_set: 'Đặt mật khẩu cho người khác', password_change: 'Đổi mật khẩu', password_reset: 'Đặt lại mật khẩu qua email',
   pick_winner: 'Kết thúc thử nghiệm A/B', share: 'Tạo liên kết chia sẻ', unshare: 'Thu hồi liên kết', submit: 'Gửi duyệt', approve: 'Duyệt', reject: 'Từ chối', archive: 'Lưu trữ', restore: 'Khôi phục phiên bản', start: 'Chạy', pause: 'Tạm dừng', complete: 'Đạt KPI, hoàn thành',
   send: 'Gửi tin', cancel: 'Hủy gửi tin', stop_messages: 'Khách từ chối nhận tin', revoke: 'Thu hồi', export: 'Xuất dữ liệu', view_personal: 'Xem thông tin cá nhân', withdraw: 'Khách rút đồng ý', self_delete: 'Khách tự xóa dữ liệu' };
-const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', network: 'Wifi Network', location: 'Địa điểm', ad_order: 'Đơn quảng cáo', ad_payment: 'Thu tiền', ad_package: 'Gói quảng cáo', revenue: 'Đối soát', access_point: 'AP',
+const RESOURCES: Record<string, string> = { tenant: 'Đơn vị', license: 'License', user: 'Người dùng', access_group: 'Nhóm quyền', network: 'Wifi Network', location: 'Địa điểm', ad_order: 'Đơn quảng cáo', ad_payment: 'Thu tiền', ad_package: 'Gói quảng cáo', revenue: 'Đối soát', access_point: 'AP',
   segment: 'Nhóm khách', care_message: 'Tin chăm sóc khách', care_rule: 'Tin tự động', api_key: 'Khóa API', webhook: 'Webhook', creative: 'Trang quảng cáo', campaign: 'Chiến dịch', asset: 'Ảnh, video', voucher_batch: 'Lô voucher', voucher: 'Voucher', guest: 'Khách', report: 'Báo cáo', settings: 'Cấu hình' };
 export function Audit({ me }: Props) {
-  const platform = me.role === 'super_admin';
-  const resources = Object.entries(RESOURCES).filter(([k]) => !platform || ['tenant', 'license', 'user'].includes(k));
+  const platform = !me.tenant_id;
+  const resources = Object.entries(RESOURCES).filter(([k]) => !platform || ['tenant', 'license', 'user', 'access_group'].includes(k));
   const [resource, setResource] = useState('');
   const list = useList('/audit-logs', resource && `&resource=${resource}`);
   const [detail, setDetail] = useState<Row | null>(null);

@@ -21,6 +21,7 @@ export class ApiKeyController {
   /** Khóa chỉ có trong câu trả lời này; hệ thống giữ bản băm nên không xem lại được. */
   @Need('integration:write') @Post()
   create(@Me() me: Actor, @Body(valid(body)) b: z.infer<typeof body>) {
+    if (b.scopes.some((s) => !me.permissions.includes(s))) throw new Problem(403, 'FORBIDDEN', 'Khóa chỉ được cấp những quyền mà bạn đang có');
     return inTenant(me, async (tx, tenantId) => {
       if ((await tx.one('SELECT count(*) AS n FROM api_keys WHERE revoked_at IS NULL'))!.n >= MAX) throw new Problem(409, 'LIMIT', `Mỗi đơn vị có tối đa ${MAX} khóa. Hãy thu hồi khóa không dùng nữa.`);
       const key = `wm_${newToken()}`;

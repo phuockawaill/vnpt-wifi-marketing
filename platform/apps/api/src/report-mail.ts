@@ -2,6 +2,7 @@ import { Body, Controller, Get, HttpCode, Post, Put, Query } from '@nestjs/commo
 import { z } from 'zod';
 import { clockAt } from './ads.js';
 import { config } from './config.js';
+import { accessOf } from './access.js';
 import { asSystem, asTenant, Row, Tx } from './db.js';
 import { Actor, audit, Me, Need, Problem, RateLimit, valid } from './http.js';
 import { mailReady, sendMail } from './mail.js';
@@ -69,12 +70,14 @@ ${campaigns.length ? table(['Chiến dịch', 'Xem', 'Bấm', 'Tỉ lệ'], camp
 export async function sendReports() {
   if (!mailReady) return;
   const users = await asSystem((tx) => tx.rows(
-    `SELECT u.id, u.email, u.role, u.tenant_id, u.report_every, u.report_since, t.name AS tenant_name, t.timezone FROM users u JOIN tenants t ON t.id = u.tenant_id
+    `SELECT u.id, u.email, u.role, u.tenant_id, u.report_every, u.report_since, u.groups, t.name AS tenant_name, t.timezone FROM users u JOIN tenants t ON t.id = u.tenant_id
       WHERE u.report_every <> '' AND u.status = 'active' AND t.status = 'active' AND t.deleted_at IS NULL ORDER BY u.id`));
   for (const u of users) for (const period of PERIODS) {
     if (u.report_every !== 'both' && u.report_every !== period) continue;
     const { from, to, ready } = lastPeriod(period, u.timezone);
     if (!ready || to < u.report_since) continue;
+    // Nhân viên bị rút quyền xem báo cáo thì không nhận thư nữa.
+    if (u.role === 'staff' && !(await asSystem((tx) => accessOf(tx, u.groups))).unit.includes('report:read')) continue;
     const key = [u.id, period, from];
     // Ghi trước khi gửi nên không ai nhận hai lần; gửi lỗi thì xóa dòng này để giờ sau thử lại.
     if (!await asSystem((tx) => tx.count('INSERT INTO report_sends (user_id, period, starts_on, tenant_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [...key, u.tenant_id]))) continue;
@@ -104,7 +107,7 @@ export class ReportMailController {
     return u as any;
   }
 
-  @Need('self') @Get()
+  @Need('report:read') @Get()
   async get(@Me() me: Actor, @Query(valid(previewQuery)) q: z.infer<typeof previewQuery>) {
     const u = await this.reader(me);
     const { from, to } = lastPeriod(q.period, u.timezone);
@@ -112,7 +115,7 @@ export class ReportMailController {
     return { report_every: u.report_every, email: u.email, mail_ready: mailReady, can_subscribe: !me.platform, subject: m.subject, html: m.html };
   }
 
-  @Need('self') @Put()
+  @Need('report:read') @Put()
   set(@Me() me: Actor, @Body(valid(body)) b: z.infer<typeof body>) {
     // Super Admin không thuộc đơn vị nào nên không có số liệu của riêng mình để gửi.
     if (me.platform) throw new Problem(403, 'FORBIDDEN', 'Báo cáo định kỳ chỉ gửi cho tài khoản của đơn vị');
@@ -124,7 +127,7 @@ export class ReportMailController {
     });
   }
 
-  @Need('self') @Post('test') @HttpCode(204)
+  @Need('report:read') @Post('test') @HttpCode(204)
   async test(@Me() me: Actor, @Body(valid(testBody)) b: z.infer<typeof testBody>) {
     if (!mailReady) throw new Problem(409, 'MAIL_OFF', 'Máy chủ chưa cấu hình gửi email');
     const u = await this.reader(me);

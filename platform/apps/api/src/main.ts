@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import type { NextFunction, Request, Response } from 'express';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { AccessGroupController } from './access-groups.js';
 import { AccessPointController } from './access-points.js';
 import { AssetController } from './assets.js';
 import { DomainController, DomainPublicController } from './domains.js';
@@ -43,7 +44,7 @@ import { ApiKeyController } from './api-keys.js';
 import { WebhookController } from './webhooks.js';
 import { SystemController } from './system.js';
 import { TenantController } from './tenants.js';
-import { UserController } from './users.js';
+import { PartnerController, UserController } from './users.js';
 import { WifidogController } from './wifidog.js';
 import { VoucherController } from './vouchers.js';
 
@@ -58,7 +59,7 @@ class RootController {
 }
 
 @Module({
-  controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, NetworkController, LocationController,
+  controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, PartnerController, AccessGroupController, NetworkController, LocationController,
     AccessPointController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
     GuestController, VoucherController, DomainController, DomainPublicController, SettingsController, ShareController, SharedController, AttentionController,
     SocialController, CareController, CareRuleController, LoyaltyController, StopController, SegmentController, OrderController, RevenueController, ReportMailController, ApiKeyController, WebhookController],
