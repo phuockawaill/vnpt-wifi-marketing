@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { CSSProperties, ReactNode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, getTenant, login, logout, refresh, Row, setSignedOut, setTenant } from './api';
@@ -46,6 +46,15 @@ function Reset() {
 }
 
 type Menu = [string, [string, string, string][]][];
+/** Màu và biểu tượng của từng phân hệ, để nhìn là biết mục đang thuộc nhóm nào. */
+const PARTS: Record<string, [string, ReactNode]> = {
+  'Quảng cáo': ['#d9480f', <path d="M4 10v4h3l7 4V6l-7 4zM17.5 9a4 4 0 0 1 0 6M8 14l1 5" />],
+  'Kinh doanh': ['#8440c4', <path d="M4 20h16M6 16v-4M11 16V8M16 16V5" />],
+  'Khách hàng': ['#cc2f68', <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19a6 6 0 0 1 12 0M16 5.5a3 3 0 0 1 0 5M17.5 14a6 6 0 0 1 3.5 5" />],
+  'Điểm phát WiFi': ['#1769c2', <path d="M4 10a12 12 0 0 1 16 0M7.5 14a7 7 0 0 1 9 0M12 18.5v.01" />],
+  'Quản trị đơn vị': ['#0b7285', <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" />],
+  'Quản lý': ['#9a5b00', <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z" />],
+};
 /** Hai mảng việc. Mục nào thiếu quyền thì không hiện và không có đường dẫn. */
 type Area = 'admin' | 'work';
 const AREAS: Record<Area, string> = { admin: 'Quản trị', work: 'Vận hành khai thác' };
@@ -123,7 +132,8 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
         {system ? <p className="tenant">Quản lý chung mọi đơn vị</p>
           : me.platform && (me.can_system || tenants.length > 1) ? <label className="tenant">Đơn vị đang làm việc<select value={me.tenant_id!} onChange={(e) => go(e.target.value)}>{!tenants.some((t) => t.id === me.tenant_id) && <option value={me.tenant_id!}>{me.tenant_name}</option>}{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
             : <p className="tenant">{me.tenant_name}</p>}
-        <div className="links">{groups.map(([title, links]) => <section key={title}>{title && <h2>{title}</h2>}
+        <div className="links">{groups.map(([title, links]) => <section key={title} className={title ? 'part' : ''} style={title ? { '--part': PARTS[title]![0] } as CSSProperties : undefined}>
+          {title && <h2><svg viewBox="0 0 24 24" aria-hidden="true">{PARTS[title]![1]}</svg>{title}</h2>}
           <ul>{links.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'} onClick={() => setMenu(false)}>{label}</NavLink></li>)}</ul></section>)}</div>
         <button className="me" onClick={() => setAccount(true)}><span>{me.full_name}</span><small>{roles.length > 1 ? 'Tài khoản, đổi vai trò' : roleOf(me)}</small></button>
       </nav>
