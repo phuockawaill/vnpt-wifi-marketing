@@ -1,0 +1,42 @@
+/* Giao diện Noel. Chỉ được nạp khi còn trong thời gian trang trí, xem noel.js. */
+#noel { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+#noel::before { content: ""; position: absolute; inset: 0 0 auto; height: 36px; background: url(noel-den.svg) repeat-x center top; }
+#noel .canh, #noel i, #noel p { display: none; }
+#noel .canh { position: absolute; left: 50%; bottom: 0; width: max(100%, 900px); transform: translateX(-50%); }
+#noel p { position: absolute; inset: auto 0 14px; margin: 0; text-align: center; font-size: 17px; font-weight: 700; color: #a81c24; }
+#noel i { position: absolute; top: -12px; left: var(--x); width: var(--s); height: var(--s); border-radius: 50%; background: #fff; box-shadow: 0 0 2px 1px #a9c3dc; }
+.noel .mark { box-sizing: content-box; padding-top: 14px; background: url(noel-mu.svg) no-repeat 60% 0 / 62% auto; }
+
+@media (max-width: 760px) { #noel .canh { left: auto; right: -130px; transform: none; } }
+
+/* Cảnh tuyết chỉ hiện ở trang đăng nhập và trang chào mặc định, không chen vào trang quảng cáo hay bảng số liệu. */
+.noel:has(.gate, #plain:not([hidden])) #noel :is(.canh, p) { display: block; }
+.noel .gate { padding-bottom: 200px; }
+.noel body:has(#plain) { padding-top: 48px; } .noel body:has(#plain:not([hidden])) { padding-bottom: 190px; background: #dfeaf6; }
+.noel body.page { padding-top: 48px; }
+.noel body:has(.gate) { background: #dfeaf6; }
+@media (prefers-reduced-motion: no-preference) {
+  .noel:has(.gate, #plain:not([hidden])) #noel i { display: block; animation: noel-roi var(--t) linear var(--d) infinite; }
+  @keyframes noel-roi { to { transform: translate(var(--w), 105vh); } }
+}
+
+/* Trang quản trị */
+.noel:has(#root) { --accent: #17663f; --accent-dark: #0f4a2e; --wash: #ddf0e5; --ground: #f2f7f4; }
+.noel .shell > main { padding-top: 50px; }
+.noel .shell > nav { --soft: #c5e2d1; padding-top: 44px; color: #fff; border-color: transparent; background: #0f4a2e url(noel-den.svg) repeat-x 0 0; }
+.noel .shell > nav a, .noel .shell > nav .me { color: #fff; }
+.noel .shell > nav a:hover, .noel .shell > nav .me:hover { background: #1b5e3e; }
+.noel .shell > nav a.active { color: #0f4a2e; background: #fff; }
+.noel .shell > nav .role { color: #fff; background: #b3202a; }
+.noel .shell > nav .mark { stroke: #fff; } .noel .shell > nav .mark circle { fill: #fff; }
+/* Logo của đơn vị thường vẽ cho nền trắng. */
+.noel .shell > nav .brand img { padding: 3px 6px; border-radius: 6px; background: #fff; }
+.noel .spot > header { background: #cbe6d7; }
+.noel .shell > nav .toggle { color: #fff; background: none; border-color: #8fbfa5; }
+.noel .shell > nav :focus-visible { outline-color: #f2b632; }
+.noel .system > nav { --soft: #f3cdd0; background-color: #7a1722; }
+.noel .system > nav a:hover, .noel .system > nav .me:hover { background: #93242f; }
+.noel .system > nav a.active { color: #7a1722; background: #fff; }
+.noel .system > nav .role { color: #7a1722; background: #fff; }
+@media (max-width: 900px) { .noel .shell > main { padding-top: 20px; } }
+@media print { #noel { display: none; } }

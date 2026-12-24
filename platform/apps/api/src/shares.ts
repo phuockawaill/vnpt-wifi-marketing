@@ -68,6 +68,7 @@ export class SharedController {
 <title>WiFi Marketing</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/portal.css">
+<script src="/static/noel.js"></script>
 </head>
 <body>
 <main id="creative"></main>
