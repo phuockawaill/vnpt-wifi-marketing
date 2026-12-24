@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, download, Row } from './api';
-import { Position } from './places';
-import { Column, Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
+import { PLACE_STATE, Position } from './places';
+import { Confirm, Dialog, Field, fmtDate, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
 
 export interface User { id: string; full_name: string; role: string; platform: boolean; permissions: string[]; groups: string[]; can_system: boolean; tenant_id: string | null; tenant_name: string | null; email: string; brand_name?: string | null; brand_logo?: string | null }
 type Props = { me: User };
@@ -286,41 +286,92 @@ function PlacePick({ value: v, set, network }: { value: Place; set: (p: unknown)
   </div>;
 }
 
+interface ApActions { add?: (place: Row) => void; edit?: (a: Row) => void; remove?: (a: Row) => void }
+
+function ApRow({ a, act }: { a: Row; act: ApActions }) {
+  const recent = a.last_seen_at && Date.now() - Date.parse(a.last_seen_at) < 86_400_000;
+  return <li className="ap"><div><span className="strong">{a.name}</span><small>{a.model}</small></div>
+    <span className="mono">{[a.mac_lan, a.mac_24, a.mac_5].filter(Boolean).map((m: string) => <span key={m}>{m}</span>)}</span>
+    <div>{a.last_seen_at ? <Tag kind={recent ? 'ok' : 'warn'}>{recent ? 'Có khách trong 24 giờ' : 'Quá 24 giờ không có khách'}</Tag> : <Tag>Chưa có khách</Tag>}{a.last_seen_at && <small>Khách gần nhất {fmtTime(a.last_seen_at)}</small>}
+      {a.reported_at && <small>Thiết bị báo {a.reported_online ? 'đang bật' : <b className="bad">mất kết nối</b>} lúc {fmtTime(a.reported_at)}</small>}</div>
+    {act.edit && <div className="buttons"><button className="link" onClick={() => act.edit!(a)}>Sửa</button><button className="link" onClick={() => act.remove!(a)}>Xóa</button></div>}</li>;
+}
+
+/** Các điểm phát của một khu vực, mỗi điểm phát kèm AP bên trong. */
+function Spots({ spots, aps, act }: { spots: Row[]; aps: Row[]; act: ApActions }) {
+  return <div className="spots">{spots.map((l) => {
+    const mine = aps.filter((a) => a.location_id === l.id);
+    return <section key={l.id} className="spot"><header><h3>{l.name}</h3>{l.state && <Tag kind={PLACE_STATE[l.state]![0]}>{PLACE_STATE[l.state]![1]}</Tag>}
+      {act.add && <button className="link" onClick={() => act.add!(l)}>Thêm AP vào đây</button>}</header>
+      {mine.length ? <ul>{mine.map((a) => <ApRow key={a.id} a={a} act={act} />)}</ul> : l.aps ? null : <p className="muted">Chưa có AP nào.</p>}</section>;
+  })}</div>;
+}
+
+/** Phần mở ra của một khu vực; chỉ tải AP khi người dùng bấm mở. */
+function AreaBody({ ward, spots, turn, act }: { ward: string; spots: Row[]; turn: number; act: ApActions }) {
+  const { rows, error, cursor, more, reload } = useList('/access-points', `&limit=200&ward=${encodeURIComponent(ward)}`);
+  useEffect(() => { if (turn) reload(); }, [turn]);
+  if (error) return <Notice kind="error">{error}</Notice>;
+  if (!rows) return <p className="spots muted">Đang tải…</p>;
+  return <><Spots spots={spots} aps={rows} act={act} />{cursor && <p className="spots"><button className="quiet" onClick={more}>Xem thêm AP</button></p>}</>;
+}
+
+/** Tình trạng chung của một khu vực, tính từ số AP đang hoạt động. */
+const areaState = (spots: Row[], aps: number, on: number) => (spots.every((l) => l.state === 'new') ? 'new' : on === aps && spots.every((l) => l.state !== 'down') ? 'ok' : on ? 'part' : 'down');
+function groupBy(rows: Row[], key: string): [string, Row[]][] {
+  const groups = new Map<string, Row[]>();
+  for (const r of rows) groups.set(r[key], [...(groups.get(r[key]) ?? []), r]);
+  return [...groups];
+}
+const byName = (a: string, b: string) => Number(!a) - Number(!b) || a.localeCompare(b, 'vi');
+
 export function AccessPoints({ me }: Props) {
-  const [ward, setWard] = useState<string | null>(null);
-  const list = useList('/access-points', ward === null ? '' : `&ward=${encodeURIComponent(ward)}`);
-  const areas = useLoad<{ data: Row[] }>('/locations/areas');
+  const places = useLoad<{ data: Row[] }>('/locations/status');
+  const found = useList('/access-points', '&limit=200');
+  const [opened, setOpened] = useState<string[]>([]);
+  const [turn, setTurn] = useState(0);
   const [again, setAgain] = useState(false);
   const [added, setAdded] = useState('');
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
   const [importing, setImporting] = useState(false);
   const write = can(me, 'location:write');
-  const reload = () => { list.reload(); areas.reload(); };
+  const reload = () => { places.reload(); found.reload(); setTurn((n) => n + 1); };
   const done = () => { setEdit(null); setRemove(null); reload(); };
   const open = (a: Row) => { setAdded(''); setEdit(a); };
   const save = (v: Row) => api(v.id ? 'PATCH' : 'POST', `/access-points${v.id ? `/${v.id}` : ''}`, { ...placeBody(v.place), name: v.name, model: v.model ?? '', note: v.note ?? '', mac_lan: v.mac_lan ?? '', mac_24: v.mac_24 ?? '', mac_5: v.mac_5 ?? '' }).then((a) => {
+    setOpened((old) => (old.includes(a.ward) ? old : [...old, a.ward]));
     if (v.id || !again) return done();
     setAdded(`Đã thêm ${a.name} vào ${a.location_name}.`);
     setEdit({ ward: a.ward, location_id: a.location_id, turn: a.id });
     reload();
   });
-  const active = (a: Row) => a.last_seen_at && Date.now() - Date.parse(a.last_seen_at) < 86_400_000;
-  const macs: Column = { label: 'MAC', cell: (a) => <span className="mono">{[a.mac_lan, a.mac_24, a.mac_5].filter(Boolean).map((m: string) => <span key={m}>{m}</span>)}</span> };
+  const act: ApActions = write ? { add: (l) => open({ ward: l.ward, location_id: l.id }), edit: open, remove: setRemove } : {};
+  const searching = found.q.trim() !== '';
+  const areas = groupBy(places.data?.data ?? [], 'ward').sort(([a], [b]) => byName(a, b));
+  const wards = areas.map(([w]) => w);
+  // Khi tìm thì chỉ hiện nơi có AP khớp, và mở sẵn.
+  const hits = groupBy(found.rows ?? [], 'ward').map(([ward, aps]) => ({ ward, aps, spots: groupBy(aps, 'location_id').map(([id, [a]]) => places.data?.data.find((l) => l.id === id) ?? { id, ward, name: a!.location_name, aps: 1 }) }));
   return (
     <Page title="Thiết bị phát (AP)" actions={<><button className="quiet" onClick={() => download('/access-points/export', 'danh-sach-ap.xlsx').catch(alertError)}>Xuất Excel</button>
-      {write && <><button className="quiet" onClick={() => setImporting(true)}>Nhập từ file</button><button onClick={() => open(ward === null ? {} : { ward })}>Thêm AP</button></>}</>}>
-      {can(me, 'license:read') && <LicenseSummary key={list.rows?.length} />}
-      {(areas.data?.data.length ?? 0) > 1 && <label className="inline">Khu vực <select value={ward ?? '-'} onChange={(e) => setWard(e.target.value === '-' ? null : e.target.value)}><option value="-">Tất cả</option>{areas.data!.data.map((a) => <option key={a.ward} value={a.ward}>{a.ward || 'Chưa xếp khu vực'} ({num(a.aps)} AP)</option>)}</select></label>}
-      <List list={list} search="Tìm theo tên, khu vực, điểm phát, MAC" group={(a) => [
-        { key: a.ward, title: <>{a.ward || 'Chưa xếp khu vực'}{a.ward && a.province && <span className="muted">, {a.province}</span>}</> },
-        { key: a.location_id, title: <div className="row"><span>{a.location_name}</span>{write && <button className="link" onClick={() => open({ ward: a.ward, location_id: a.location_id })}>Thêm AP vào đây</button>}</div> }]} empty={write ? 'Chưa có AP nào. Thêm từng AP, hoặc nhập cả danh sách từ file Excel.' : 'Địa điểm của bạn chưa có AP nào.'}
-        columns={[
-          { label: 'Tên', cell: (a) => <><span className="strong">{a.name}</span><small>{a.model}</small></> }, macs,
-          { label: 'Khách gần nhất', cell: (a) => a.last_seen_at ? <>{active(a) ? <Tag kind="ok">Trong 24 giờ</Tag> : <Tag kind="warn">Quá 24 giờ</Tag>}<small>{fmtTime(a.last_seen_at)}</small></> : <Tag>Chưa có khách</Tag> },
-          { label: 'Thiết bị báo', cell: (a) => a.reported_at ? <>{a.reported_online ? <Tag kind="ok">Đang bật</Tag> : <Tag kind="bad">Mất kết nối</Tag>}<small>{fmtTime(a.reported_at)}</small></> : <span className="muted">Không có</span> },
-        ]}
-        actions={write ? (a) => <><button className="link" onClick={() => open(a)}>Sửa</button><button className="link" onClick={() => setRemove(a)}>Xóa</button></> : undefined} />
+      {write && <><button className="quiet" onClick={() => setImporting(true)}>Nhập từ file</button><button onClick={() => open({})}>Thêm AP</button></>}</>}>
+      {can(me, 'license:read') && <LicenseSummary key={turn} />}
+      <div className="row"><input className="search" type="search" aria-label="Tìm" placeholder="Tìm theo tên, khu vực, điểm phát, MAC" value={found.q} onChange={(e) => found.setQ(e.target.value)} />
+        {!searching && areas.length > 1 && <button className="link" onClick={() => setOpened(opened.length ? [] : wards)}>{opened.length ? 'Thu gọn tất cả' : 'Mở tất cả'}</button>}</div>
+      {(places.error || found.error) && <Notice kind="error">{places.error || found.error}</Notice>}
+      {searching ? <>{found.rows && !hits.length && <p className="muted">Không có AP nào khớp.</p>}
+        <ul className="areas">{hits.map((h) => <li key={h.ward} className="area open"><div className="area-head"><h2>{h.ward || 'Chưa xếp khu vực'}</h2><span>{num(h.aps.length)} AP khớp</span></div><Spots spots={h.spots} aps={h.aps} act={act} /></li>)}</ul>
+        {found.cursor && <button className="quiet" onClick={found.more}>Xem thêm</button>}</>
+        : !places.data ? <p className="muted">Đang tải…</p> : !areas.length ? <p className="muted">{write ? 'Chưa có khu vực nào. Bấm Thêm AP để tạo khu vực, điểm phát và AP đầu tiên.' : 'Địa điểm của bạn chưa có AP nào.'}</p>
+        : <ul className="areas">{areas.map(([ward, spots]) => {
+          const aps = spots.reduce((n, l) => n + l.aps, 0), on = spots.reduce((n, l) => n + l.aps_on, 0);
+          const state = PLACE_STATE[areaState(spots, aps, on)]!, show = opened.includes(ward);
+          return <li key={ward} className={show ? 'area open' : 'area'}>
+            <button className="area-head" aria-expanded={show} onClick={() => setOpened(show ? opened.filter((w) => w !== ward) : [...opened, ward])}>
+              <h2>{ward || 'Chưa xếp khu vực'}{ward && spots[0]!.province && <small>{spots[0]!.province}</small>}</h2>
+              <span><b>{num(spots.length)}</b> điểm phát</span><span><b>{num(aps)}</b> AP</span><Tag kind={state[0]}>{state[1]}</Tag></button>
+            {show && <AreaBody ward={ward} spots={spots} turn={turn} act={act} />}</li>;
+        })}</ul>}
       {edit && <Dialog title={edit.id ? 'Sửa AP' : 'Thêm AP'} onClose={() => setEdit(null)}>
         <Form key={edit.turn} initial={{ ...edit, place: { ward: edit.ward, location_id: edit.location_id } }} onCancel={() => setEdit(null)} fields={[
           { name: 'place', label: 'Nơi đặt', type: 'custom', render: (v, set) => <PlacePick value={v} set={set} /> }, { name: 'name', label: 'Tên AP', required: true },
