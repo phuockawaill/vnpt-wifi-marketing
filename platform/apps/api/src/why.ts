@@ -1,11 +1,11 @@
-import { activeCampaigns, Blocker, blockers, Campaign, Clock, clockAt, contentsFor, counters, Counts, isOnAir, Place } from './ads.js';
+import { activeCampaigns, Blocker, blockers, Campaign, Clock, clockAt, contentsFor, counters, Counts, isOnAir, isOnAirAt, Place } from './ads.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor } from './http.js';
 import { ownerOf } from './locations.js';
 import { GRACE_DAYS } from './tenants.js';
 
 /** stop: không khách nào thấy. part: một số nơi hoặc một số khách không thấy. note: đang chạy đúng, nhưng dễ tưởng là lỗi khi tự thử. */
-export interface Reason { level: 'stop' | 'part' | 'note'; text: string; help: string; fix?: 'start' | 'edit' | 'creatives' | 'locations' | 'priority' }
+export interface Reason { level: 'stop' | 'part' | 'note'; text: string; help: string; fix?: 'start' | 'edit' | 'creatives' | 'locations' | 'priority' | 'networks' }
 export interface Spot extends Place { name: string }
 export interface Rival { campaign: Campaign; name: string }
 
@@ -21,12 +21,12 @@ export function nextOnAir(c: Campaign, now: Clock, spots: Place[] = []): string 
     const date = new Date(Date.parse(`${start}T00:00:00Z`) + i * 86_400_000);
     const day = date.toISOString().slice(0, 10);
     const weekday = date.getUTCDay() || 7;
-    const slots = [...new Set(['00:00', ...[c, ...c.creatives].flatMap((x) => x.day_parts.map((p) => p.from))])].sort();
+    const slots = [...new Set(['00:00', ...[c, ...c.creatives, ...(c.plans ?? [])].flatMap((x) => x.day_parts.map((p) => p.from)), ...(c.plans ?? []).flatMap((p) => (p.starts_at ? [p.starts_at.slice(11)] : []))])].sort();
     for (const from of slots) {
       const minute = Number(from.slice(0, 2)) * 60 + Number(from.slice(3));
       if (day === now.day && minute <= now.minute) continue;
       const at = { day, weekday, minute };
-      if (isOnAir(c, at) && (!spots.length || spots.some((s) => contentsFor(c, s, at).length))) return day === now.day ? `${from} hôm nay` : `${from} ${DAYS[weekday - 1]}, ${vnDay(day)}`;
+      if (spots.length ? spots.some((s) => isOnAirAt(c, s, at) && contentsFor(c, s, at).length) : isOnAir(c, at)) return day === now.day ? `${from} hôm nay` : `${from} ${DAYS[weekday - 1]}, ${vnDay(day)}`;
     }
   }
   return null;
@@ -62,8 +62,10 @@ export function explain(o: {
   else if (o.pendingCreatives.length) add('part', `Trang chưa duyệt nên không được hiện: ${names(o.pendingCreatives)}`, 'Khách chỉ thấy các trang đã duyệt.', 'creatives');
   if (common.has('not_started')) add('stop', `Chưa tới ngày bắt đầu ${vnDay(c.starts_on)}`, nextText, 'edit');
   if (common.has('ended')) add('stop', `Đã qua ngày kết thúc ${vnDay(c.ends_on)}`, todo('Sửa ngày kết thúc nếu muốn chạy tiếp.'), 'edit');
-  if (common.has('weekday')) add('stop', `${DAYS[now.weekday - 1]} không nằm trong các ngày chạy`, nextText, 'edit');
-  if (common.has('hour')) add('stop', `Đang ngoài khung giờ ${c.day_parts.map((p) => `${p.from} đến ${p.to}`).join(', ')}`, nextText, 'edit');
+  // Wifi Network có giờ riêng thì không theo giờ của chiến dịch, nên giờ của chiến dịch chỉ chặn các nơi còn lại.
+  const offHours = (b: Blocker) => (inScope.some((x) => !x.blocked.includes(b)) ? 'part' : 'stop');
+  if (common.has('weekday')) add(offHours('weekday'), `${DAYS[now.weekday - 1]} không nằm trong các ngày chạy`, nextText, 'edit');
+  if (common.has('hour')) add(offHours('hour'), `Đang ngoài khung giờ ${c.day_parts.map((p) => `${p.from} đến ${p.to}`).join(', ')}`, nextText, 'edit');
   if (common.has('kpi_total')) add('stop', `Đã đủ KPI tổng ${count(c.kpi_total)} lượt bấm`, todo('Tăng KPI tổng nếu muốn chạy tiếp.'), 'edit');
   else if (o.status === 'completed') add('stop', 'Chiến dịch đã hoàn thành', todo('Bấm Chạy để chạy tiếp.'), 'start');
   if (common.has('kpi_daily')) add('stop', `Đã đủ KPI hôm nay ${count(c.kpi_daily)} lượt bấm`, 'Chiến dịch tự chạy lại vào ngày mai.', 'edit');
@@ -73,8 +75,15 @@ export function explain(o: {
   else if (o.withoutAp.length) add('part', `Địa điểm chưa có AP nên không nhận ra khách ở đó: ${names(o.withoutAp)}`, todo('Khai báo MAC của AP trong mục Địa điểm.'), 'locations');
 
   // Lịch của cả chiến dịch đang chặn thì đã nói ở trên, không nhắc lại từng nội dung.
-  const offAir = (['not_started', 'ended', 'weekday', 'hour'] as const).some((b) => common.has(b));
-  const empty = offAir ? [] : inScope.filter((x) => x.blocked.includes('content'));
+  const offAir = (['not_started', 'ended', 'weekday', 'hour', 'net_time'] as const);
+  const empty = inScope.filter((x) => x.blocked.includes('content') && !offAir.some((b) => x.blocked.includes(b)));
+  for (const [b, text] of [['net_time', 'Ngoài giờ hẹn đặt ở Wifi Network của'], ['net_goal', 'Đã đạt mục tiêu đặt ở Wifi Network của']] as const) {
+    const list = inScope.filter((x) => x.blocked.includes(b));
+    if (!list.length) continue;
+    const soon = b === 'net_time' && nextOnAir(c, now, list.map((x) => x.spot));
+    add(list.length === inScope.length ? 'stop' : 'part', `${text} ${names(list.map((x) => x.spot.name))}`,
+      soon ? `Lần hiện tới: ${soon}.` : todo(b === 'net_goal' ? 'Mở Chiến dịch ở Wifi Network đó để tăng mục tiêu hoặc cho chạy tiếp.' : 'Mở Chiến dịch ở Wifi Network đó để sửa giờ hẹn.'), 'networks');
+  }
   if (empty.length) {
     const soon = nextOnAir(c, now, empty.map((x) => x.spot));
     add(empty.length === inScope.length ? 'stop' : 'part', `Lúc này không có nội dung nào được đặt${empty.length === inScope.length ? '' : ` cho ${names(empty.map((x) => x.spot.name))}`}`,
@@ -85,7 +94,7 @@ export function explain(o: {
   if (full.length) add(full.length === inScope.length ? 'stop' : 'part', `Đã đủ KPI hôm nay của địa điểm: ${names(full.map((x) => x.spot.name))}`, 'Các nơi này tự chạy lại vào ngày mai.', 'edit');
 
   // Chỉ mức ưu tiên cao nhất được hiện. Chiến dịch thắng có giới hạn đối tượng hay tần suất thì vẫn còn khách cho chiến dịch này.
-  const open = inScope.filter((x) => !x.blocked.includes('kpi_here') && !empty.includes(x));
+  const open = inScope.filter((x) => !['kpi_here', 'net_time', 'net_goal'].some((b) => x.blocked.includes(b as Blocker)) && !empty.includes(x));
   const beaten = open.map((x) => ({ spot: x.spot, by: o.rivals.filter((r) => r.campaign.id !== c.id && r.campaign.priority > c.priority && !blockers(r.campaign, x.spot, now, o.counts(r.campaign, x.spot)).length) }));
   const takesAll = (r: Rival) => !r.campaign.audience && !r.campaign.freq_cap_daily;
   const lost = beaten.filter((x) => x.by.some(takesAll));

@@ -429,3 +429,51 @@ test('mục cần chú ý theo quyền; báo cáo lọc theo trang quảng cáo'
   assert.ok(one.current.ad_views > 0 && one.current.ad_views < all.current.ad_views);
   assert.ok(one.campaigns.every((k) => k.creative_name === row.creative_name));
 });
+
+test('chiến dịch ở Wifi Network: gắn thêm, hẹn giờ, mục tiêu lượt truy cập và khảo sát, đúng quyền', async () => {
+  const cr = await creative([{ type: 'text', text: 'Theo mạng' }, click]);
+  const c = await campaign(cr.id, { name: 'Theo mạng', targets: [{ type: 'ward', target: 'Nơi khác' }] });
+  const url = `${P}/networks/${t.network.id}/campaigns`;
+  const row = async (id = c.id) => (await t.api('GET', url)).body.data.find((x) => x.id === id);
+  const save = (o, api = t.api) => api('PUT', url, { campaigns: o ? [{ campaign_id: c.id, attached: true, ...o }] : [] });
+  const shown = async () => (await open()).creative?.blocks[0].text;
+  assert.equal(await shown(), undefined);
+  assert.deepEqual([(await row()).by_target, (await row()).plan], [false, null]);
+  assert.equal((await save({})).status, 200);
+  assert.equal(await shown(), 'Theo mạng');
+  const running = async () => (await t.api('GET', `${P}/networks`)).body.data.find((n) => n.id === t.network.id).campaigns_running;
+  assert.deepEqual(await running(), ['Theo mạng']);
+  await save({ starts_at: `${day(1)}T08:00` });
+  assert.equal(await shown(), undefined); assert.deepEqual(await running(), []);
+  assert.match((await t.api('GET', `${P}/campaigns/${c.id}/why`)).body.reasons.map((r) => r.text).join(), /Ngoài giờ hẹn/);
+  for (const o of [{ starts_at: `${day(9)}T08:00` }, { starts_at: `${day(1)}T08:00`, ends_at: `${day(1)}T07:00` }, { goal_type: 'visits' }, { starts_at: '2026-02-31T08:00' }]) assert.equal((await save(o)).status, 422, JSON.stringify(o));
+  // Mục tiêu 2 lượt: khách thứ hai vẫn vào được, khách sau không thấy nữa. Đổi sang chỉ báo thì hiện lại, số đã đếm được giữ.
+  await save({ goal_type: 'visits', goal_value: 2 });
+  assert.equal((await auth(await open())).status, 200);
+  assert.equal(await shown(), 'Theo mạng');
+  const second = await open();
+  assert.equal((await auth(second)).status, 200); await auth(second);
+  assert.equal(await shown(), undefined, 'dừng ngay, không đợi 60 giây');
+  await wait(1300);
+  assert.equal((await row()).plan.done, 2, 'bấm lại trong cùng một phiên không tính thêm');
+  assert.match((await t.api('GET', `${P}/attention`)).body.data.map((x) => x.text).join(), /"Theo mạng" đã đạt mục tiêu ở Mạng thử/);
+  await save({ goal_type: 'visits', goal_value: 2, on_goal: 'report' });
+  assert.equal(await shown(), 'Theo mạng');
+  // Tắt riêng một chiến dịch vốn chạy mọi nơi.
+  const all = await campaign(cr.id, { name: 'Mọi nơi', priority: 9 });
+  assert.equal((await row(all.id)).by_target, true);
+  assert.equal((await t.api('PUT', url, { campaigns: [{ campaign_id: all.id, off: true }] })).status, 200);
+  assert.equal(await shown(), undefined);
+  await stop(all);
+  // Khảo sát
+  const sv = await campaign((await creative([{ type: 'survey', purpose: 'Thử', questions: [{ key: 'q', label: 'Hài lòng?', type: 'single', options: ['Có', 'Không'], required: true }] }])).id, { name: 'Phiếu' });
+  await t.api('PUT', url, { campaigns: [{ campaign_id: sv.id, goal_type: 'surveys', goal_value: 1 }] });
+  const g = await open();
+  assert.equal((await auth(g, { method: 'survey', answers: { q: 'Có' }, consent: { ...CONSENT, policy_version: g.policy_version } })).status, 200);
+  assert.equal((await open()).creative, null);
+  await stop(sv); await stop(c);
+  // Quyền
+  assert.equal((await save({}, brand)).status, 403);
+  assert.equal((await save({}, other.api)).status, 404);
+  assert.equal((await other.api('PUT', `${P}/networks/${other.network.id}/campaigns`, { campaigns: [{ campaign_id: c.id }] })).status, 422, 'không gắn được chiến dịch của đơn vị khác');
+});

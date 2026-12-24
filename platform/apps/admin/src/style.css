@@ -217,3 +217,6 @@ button.area-head:hover { background: var(--wash); } button.area-head::after { co
 @media (max-width: 760px) { button.area-head { grid-template-columns: auto auto 1fr 14px; gap: 6px 14px; padding: 12px 14px; } button.area-head h2 { grid-column: 1 / 4; } button.area-head::after { grid-area: 1 / 4; } button.area-head .tag { justify-self: end; } .spots { padding: 10px; } .ap { grid-template-columns: 1fr auto; } .ap > :nth-child(2), .ap > :nth-child(3) { grid-column: 1 / -1; } .ap .buttons { grid-area: 1 / 2; } }
 .place, .place label { display: grid; gap: 6px; } .place { gap: 12px; } .place label { font-weight: 500; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; } .again { display: flex; gap: 8px; align-items: center; font-weight: 400; } .again input { width: auto; }
 @media (max-width: 480px) { .pair { grid-template-columns: 1fr; } }
+
+.guide-box { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--ground); } .guide-box .guide { display: grid; gap: 10px; margin-top: 12px; } .guide-box h3 { margin: 4px 0 0; }
+.contents > .is-off { background: var(--ground); } .contents > .is-off .strong { color: var(--soft); } .contents .kpi { max-width: 320px; margin-top: 8px; } .dates select { width: 100%; font-weight: 400; }

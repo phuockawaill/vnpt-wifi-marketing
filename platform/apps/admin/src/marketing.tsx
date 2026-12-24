@@ -60,7 +60,7 @@ function useCampaignChoices() {
   const error = a.error || b.error || c.error || d.error || e.error || f.error;
   return { error, ready: a.data && b.data && c.data && d.data && e.data && f.data ? { creatives: a.data.data, locations: b.data.data, networks: c.data.data, categories: d.data.data, campaigns: e.data.data, segments: f.data.data } : null };
 }
-function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () => void; onClose: () => void }) {
+export function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: (saved: Row) => void; onClose: () => void }) {
   const { ready, error } = useCampaignChoices();
   const [made, setMade] = useState<Row[]>([]);
   if (error) return <Notice kind="error">{error}</Notice>;
@@ -77,7 +77,7 @@ function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () =
       <Contents value={v} set={set} pages={pages} places={places} hours={now.day_parts} split={now.split} onCreate={(p) => setMade((old) => [...old, p])} /> },
     ...(now.creatives.length > 1 && !now.creatives.some(hasPlan) ? [{ name: 'split', label: 'Cách chia nội dung', type: 'select' as const, required: true, options: Object.entries(SPLITS).map(([value, x]) => ({ value, label: x[0] })), help: SPLITS[now.split]![1] }] : []),
     { name: 'starts_on', label: 'Từ ngày', type: 'date', required: true, half: true }, { name: 'ends_on', label: 'Đến hết ngày', type: 'date', required: true, half: true },
-    { name: 'targets', label: 'Nơi áp dụng của cả chiến dịch', type: 'custom', help: 'Không chọn nơi nào thì chạy ở mọi địa điểm. Chọn theo loại, xã phường hoặc Wifi Network thì địa điểm thêm sau cũng được áp dụng.', render: (v: Row[], set) => <Where value={v} set={set} places={places} limits /> },
+    { name: 'targets', label: 'Nơi áp dụng của cả chiến dịch', type: 'custom', help: `${initial.plan_networks?.length ? `Có cách chạy riêng ở Wifi Network: ${initial.plan_networks.join(', ')}. ` : ''}Không chọn nơi nào thì chạy ở mọi địa điểm. Chọn theo loại, xã phường hoặc Wifi Network thì địa điểm thêm sau cũng được áp dụng.`, render: (v: Row[], set) => <Where value={v} set={set} places={places} limits /> },
     { name: 'audience', extra: true, label: 'Ai được xem', type: 'custom', section: 'Đối tượng', render: (v: Row | null, set) => v ? <Rules value={v} set={set} remove={() => set(null)} choices={ready} /> : <><p className="muted">Mọi khách.</p><button type="button" className="link" onClick={() => set({ op: 'and', rules: [fresh('os', ready)] })}>Chỉ hiện cho một nhóm khách</button></> },
     { name: 'weekdays', label: 'Ngày trong tuần', extra: true, section: 'Ngày và giờ', type: 'custom', render: (v: number[], set) => <Days value={v} set={set} /> },
     { name: 'day_parts', label: 'Khung giờ', extra: true, type: 'custom', help: 'Không có khung nào thì chạy cả ngày. Nhập 24:00 cho cuối ngày.', render: (v: Row[], set) => <Hours value={v} set={set} /> },
@@ -92,7 +92,7 @@ function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: () =
   // Sửa chiến dịch đã đặt gì trong phần ít dùng thì mở sẵn, để không ai tưởng là chưa đặt.
   const customised = !!(v.audience || v.day_parts?.length || v.weekdays?.length < 7 || v.kpi_total || v.kpi_daily || v.freq_cap_daily || v.priority !== 5 || v.brand_user_id || v.landing_url || v.pixel_partner);
   return <Form fields={fields} extraOpen={customised} initial={v} onCancel={onClose} submit={(x) => api(x.id ? 'PATCH' : 'POST', `/campaigns${x.id ? `/${x.id}` : ''}`, {
-    ...x, split: x.creatives.length > 1 && !x.creatives.some(hasPlan) ? x.split : 'rotate', kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map(({ name: _, approved: _a, ...c }: Row) => c) }).then(onDone)} />;
+    ...x, split: x.creatives.length > 1 && !x.creatives.some(hasPlan) ? x.split : 'rotate', kpi_total: x.kpi_total ?? 0, kpi_daily: x.kpi_daily ?? 0, freq_cap_daily: x.freq_cap_daily ?? 0, creatives: x.creatives.map(({ name: _, approved: _a, ...c }: Row) => c) }).then((r) => onDone(r as Row))} />;
 }
 
 const SPLITS: Record<string, [string, string]> = {
@@ -118,6 +118,10 @@ function Experiment({ campaign, write, onDone }: { campaign: Row; write: boolean
   </div>;
 }
 
+export function newCampaign(targets: Row[] = []): Row {
+  const iso = (n: number) => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000 + n * 86_400_000).toISOString().slice(0, 10);
+  return { starts_on: iso(0), ends_on: iso(30), weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], targets, priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null };
+}
 export function Campaigns({ me }: Props) {
   const [params] = useSearchParams();
   const [state, setState] = useState(params.get('status') ?? '');
@@ -130,12 +134,10 @@ export function Campaigns({ me }: Props) {
   const write = can(me, 'campaign:write');
   const done = () => { setEdit(null); setRemove(null); list.reload(); };
   const act = (c: Row, what: string) => api('POST', `/campaigns/${c.id}/${what}`).then(list.reload, alertError);
-  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000);
-  const iso = (n: number) => new Date(today.getTime() + n * 86_400_000).toISOString().slice(0, 10);
   const kpi = (n: number, max: number, unit: string) => max ? <div className="kpi"><span>{num(n)} / {num(max)} {unit}</span><i><b style={{ width: `${Math.min(100, (n / max) * 100)}%` }} /></i></div> : null;
   return (
     <Page title="Chiến dịch" intro={write ? 'Chọn trang nào hiện ở đâu, lúc nào, cho ai. Thay đổi có hiệu lực ngay ở cổng khách.' : undefined}
-      actions={write && <button onClick={() => setEdit({ starts_on: iso(0), ends_on: iso(30), weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], targets: [], priority: 5, kpi_total: 0, kpi_daily: 0, freq_cap_daily: 0, audience: null })}>Tạo chiến dịch</button>}>
+      actions={write && <button onClick={() => setEdit(newCampaign())}>Tạo chiến dịch</button>}>
       <label className="inline">Trạng thái <select value={state} onChange={(e) => setState(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATES).map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>
       <List list={list} search="Tìm theo tên" empty={write ? 'Chưa có chiến dịch nào. Khách đang thấy trang kết nối mặc định.' : 'Chưa có chiến dịch nào dành cho bạn.'}
         columns={[
@@ -166,6 +168,7 @@ function Why({ campaign, write, onEdit, onStart }: { campaign: Row; write: boole
   const fix = (r: Row) => !write || !r.fix ? null
     : r.fix === 'start' ? <button className="link" onClick={onStart}>Chạy</button>
       : r.fix === 'creatives' ? <Link to="/creatives">Mở Trang quảng cáo</Link>
+        : r.fix === 'networks' ? <Link to="/networks">Mở Wifi Network</Link>
         : r.fix === 'locations' ? <Link to="/locations">Mở Địa điểm</Link>
           : <button className="link" onClick={onEdit}>{r.fix === 'priority' ? 'Đổi mức ưu tiên' : 'Sửa chiến dịch'}</button>;
   const [kind, title] = WHY_TITLE[data.state]!;

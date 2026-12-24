@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { adapters, AuthResult, Grant, RedirectContext } from './adapters/index.js';
 import { noteCall } from './adapters/heard.js';
-import { activeCampaigns, choose, clockAt, counters } from './ads.js';
+import { activeCampaigns, countGoal, choose, clockAt, counters } from './ads.js';
 import { isHttps } from './config.js';
 import { CreativeDocument, find, Method, methodsOf, waitOf } from './creative-doc.js';
 import { baseOf } from './domains.js';
@@ -395,6 +395,7 @@ export class PortalController {
     }
     record(s, 'auth_success', { auth_method, latency_ms });
     if (s.base.campaign_id) {
+      if (!this.counted.has(s.sid)) await countGoal(s.base.tenant_id, n.timezone, s.base.campaign_id, n.id, auth_method).catch((e) => console.error('Không cộng được mục tiêu:', e.message));
       if (!this.counted.has(s.sid)) counters.click(s.base.tenant_id, s.base.campaign_id, s.sid, s.base.location_id, s.day);
       this.counted.add(s.sid);
       if (this.counted.size > 50_000) this.counted.delete(this.counted.values().next().value!);

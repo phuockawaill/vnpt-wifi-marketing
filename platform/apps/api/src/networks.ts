@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { resolve4 } from 'node:dns/promises';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -9,6 +9,8 @@ import { FAILURES_TO_WARN } from './state.js';
 import { open, seal, uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, ListQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
+import { plansBody, plansOf, runningAt, savePlans } from './network-campaigns.js';
+import { ownerOf } from './locations.js';
 import { thenRefreshPortal } from './portal-cache.js';
 import { radiusSecret } from './radius.js';
 import { landingUrl, sessionParams } from './session-params.js';
@@ -20,8 +22,12 @@ const base = {
   session_defaults: sessionParams,
   landing_url: landingUrl,
   note: z.string().trim().max(2000).default(''),
+  /** Chiến dịch ở mạng này. Không gửi thì giữ nguyên. */
+  campaigns: plansBody.optional(),
 };
-const createBody = z.object({ ...base, vendor: z.string() });
+const createBody = z.object({ ...base, vendor: z.string(), draft: z.string().max(500).optional() });
+const guideBody = z.object({ vendor: z.string(), config: z.record(z.string(), z.string().max(2000)).default({}), draft: z.string().max(500).optional() });
+const plansOnly = z.object({ campaigns: plansBody });
 const updateBody = z.object(base);
 
 export function readSecrets(n: Row): AdapterConfig {
@@ -64,6 +70,29 @@ function show(n: Row) {
   return { ...rest, tested: a?.tested, can_list: !!a?.devices, down: n.check_failures >= FAILURES_TO_WARN, saved_secrets: Object.keys(readSecrets(n)), portal_url: portalUrl(n) };
 }
 
+/**
+ * Mã mạng tạo trước khi lưu, để hướng dẫn trong biểu mẫu có sẵn địa chỉ cổng khách thật. Mã được niêm phong theo đơn vị:
+ * khóa RADIUS suy ra từ mã mạng, nên không bao giờ nhận mã do trình duyệt tự đặt.
+ */
+const newKey = () => randomBytes(9).toString('base64url');
+const sealDraft = (tenantId: string, key: string) => seal('secrets', key, `draft:${tenantId}`).toString('base64url');
+function openDraft(tenantId: string, draft?: string) {
+  if (!draft) return newKey();
+  try { return open('secrets', Buffer.from(draft, 'base64url'), `draft:${tenantId}`); } catch { throw new Problem(422, 'BAD_DRAFT', 'Hướng dẫn đã cũ. Hãy đóng biểu mẫu rồi mở lại.'); }
+}
+
+async function guideFor(n: Row, cfg: AdapterConfig) {
+  const a = adapterOf(n.vendor);
+  const host = new URL(baseOf(n)).hostname;
+  const radius = !!a.radius?.(cfg);
+  return {
+    portal_url: portalUrl(n), portal_ips: a.portalPath || radius ? await resolve4(host).catch(() => []) : [], steps: a.setupSteps(portalUrl(n), cfg),
+    tested: a.tested, limits: a.limits, files: a.files?.(portalUrl(n), cfg) ?? [],
+    radius: radius ? { on: config.RADIUS_PORT > 0, host, auth_port: config.RADIUS_PORT, acct_port: config.RADIUS_PORT + 1, secret: config.RADIUS_PORT ? radiusSecret(n.network_key) : '' } : null,
+    walled_garden: [host, ...a.walledGarden()],
+  };
+}
+
 /** Tên miền riêng của đơn vị, khi đã kiểm tra xong. */
 const DOMAIN = '(SELECT t.domain FROM tenants t WHERE t.id = n.tenant_id AND t.domain_ok_at IS NOT NULL) AS domain';
 
@@ -91,7 +120,8 @@ export class NetworkController {
         `SELECT n.*, ${DOMAIN}, (SELECT count(*) FROM locations l WHERE l.network_id = n.id AND l.deleted_at IS NULL) AS location_count
            FROM networks n WHERE n.deleted_at IS NULL AND n.name ILIKE $1 AND ($2::uuid IS NULL OR n.id < $2)
           ORDER BY n.id DESC LIMIT $3`, [like(q.q), q.cursor ?? null, q.limit + 1]), q.limit);
-      return { ...p, data: p.data.map(show) };
+      const ads = me.permissions.includes('campaign:read') && !ownerOf(me) ? await runningAt(tx, p.data.map((n) => n.id)) : null;
+      return { ...p, data: p.data.map((n) => ({ ...show(n), campaigns_running: ads?.get(n.id) })) };
     });
   }
 
@@ -103,16 +133,17 @@ export class NetworkController {
       const n = await tx.one(
         `INSERT INTO networks (id, tenant_id, name, network_key, vendor, config, secrets_enc, session_defaults, landing_url, note, created_by, updated_by)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *, ${DOMAIN.replaceAll('n.tenant_id', 'networks.tenant_id')}`,
-        [id, tenantId, b.name, randomBytes(9).toString('base64url'), b.vendor, plain, seal('secrets', JSON.stringify(secrets), id),
+        [id, tenantId, b.name, openDraft(tenantId, b.draft), b.vendor, plain, seal('secrets', JSON.stringify(secrets), id),
           b.session_defaults, b.landing_url, b.note, me.userId]);
       await audit(tx, me, 'create', 'network', id, null, n);
+      if (b.campaigns) await savePlans(tx, me, tenantId, id, b.campaigns);
       return show(n!);
     }));
   }
 
   @Need('network:write') @Patch('networks/:id')
   update(@Me() me: Actor, @Param('id', uuidParam) id: string, @Body(valid(updateBody)) b: z.infer<typeof updateBody>) {
-    return thenRefreshPortal(inTenant(me, async (tx) => {
+    return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
       const before = await this.load(tx, id, 'FOR UPDATE');
       const old = readSecrets(before);
       // Đổi địa chỉ thiết bị thì phải nhập lại mật khẩu, để mật khẩu đã lưu không bị gửi tới một máy khác.
@@ -124,6 +155,7 @@ export class NetworkController {
         [id, b.name, plain, seal('secrets', JSON.stringify(secrets), id), b.session_defaults, b.landing_url, b.note, me.userId]);
       const changed = Object.keys(secrets).filter((k) => secrets[k] !== old[k]);
       await audit(tx, me, 'update', 'network', id, before, { ...n, secrets_changed: changed });
+      if (b.campaigns) await savePlans(tx, me, tenantId, id, b.campaigns);
       return show(n!);
     }));
   }
@@ -172,15 +204,38 @@ export class NetworkController {
   @Need('network:read') @Get('networks/:id/setup-guide')
   async guide(@Me() me: Actor, @Param('id', uuidParam) id: string) {
     const n = await inTenant(me, (tx) => this.load(tx, id));
-    const a = adapterOf(n.vendor);
-    const host = new URL(baseOf(n)).hostname;
-    const cfg = fullConfig(n);
-    const radius = !!a.radius?.(cfg);
-    return {
-      portal_url: portalUrl(n), portal_ips: a.portalPath || radius ? await resolve4(host).catch(() => []) : [], steps: a.setupSteps(portalUrl(n), cfg),
-      tested: a.tested, limits: a.limits, files: a.files?.(portalUrl(n), cfg) ?? [],
-      radius: radius ? { on: config.RADIUS_PORT > 0, host, auth_port: config.RADIUS_PORT, acct_port: config.RADIUS_PORT + 1, secret: config.RADIUS_PORT ? radiusSecret(n.network_key) : '' } : null,
-      walled_garden: [host, ...a.walledGarden()],
-    };
+    return guideFor(n, fullConfig(n));
+  }
+
+  /** Hướng dẫn của một hãng khi mạng chưa lưu. `draft` giữ mã mạng, gửi lại lúc tạo để địa chỉ cổng khách không đổi. */
+  @Need('network:write') @Post('networks/guide') @HttpCode(200)
+  draftGuide(@Me() me: Actor, @Body(valid(guideBody)) b: z.infer<typeof guideBody>) {
+    return inTenant(me, async (tx, tenantId) => {
+      const network_key = openDraft(tenantId, b.draft);
+      const t = await tx.one('SELECT CASE WHEN domain_ok_at IS NOT NULL THEN domain END AS domain FROM tenants WHERE id = $1', [tenantId]);
+      return { ...await guideFor({ vendor: b.vendor, network_key, domain: t?.domain }, b.config), draft: b.draft ?? sealDraft(tenantId, network_key) };
+    });
+  }
+
+  /** Chiến dịch chọn được cho một mạng chưa lưu và một mạng đã có. */
+  @Need('campaign:write') @Get('network-campaigns')
+  choices(@Me() me: Actor) {
+    return inTenant(me, async (tx) => ({ data: await plansOf(tx, null) }));
+  }
+  @Need('campaign:write') @Get('networks/:id/campaigns')
+  campaigns(@Me() me: Actor, @Param('id', uuidParam) id: string) {
+    return inTenant(me, async (tx) => {
+      await this.load(tx, id);
+      return { data: await plansOf(tx, id) };
+    });
+  }
+
+  @Need('campaign:write') @Put('networks/:id/campaigns')
+  saveCampaigns(@Me() me: Actor, @Param('id', uuidParam) id: string, @Body(valid(plansOnly)) b: z.infer<typeof plansOnly>) {
+    return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
+      await this.load(tx, id, 'FOR UPDATE');
+      await savePlans(tx, me, tenantId, id, b.campaigns);
+      return { data: await plansOf(tx, id) };
+    }));
   }
 }

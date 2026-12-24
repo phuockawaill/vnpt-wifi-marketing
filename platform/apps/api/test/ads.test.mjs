@@ -147,3 +147,30 @@ test('nhận ra đầu số Vinaphone', async () => {
   const { isCarrier } = await import('../dist/carriers.js');
   assert.deepEqual(['0912345678', '+84888123456', '0852000000', '0981234567', '0901234567', '091', ''].map((p) => isCarrier('vinaphone', p)), [true, true, true, false, false, true, false]);
 });
+
+test('Wifi Network có giờ hẹn, mục tiêu và nơi chạy riêng', async () => {
+  const { explain } = await import('../dist/why.js');
+  const plan = (o = {}) => ({ network_id: 'n1', attached: false, off: false, starts_at: null, ends_at: null, weekdays: [1, 2, 3, 4, 5, 6, 7], day_parts: [], goal_type: 'time', goal_value: 0, on_goal: 'stop', done: 0, ...o });
+  const elsewhere = [{ type: 'ward', target: 'Khác' }], morning = [{ from: '06:00', to: '09:00' }], evening = [{ from: '18:00', to: '21:00' }];
+  const at = (p, c = {}, o = {}) => pick([make({ ...c, plans: [plan(p)] })], o);
+  const far = { place: { ...place, network_id: 'n2' } };
+  assert.equal(at({ off: true }), null);
+  assert.equal(at({ off: true }, {}, far), 'c', 'nơi khác không đổi');
+  assert.equal(at({ attached: true }, { targets: elsewhere }), 'c');
+  assert.equal(at({ attached: true }, { targets: elsewhere }, far), null);
+  assert.equal(at({}, { targets: elsewhere }), null, 'chỉ đặt giờ thì không mở rộng nơi áp dụng');
+  // 19:00 ngày 22/12, thứ Ba.
+  assert.deepEqual([at({ starts_at: '2026-12-22T19:01' }), at({ starts_at: '2026-12-22T19:00' }), at({ ends_at: '2026-12-22T19:00' }), at({ ends_at: '2026-12-22T19:01' })], [null, 'c', null, 'c']);
+  assert.deepEqual([at({ day_parts: evening }, { day_parts: morning }), at({ day_parts: morning }, { day_parts: evening }), at({ day_parts: evening }, { day_parts: morning }, far)], ['c', null, null], 'giờ riêng thay cho giờ của chiến dịch');
+  assert.deepEqual([at({ weekdays: [2] }, { weekdays: [1] }), at({ weekdays: [1] })], ['c', null]);
+  assert.equal(at({ day_parts: evening }, { ends_on: '2026-12-21' }), null, 'vẫn theo ngày của chiến dịch');
+  const goal = { goal_type: 'visits', goal_value: 5 };
+  assert.deepEqual([at({ ...goal, done: 4 }), at({ ...goal, done: 5 }), at({ ...goal, done: 9, on_goal: 'report' })], ['c', null, 'c']);
+  const spots = [{ ...place, name: 'Chợ' }, { ...place, network_id: 'n2', location_id: 'l2', name: 'Quán' }];
+  const why = (p, c = {}) => explain({ campaign: make({ ...c, plans: [plan(p)] }), status: 'active', licensed: true, pendingCreatives: [], now, spots, withoutAp: [], rivals: [], counts: zero, showRivals: true, canEdit: true });
+  const one = (r) => [r.state, ...r.reasons.map((x) => x.text)];
+  assert.deepEqual(one(why({ ...goal, done: 5 })), ['partly', 'Đã đạt mục tiêu đặt ở Wifi Network của Chợ']);
+  assert.deepEqual(one(why({ starts_at: '2026-12-23T08:00' })), ['partly', 'Ngoài giờ hẹn đặt ở Wifi Network của Chợ']);
+  assert.match(why({ starts_at: '2026-12-23T08:00' }).reasons[0].help, /08:00 Thứ Tư, 23\/12\/2026/);
+  assert.deepEqual(one(why({ day_parts: evening }, { day_parts: morning })), ['partly', 'Đang ngoài khung giờ 06:00 đến 09:00']);
+});

@@ -270,3 +270,20 @@ test('AP có tọa độ riêng và hiện trên bản đồ', async () => {
   assert.equal((await patch({})).body.lat, null);
   assert.deepEqual((await status()).points, []);
 });
+
+test('hướng dẫn theo hãng có trước khi lưu, địa chỉ cổng khách không đổi sau khi tạo', async () => {
+  const ask = (body, api = t.api) => api('POST', '/api/v1/networks/guide', body);
+  const a = (await ask({ vendor: 'ruijie-cloud' })).body;
+  assert.ok(a.steps.length && a.portal_url && a.draft);
+  const b = (await ask({ vendor: 'mikrotik', config: { via: 'radius' }, draft: a.draft })).body;
+  assert.equal(b.portal_url.split('/').at(-1), a.portal_url.split('/').at(-1));
+  assert.ok(b.radius.on && b.radius.secret);
+  const make = (draft, api = t.api) => api('POST', '/api/v1/networks', { name: 'Nháp', vendor: 'mikrotik', config: { via: 'radius' }, session_defaults: defaults, draft });
+  const other = await s.tenant('thietbi2');
+  assert.equal((await make(a.draft, other.api)).body.code, 'BAD_DRAFT', 'không dùng được ở đơn vị khác');
+  assert.equal((await make('tu-dat')).status, 422);
+  const n = (await make(a.draft)).body;
+  assert.equal(n.portal_url, b.portal_url);
+  assert.equal((await guide(n)).radius.secret, b.radius.secret);
+  assert.equal((await make(a.draft)).status, 409);
+});

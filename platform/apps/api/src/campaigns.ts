@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
-import { appliesTo } from './ads.js';
+import { appliesTo, PLANS } from './ads.js';
 import { audienceRules, leavesOf } from './audience.js';
 import { uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
@@ -16,8 +16,8 @@ import { whyNotShown } from './why.js';
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$|^24:00$/, 'Giờ phải có dạng 18:00');
 const count = z.number().int().min(0).max(1_000_000_000).default(0);
 const priority = z.number().int().min(1).max(10);
-const weekdays = z.array(z.number().int().min(1).max(7)).min(1, 'Hãy chọn ít nhất một ngày trong tuần').max(7).default([1, 2, 3, 4, 5, 6, 7]);
-const dayParts = z.array(z.object({ from: time, to: time }).refine((p) => p.from < p.to, 'Giờ kết thúc phải sau giờ bắt đầu')).max(10).default([]);
+export const weekdays = z.array(z.number().int().min(1).max(7)).min(1, 'Hãy chọn ít nhất một ngày trong tuần').max(7).default([1, 2, 3, 4, 5, 6, 7]);
+export const dayParts = z.array(z.object({ from: time, to: time }).refine((p) => p.from < p.to, 'Giờ kết thúc phải sau giờ bắt đầu')).max(10).default([]);
 const place = z.object({ type: z.enum(['location', 'network', 'category', 'ward']), target: z.string().trim().min(1).max(100) });
 /** Nội dung trong chiến dịch. Ngày, giờ, nơi để trống thì theo chiến dịch. */
 const content = z.object({
@@ -53,7 +53,7 @@ const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'd
 const values = (b: CampaignBody) => COLUMNS.map((c) => (c === 'day_parts' || c === 'audience' ? b[c] && JSON.stringify(b[c]) : b[c]));
 
 /** Trạng thái hiển thị suy ra từ lịch, nên không cần việc định kỳ để đổi "đã lên lịch" sang "đang chạy". */
-const STATE = `CASE WHEN c.status <> 'active' THEN c.status WHEN (now() AT TIME ZONE t.timezone)::date < c.starts_on THEN 'scheduled'
+export const STATE = `CASE WHEN c.status <> 'active' THEN c.status WHEN (now() AT TIME ZONE t.timezone)::date < c.starts_on THEN 'scheduled'
   WHEN (now() AT TIME ZONE t.timezone)::date > c.ends_on THEN 'expired' ELSE 'running' END`;
 const SELECT = `SELECT c.*, ${STATE} AS state, u.full_name AS brand_name,
     (SELECT count(*) FROM events e WHERE e.campaign_id = c.id AND e.type = 'click') AS clicks,
@@ -64,7 +64,8 @@ const SELECT = `SELECT c.*, ${STATE} AS state, u.full_name AS brand_name,
        FROM campaign_creatives cc JOIN creatives r ON r.id = cc.creative_id WHERE cc.campaign_id = c.id) AS creatives,
     (SELECT coalesce(jsonb_agg(jsonb_build_object('type', g.type, 'target', g.target, 'kpi_daily', g.kpi_daily, 'name', coalesce(l.name, n.name)) ORDER BY g.type, g.target), '[]')
        FROM campaign_targets g LEFT JOIN locations l ON g.type = 'location' AND l.id::text = g.target LEFT JOIN networks n ON g.type = 'network' AND n.id::text = g.target
-      WHERE g.campaign_id = c.id) AS targets
+      WHERE g.campaign_id = c.id) AS targets, ${PLANS} AS plans,
+    (SELECT coalesce(jsonb_agg(n.name ORDER BY n.name), '[]') FROM network_campaigns p JOIN networks n ON n.id = p.network_id WHERE p.campaign_id = c.id AND n.deleted_at IS NULL) AS plan_networks
   FROM campaigns c JOIN tenants t ON t.id = c.tenant_id LEFT JOIN users u ON u.id = c.brand_user_id`;
 
 @Controller('api/v1/campaigns')
@@ -222,6 +223,8 @@ export class CampaignController {
          SELECT left(name || ' (bản sao)', 200), ${COLUMNS.slice(1).join(', ')}, $2, tenant_id, $3, $3 FROM campaigns WHERE id = $1 RETURNING *`, [id, uuid7(), me.userId]);
       await tx.count(`INSERT INTO campaign_creatives (tenant_id, campaign_id, ${CONTENT}) SELECT tenant_id, $2, ${CONTENT} FROM campaign_creatives WHERE campaign_id = $1`, [id, c!.id]);
       await tx.count('INSERT INTO campaign_targets SELECT tenant_id, $2, type, target, kpi_daily FROM campaign_targets WHERE campaign_id = $1', [id, c!.id]);
+      await tx.count(`INSERT INTO network_campaigns (tenant_id, network_id, campaign_id, attached, off, starts_at, ends_at, weekdays, day_parts, goal_type, goal_value, on_goal)
+        SELECT tenant_id, network_id, $2, attached, off, starts_at, ends_at, weekdays, day_parts, goal_type, goal_value, on_goal FROM network_campaigns WHERE campaign_id = $1`, [id, c!.id]);
       await audit(tx, me, 'create', 'campaign', c!.id, null, { ...c, cloned_from: src.name });
       return c;
     });
