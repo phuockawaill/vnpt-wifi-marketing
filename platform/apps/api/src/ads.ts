@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { GuestProfile, Group, matches, withSegments } from './audience.js';
 import type { CreativeDocument } from './creative-doc.js';
 import { asSystem } from './db.js';

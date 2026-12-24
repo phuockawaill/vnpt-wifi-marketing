@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import nodemailer from 'nodemailer';
 import { config } from './config.js';
 

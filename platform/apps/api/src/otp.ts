@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { randomInt, timingSafeEqual } from 'node:crypto';
 import { hashPii, uuid7 } from './crypto.js';
 import { asTenant } from './db.js';

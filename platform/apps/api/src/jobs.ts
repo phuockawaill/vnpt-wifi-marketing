@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { runCareRules } from './care-rules.js';
 import { sendCareMessages } from './care.js';
 import { completeCampaigns } from './campaigns.js';

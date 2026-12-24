@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { z } from 'zod';
 
 /** Những gì biết về khách lúc mở cổng, dùng để nhắm quảng cáo. */

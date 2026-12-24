@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { CSSProperties, useState } from 'react';
 import { api, Row } from './api';
 import { Check } from './creatives';

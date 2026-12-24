@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 /** Nạp dữ liệu giả từ dòng lệnh: node dist/demo-data.js */
 import { ensureFirstAdmin } from './bootstrap-admin.js';
 import { newToken } from './crypto.js';

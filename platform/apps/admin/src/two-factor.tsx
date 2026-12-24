@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import QRCode from 'qrcode';
 import { useState } from 'react';
 import { api, Row } from './api';

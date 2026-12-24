@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { activeCampaigns, Blocker, blockers, Campaign, Clock, clockAt, contentsFor, counters, Counts, isOnAir, isOnAirAt, Place, rankAt } from './ads.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor } from './http.js';

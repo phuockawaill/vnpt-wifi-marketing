@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { meraki } from './meraki.js';
 import { mikrotik } from './mikrotik.js';
 import { omada } from './omada.js';

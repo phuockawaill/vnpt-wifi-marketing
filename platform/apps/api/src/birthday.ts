@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 /** Khách nhập dạng DD/MM; lưu dạng MM-DD để so sánh và sắp xếp. Sai thì trả về null. */
 export function parseBirthday(raw: unknown): string | null {
   const m = typeof raw === 'string' && /^(\d{1,2})\/(\d{1,2})$/.exec(raw.trim());

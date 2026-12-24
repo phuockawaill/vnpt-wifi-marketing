@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import sharp from 'sharp';
 import { creativeDocument } from './creative-doc.js';
 import { hashPii, seal, uuid7 } from './crypto.js';

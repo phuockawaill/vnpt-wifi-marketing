@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 /** Lần gần nhất thiết bị gọi tới từng mạng, để người cài đặt biết đang vướng ở bước nào. */
 interface Heard { login?: number; auth?: number; ping?: number; refused?: number; reason?: string; device?: string }
 const heardFrom = new Map<string, Heard>();

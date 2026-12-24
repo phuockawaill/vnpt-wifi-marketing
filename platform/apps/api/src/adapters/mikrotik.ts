@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { randomBytes } from 'node:crypto';
 import { config } from '../config.js';
 import { escapeHtml, httpUrl, normalizeMac } from '../util.js';

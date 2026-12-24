@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 export function normalizeMac(raw: unknown): string | null {
   const s = String(raw ?? '').trim();
   if (!/^[0-9a-fA-F]{2}([:.\- ]?[0-9a-fA-F]{2}){5}$/.test(s) && !/^([0-9a-fA-F]{4}\.){2}[0-9a-fA-F]{4}$/.test(s)) return null;

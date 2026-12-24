@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { hashDevice, seal, uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
 import { hashPassword } from './passwords.js';

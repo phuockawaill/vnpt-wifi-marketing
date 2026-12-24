@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import 'reflect-metadata';
 import { Controller, Get, Module, Redirect } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
@@ -37,6 +38,7 @@ import { ReportController } from './reports.js';
 import { RevenueController } from './revenue.js';
 import { SettingsController } from './settings.js';
 import { ShareController, SharedController } from './shares.js';
+import { checkCopyright } from './copyright.js';
 import { ReportMailController } from './report-mail.js';
 import { SocialController } from './social.js';
 import { CareRuleController } from './care-rules.js';
@@ -70,6 +72,9 @@ class RootController {
 })
 class AppModule {}
 
+const root = path.join(import.meta.dirname, '..');
+const admin = path.join(root, '..', 'admin', 'dist');
+checkCopyright(path.join(root, '..', '..', 'LICENSE'), admin);
 await migrate();
 await ensureFirstAdmin();
 if (config.DEMO_PASSWORD && await seedDemo(config.DEMO_PASSWORD)) console.log('Đã nạp dữ liệu giả, tài khoản: demo và demo-chu');
@@ -94,6 +99,7 @@ const GOOGLE_CSP = {
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Copyright', '(c) 2026 Nguyen Van Phuoc, Vien thong Dak Lak');
   // Ảnh nền bản đồ chỉ dùng ở trang quản trị.
   const images = req.path.startsWith('/admin') ? ` ${new URL(config.MAP_TILES).origin}` : '';
   const google = req.path.startsWith('/admin') && config.GOOGLE_MAPS_KEY ? GOOGLE_CSP : null;
@@ -105,9 +111,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-const root = path.join(import.meta.dirname, '..');
 app.useStaticAssets(path.join(root, 'public'), { prefix: '/static/', maxAge: '1h' });
-const admin = path.join(root, '..', 'admin', 'dist');
 if (existsSync(admin)) {
   app.useStaticAssets(admin, { prefix: '/admin/', index: false, setHeaders: (res, file) => {
     // Tên file trong assets có mã băm nên lưu lâu được.

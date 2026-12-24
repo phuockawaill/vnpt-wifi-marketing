@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import type { Row } from './db.js';
 
 export const PRICING = { cpm: 'Theo 1.000 lượt xem', cpc: 'Theo lượt bấm', fixed: 'Trọn gói' } as const;

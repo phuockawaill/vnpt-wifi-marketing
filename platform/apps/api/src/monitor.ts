@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { readFile, statfs } from 'node:fs/promises';
 import http from 'node:http';
 import tls from 'node:tls';

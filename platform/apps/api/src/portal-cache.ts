@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { asSystem, Row } from './db.js';
 import { GRACE_DAYS } from './tenants.js';
 

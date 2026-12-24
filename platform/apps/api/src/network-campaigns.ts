@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { z } from 'zod';
 import { appliesTo, isOver, Place, Plan, PLANS, reached } from './ads.js';
 import { dayParts, STATE, weekdays } from './campaign-parts.js';

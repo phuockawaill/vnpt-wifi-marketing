@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Row } from './api';

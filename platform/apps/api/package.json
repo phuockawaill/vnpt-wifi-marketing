@@ -1,5 +1,7 @@
 {
   "name": "@wifi/api",
+  "author": "Nguyễn Văn Phước, Viễn thông Đắk Lắk",
+  "license": "SEE LICENSE IN LICENSE",
   "version": "0.1.0",
   "private": true,
   "type": "module",

@@ -1,8 +1,10 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { CSSProperties, ReactNode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, getTenant, login, logout, refresh, Row, setSignedOut, setTenant } from './api';
 import { CreativeEditor, Creatives } from './creatives';
+import { Copyright } from './copyright';
 import { Reports } from './dashboard';
 import { UnitHome } from './home';
 import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from './marketing';
@@ -23,7 +25,7 @@ import { Dialog, Form, messageOf, Notice, Tag } from './ui';
 import './style.css';
 
 const Mark = () => <svg className="mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 19a26 26 0 0 1 36 0M12.5 26a17 17 0 0 1 23 0M19 33a8 8 0 0 1 10 0" /><circle cx="24" cy="39" r="2.6" /></svg>;
-const Gate = ({ title, logo, children }: { title: string; logo?: string | null; children: ReactNode }) => <main className="gate">{logo ? <img className="logo" src={`/media/${logo}/480`} alt="" /> : <Mark />}<h1>{title}</h1>{children}</main>;
+const Gate = ({ title, logo, children }: { title: string; logo?: string | null; children: ReactNode }) => <main className="gate">{logo ? <img className="logo" src={`/media/${logo}/480`} alt="" /> : <Mark />}<h1>{title}</h1>{children}<Copyright /></main>;
 
 function Login({ onDone }: { onDone: () => void }) {
   const [forgot, setForgot] = useState(false);
@@ -147,6 +149,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
           {title && <h2><svg viewBox="0 0 24 24" aria-hidden="true">{PARTS[title]![1]}</svg>{title}</h2>}
           <ul>{links.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'} onClick={() => setMenu(false)}>{label}</NavLink></li>)}</ul></section>)}</div>
         <button className="me" onClick={() => setAccount(true)}><span>{me.full_name}</span><small>{roles.length > 1 ? 'Tài khoản, đổi vai trò' : roleOf(me)}</small></button>
+        <Copyright />
       </nav>
       <main>
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
@@ -173,6 +176,7 @@ function Account({ me, roles, area, onTake, onClose, onSignOut }: { me: User; ro
     {done ? <div className="form"><Notice kind="ok">Đã đổi mật khẩu. Các thiết bị khác đã bị đăng xuất.</Notice></div>
       : <Form fields={[{ name: 'current', label: 'Mật khẩu hiện tại', type: 'password', required: true }, { name: 'password', label: 'Mật khẩu mới', type: 'password', required: true, help: 'Ít nhất 10 ký tự, có chữ và số.' }]} initial={{}} submitLabel="Đổi mật khẩu" submit={(v) => api('POST', '/me/password', v).then(() => setDone(true))} />}
     <TwoFactor />
+    <div className="form"><Copyright /></div>
   </Dialog>;
 }
 

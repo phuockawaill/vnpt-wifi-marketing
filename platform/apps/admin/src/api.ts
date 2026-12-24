@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly errors: { field: string; message: string }[] = []) {
     super(message);

@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { z } from 'zod';
 
 const bool = z.enum(['0', '1']).default('0').transform((v) => v === '1');

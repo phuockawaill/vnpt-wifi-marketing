@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { X509Certificate } from 'node:crypto';
 import http from 'node:http';
 import net, { isIP } from 'node:net';

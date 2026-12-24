@@ -14,6 +14,7 @@ COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/admin/package.json apps/admin/
 RUN npm ci --omit=dev -w apps/api
+COPY LICENSE ./
 COPY apps/api/migrations apps/api/migrations
 COPY apps/api/public apps/api/public
 COPY --from=build /app/apps/api/dist apps/api/dist

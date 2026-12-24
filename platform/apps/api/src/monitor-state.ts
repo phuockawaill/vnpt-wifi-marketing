@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 export interface State { fails: number; alertedAt: number | null; problem: string }
 
 /** Lỗi 3 phút liền mới báo, để lúc cập nhật phần mềm không báo nhầm. Còn lỗi thì 6 giờ nhắc lại một lần. */

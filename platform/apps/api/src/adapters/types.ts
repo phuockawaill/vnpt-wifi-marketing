@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 /** Hợp đồng chung cho mọi hãng controller (mục 6.1 của SRS). Thêm hãng = thêm một file và ghi vào index.ts. */
 export interface ConfigField {
   key: string;

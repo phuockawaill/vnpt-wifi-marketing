@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { httpUrl, normalizeMac } from '../util.js';
 import { connectedUrl } from './back.js';
 import { callDevice } from './device-http.js';

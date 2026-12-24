@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import dgram from 'node:dgram';
 import { noteCall } from './adapters/heard.js';

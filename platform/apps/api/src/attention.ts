@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { Controller, Get } from '@nestjs/common';
 import { Actor, inTenant, Me, Need } from './http.js';
 import { goalsReached } from './network-campaigns.js';

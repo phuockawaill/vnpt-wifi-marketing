@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 /** Nhà cung cấp tin nhắn SMS brandname hoặc Zalo ZNS. Thêm nhà cung cấp = thêm một mục vào CHANNELS. */
 export interface MessageChannel {
   id: string;

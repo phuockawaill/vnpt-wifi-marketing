@@ -166,3 +166,7 @@ SELECT set_config('app.bypass', 'on', true);
 UPDATE users SET totp_on = false, totp_enc = NULL, totp_step = 0, recovery_hashes = '{}' WHERE username = 'admin';
 COMMIT;
 ```
+
+## Bản quyền
+
+© 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Trung tâm Kinh doanh Giải pháp, Viễn thông Đắk Lắk. Bảo lưu mọi quyền. Không phải mã nguồn mở, xem [LICENSE](LICENSE).

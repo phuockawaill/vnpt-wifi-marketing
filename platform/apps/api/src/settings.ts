@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { Body, Controller, Get, Put } from '@nestjs/common';
 import { z } from 'zod';
 import { Row } from './db.js';

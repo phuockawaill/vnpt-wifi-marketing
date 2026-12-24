@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import dns from 'node:dns';
 import { BlockList, isIP, LookupFunction } from 'node:net';
 

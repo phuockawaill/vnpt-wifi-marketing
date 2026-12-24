@@ -1,3 +1,4 @@
+// © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 import { crc32 } from 'node:zlib';
 
 // Ghi file .xlsx một trang tính, mọi ô là chữ: giữ được số 0 ở đầu, và Excel không bao giờ
