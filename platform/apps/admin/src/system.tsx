@@ -2,7 +2,7 @@
 import { Link } from 'react-router';
 import { Row } from './api';
 import { Chart, pct } from './dashboard';
-import { apKind, Change, Meter, Period, success, useDashboard } from './home';
+import { apKind, Change, Meter, Period, success, useDashboard, Icon } from './home';
 import { fmtDate, Notice, num, Page, Tag } from './ui';
 
 const size = (bytes: number) => `${(bytes / 1_048_576).toLocaleString('vi-VN', { maximumFractionDigits: 0 })} MB`;
@@ -32,11 +32,11 @@ export function SystemHome({ onChoose, units, tenants: manage }: { onChoose: (id
       {data && c && p && <>
         {notes.length > 0 && <section className="todo" aria-label="Cần chú ý"><strong>Cần chú ý</strong>{notes.map((t) => manage ? <Link key={t.id} to="/tenants">{t.text}</Link> : <span key={t.id}>{t.text}</span>)}</section>}
         <dl className="stats">
-          <div className="lead"><dt>Lượt kết nối</dt><dd>{num(c.connections)}</dd><Change now={c.connections} before={p.connections} days={shown} /></div>
-          <div><dt>Đơn vị hoạt động</dt><dd>{num(active.length)}</dd><small>trên {num(tenants.length)} đơn vị</small></div>
-          <div><dt>AP hoạt động</dt><dd>{num(on)} / {num(used)}</dd><Meter value={on} max={used} kind={apKind(on, used)} /><small>được cấp {num(sum('max_aps'))} AP</small></div>
-          <div><dt>Xem quảng cáo</dt><dd>{num(c.views)}</dd><small>{c.views ? `${pct(c.clicks / c.views)} bấm vào` : 'Chưa có lượt xem'}</small></div>
-          <div><dt>Kết nối thành công</dt><dd>{pct(success(c))}</dd><small>{num(c.errors)} lượt lỗi thiết bị</small></div>
+          <div className="lead"><Icon of="wifi" /><dt>Lượt kết nối</dt><dd>{num(c.connections)}</dd><Change now={c.connections} before={p.connections} days={shown} /></div>
+          <div><Icon of="unit" /><dt>Đơn vị hoạt động</dt><dd>{num(active.length)}</dd><small>trên {num(tenants.length)} đơn vị</small></div>
+          <div><Icon of="ap" /><dt>AP hoạt động</dt><dd>{num(on)} / {num(used)}</dd><Meter value={on} max={used} kind={apKind(on, used)} /><small>được cấp {num(sum('max_aps'))} AP</small></div>
+          <div><Icon of="view" /><dt>Xem quảng cáo</dt><dd>{num(c.views)}</dd><small>{c.views ? `${pct(c.clicks / c.views)} bấm vào` : 'Chưa có lượt xem'}</small></div>
+          <div><Icon of="ok" /><dt>Thành công</dt><dd>{pct(success(c))}</dd><small>{num(c.errors)} lượt lỗi thiết bị</small></div>
         </dl>
         <div className="home">
           <Chart series={data.series} hourly={shown === 1} before={shown === 1 ? 'Hôm qua' : 'Kỳ trước'} />

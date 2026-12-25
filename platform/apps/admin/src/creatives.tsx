@@ -24,8 +24,7 @@ export function Creatives({ me }: { me: User }) {
   return (
     <Page title="Trang quảng cáo" intro="Trang khách nhìn thấy khi vào WiFi. Trang phải được duyệt trước khi đưa vào chiến dịch."
       actions={write && <button disabled={!templates} onClick={() => setCreating(true)}>Tạo trang</button>}>
-      <label className="inline">Trạng thái <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Tất cả</option>{Object.entries(CREATIVE_STATUS).map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>
-      <List list={list} search="Tìm theo tên" empty="Chưa có trang nào. Tạo trang đầu tiên từ một mẫu có sẵn."
+      <List list={list} search="Tìm theo tên" filters={<label className="inline">Trạng thái <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Tất cả</option>{Object.entries(CREATIVE_STATUS).map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>} empty="Chưa có trang nào. Tạo trang đầu tiên từ một mẫu có sẵn."
         columns={[
           { label: 'Tên', cell: (c) => <><button className="link strong" onClick={() => navigate(`/creatives/${c.id}`)}>{c.name}</button><small>{c.creator_name}</small></> },
           { label: 'Trạng thái', cell: (c) => <><Status c={c} />{c.status === 'rejected' && <small>{c.reject_reason}</small>}</> },

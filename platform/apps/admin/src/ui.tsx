@@ -173,15 +173,15 @@ export function useList(path: string, params = '', fromUrl = false) {
   return { q, setQ, rows, cursor, error, reload: () => load(), more: () => load(cursor!) };
 }
 export interface Column { label: string; cell: (r: Row) => ReactNode; right?: boolean }
-export function List({ list, columns, empty, search, actions, pick }: {
-  list: ReturnType<typeof useList>; columns: Column[]; empty: ReactNode; search?: string; actions?: (r: Row) => ReactNode;
+export function List({ list, columns, empty, search, filters, actions, pick }: {
+  list: ReturnType<typeof useList>; columns: Column[]; empty: ReactNode; search?: string; /** Bộ lọc, nằm cùng hàng với ô tìm. */ filters?: ReactNode; actions?: (r: Row) => ReactNode;
   /** Có thì mỗi dòng có ô chọn, để làm một việc với nhiều dòng. */
   pick?: { ids: string[]; set: (ids: string[]) => void };
 }) {
   const all = !!list.rows?.length && list.rows.every((r) => pick?.ids.includes(r.id));
   return (
     <>
-      {search && <input type="search" className="search" aria-label={search} placeholder={search} value={list.q} onChange={(e) => list.setQ(e.target.value)} />}
+      {(search || filters) && <div className="toolbar">{search && <input type="search" className="search" aria-label={search} placeholder={search} value={list.q} onChange={(e) => list.setQ(e.target.value)} />}{filters}</div>}
       {list.error && <Notice kind="error">{list.error} <button type="button" className="link" onClick={list.reload}>Thử lại</button></Notice>}
       {!list.rows ? !list.error && <p className="muted">Đang tải…</p>
         : !list.rows.length ? <div className="empty">{list.q ? `Không có kết quả cho "${list.q}".` : empty}</div>

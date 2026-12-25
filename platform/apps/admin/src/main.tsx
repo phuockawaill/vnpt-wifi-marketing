@@ -22,10 +22,16 @@ import { AccessPoints, Audit, Locations, Networks, roleOf, Tenants, User } from 
 import { AccessGroups, Users } from './users';
 import { TwoFactor } from './two-factor';
 import { Dialog, Form, messageOf, Notice, Tag } from './ui';
+import '@fontsource/be-vietnam-pro/400.css';
+import '@fontsource/be-vietnam-pro/500.css';
+import '@fontsource/be-vietnam-pro/600.css';
+import '@fontsource/be-vietnam-pro/700.css';
 import './style.css';
 
 const Mark = () => <svg className="mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 19a26 26 0 0 1 36 0M12.5 26a17 17 0 0 1 23 0M19 33a8 8 0 0 1 10 0" /><circle cx="24" cy="39" r="2.6" /></svg>;
-const Gate = ({ title, logo, children }: { title: string; logo?: string | null; children: ReactNode }) => <main className="gate">{logo ? <img className="logo" src={`/media/${logo}/480`} alt="" /> : <Mark />}<h1>{title}</h1>{children}</main>;
+const Gate = ({ title, logo, children }: { title: string; logo?: string | null; children: ReactNode }) => <div className="door">
+  <aside><Mark /><p className="name">WiFi Marketing</p><p>Quản lý điểm phát WiFi, chiến dịch quảng cáo và khách hàng trong một nơi.</p><svg className="waves" viewBox="0 0 400 400" aria-hidden="true">{[60, 120, 180, 240, 300].map((r) => <circle key={r} cx="400" cy="400" r={r} />)}</svg></aside>
+  <main className="gate">{logo ? <img className="logo" src={`/media/${logo}/480`} alt="" /> : <Mark />}<h1>{title}</h1>{children}</main></div>;
 
 function Login({ onDone }: { onDone: () => void }) {
   const [forgot, setForgot] = useState(false);

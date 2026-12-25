@@ -165,10 +165,9 @@ export function Campaigns({ me }: Props) {
   return (
     <Page title="Chiến dịch" intro={write ? 'Chọn trang nào hiện ở đâu, lúc nào, cho ai. Thay đổi có hiệu lực ngay ở cổng khách.' : undefined}
       actions={write && <button onClick={() => setEdit(newCampaign())}>Tạo chiến dịch</button>}>
-      <label className="inline">Trạng thái <select value={state} onChange={(e) => setState(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATES).map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>
       {report && <Notice kind={report.failed.length ? 'warn' : 'ok'}>{BULK[report.action]} {num(report.done)} chiến dịch.{report.failed.length > 0 && <> Chưa làm được {num(report.failed.length)}: {report.failed.map((f: Row) => `${f.name} (${f.reason})`).join('; ')}.</>} <button className="link" onClick={() => setReport(null)}>Đóng</button></Notice>}
       {picked.length > 0 && <div className="bulk" role="region" aria-label="Việc với các chiến dịch đã chọn"><strong>Đã chọn {num(picked.length)}</strong><button onClick={() => bulk('start').catch(alertError)}>Chạy</button><button onClick={() => bulk('pause').catch(alertError)}>Tạm dừng</button><button onClick={() => setExtending(true)}>Đổi ngày kết thúc</button><button className="link" onClick={() => setPicked([])}>Bỏ chọn</button></div>}
-      <List list={list} pick={write ? { ids: picked, set: setPicked } : undefined} search="Tìm theo tên" empty={write ? 'Chưa có chiến dịch nào. Khách đang thấy trang kết nối mặc định.' : 'Chưa có chiến dịch nào dành cho bạn.'}
+      <List list={list} filters={<label className="inline">Trạng thái <select value={state} onChange={(e) => setState(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATES).map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>} pick={write ? { ids: picked, set: setPicked } : undefined} search="Tìm theo tên" empty={write ? 'Chưa có chiến dịch nào. Khách đang thấy trang kết nối mặc định.' : 'Chưa có chiến dịch nào dành cho bạn.'}
         columns={[
           { label: 'Tên', cell: (c) => <><span className="strong">{c.name}</span><small>{c.creatives.map((x: Row) => x.name).join(', ')}</small></> },
           { label: 'Trạng thái', cell: (c) => <><Tag kind={STATES[c.state]![0]}>{STATES[c.state]![1]}</Tag><small><button className="link nowrap" onClick={() => setWhy(c)}>Vì sao chưa hiện?</button></small></> },
@@ -292,10 +291,9 @@ export function Guests({ me }: Props) {
   const [exporting, setExporting] = useState(false);
   return (
     <Page title="Khách" intro="Khách đã đồng ý chia sẻ thông tin qua khảo sát, mã điện thoại hoặc đăng nhập mạng xã hội." actions={<>{can(me, 'guest:export') && <button className="quiet" onClick={() => setExporting(true)}>Xuất Excel</button>}</>}>
-      <div className="filters"><label>Nguồn <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">Tất cả</option>{Object.entries(SOURCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <List list={list} search="Tìm theo tên hoặc số điện thoại đầy đủ" filters={<div className="filters"><label>Nguồn <select value={source} onChange={(e) => setSource(e.target.value)}><option value="">Tất cả</option>{Object.entries(SOURCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
         <label>Giới tính <select value={gender} onChange={(e) => setGender(e.target.value)}><option value="">Tất cả</option>{Object.entries(GENDER).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        {!!segments?.data.length && <label>Nhóm <select value={segment} onChange={(e) => setSegment(e.target.value)}><option value="">Tất cả</option>{segments.data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}</div>
-      <List list={list} search="Tìm theo tên hoặc số điện thoại đầy đủ" empty="Chưa có khách nào. Khách xuất hiện ở đây khi trang quảng cáo có khảo sát hoặc xác thực bằng số điện thoại."
+        {!!segments?.data.length && <label>Nhóm <select value={segment} onChange={(e) => setSegment(e.target.value)}><option value="">Tất cả</option>{segments.data.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}</div>} empty="Chưa có khách nào. Khách xuất hiện ở đây khi trang quảng cáo có khảo sát hoặc xác thực bằng số điện thoại."
         columns={[
           { label: 'Khách', cell: (g) => <><span className="strong">{g.display_name || 'Chưa có tên'}</span><small>{[GENDER[g.gender], g.birth_year && `sinh ${g.birth_year}`].filter(Boolean).join(', ')}</small></> },
           { label: 'Liên hệ', cell: (g) => <>{g.phone_mask}<small>{g.email_mask}</small></> }, { label: 'Nguồn', cell: (g) => SOURCE[g.source] },

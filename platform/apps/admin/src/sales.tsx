@@ -66,8 +66,7 @@ export function Orders({ me }: { me: User }) {
   const navigate = useNavigate();
   const write = can(me, 'order:write');
   return <Page title="Đơn quảng cáo" actions={write && <button onClick={() => setAdding(true)}>Lập báo giá</button>}>
-    <label className="inline">Trạng thái <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATUS).filter(([k]) => write || k !== 'draft').map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>
-    <List list={list} search="Tìm theo số đơn, khách hàng" empty={write ? 'Chưa có đơn nào. Lập báo giá đầu tiên cho một nhà quảng cáo.' : 'Chưa có đơn nào dành cho bạn.'} columns={[
+    <List list={list} search="Tìm theo số đơn, khách hàng" filters={<label className="inline">Trạng thái <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATUS).filter(([k]) => write || k !== 'draft').map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>} empty={write ? 'Chưa có đơn nào. Lập báo giá đầu tiên cho một nhà quảng cáo.' : 'Chưa có đơn nào dành cho bạn.'} columns={[
       { label: 'Khách hàng', cell: (o) => <><Link className="strong" to={`/orders/${o.id}`}>{o.customer_name}</Link><small>{o.code}, {fmtDate(o.created_at)}</small></> },
       { label: 'Trạng thái', cell: (o) => <Tag kind={STATUS[o.status]![0]}>{STATUS[o.status]![1]}</Tag> },
       { label: 'Tổng tiền', right: true, cell: (o) => vnd(o.total) }, { label: 'Đã thu', right: true, cell: (o) => vnd(o.paid) },

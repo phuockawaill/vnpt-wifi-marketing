@@ -432,8 +432,7 @@ export function Audit({ me }: Props) {
   const [detail, setDetail] = useState<Row | null>(null);
   return (
     <Page title={platform ? 'Nhật ký hệ thống' : 'Nhật ký'} intro={platform ? 'Thao tác với đơn vị, license và tài khoản quản trị. Việc bên trong từng đơn vị nằm ở nhật ký của đơn vị đó.' : 'Mọi thao tác đều được ghi lại và không sửa hay xóa được.'}>
-      <label className="inline">Đối tượng <select value={resource} onChange={(e) => setResource(e.target.value)}><option value="">Tất cả</option>{resources.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-      <List list={list} empty="Chưa có thao tác nào." columns={[
+      <List list={list} empty="Chưa có thao tác nào." filters={<label className="inline">Đối tượng <select value={resource} onChange={(e) => setResource(e.target.value)}><option value="">Tất cả</option>{resources.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>} columns={[
         { label: 'Thời gian', cell: (a) => fmtTime(a.at) }, { label: 'Người thực hiện', cell: (a) => a.actor_name }, { label: 'Thao tác', cell: (a) => ACTIONS[a.action] ?? a.action },
         { label: 'Đối tượng', cell: (a) => <>{RESOURCES[a.resource]}<small>{a.after?.name ?? a.before?.name ?? a.after?.full_name ?? a.after?.code ?? a.after?.reason ?? ''}</small></> }, { label: 'IP', cell: (a) => a.ip },
       ]} actions={(a) => (a.before || a.after) && <button className="link" onClick={() => setDetail(a)}>Chi tiết</button>} />

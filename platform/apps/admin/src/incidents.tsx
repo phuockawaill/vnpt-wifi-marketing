@@ -30,9 +30,8 @@ export function Incidents({ me }: { me: User }) {
         <div><dt>Đã xong trong 30 ngày</dt><dd>{sum ? num(sum.done) : '…'}</dd></div>
         <div><dt>Thời gian khắc phục thường gặp</dt><dd>{sum?.seconds ? lasted(sum.seconds) : 'Chưa có'}</dd></div>
       </dl>
-      <div className="row wrap"><div className="states" role="group" aria-label="Trạng thái">{Object.entries(STATUS).map(([k, [, label]]) => <button key={k} type="button" aria-pressed={k === status} onClick={() => setStatus(k)}>{label}</button>)}</div>
-        {write && <label className="check"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Giao cho tôi</label>}</div>
-      <List list={list} search="Tìm theo nơi, phường xã, người xử lý" empty={status === 'done' ? 'Chưa có sự cố nào đã xong.' : 'Không có sự cố nào.'} columns={[
+      <List list={list} filters={<><div className="states" role="group" aria-label="Trạng thái">{Object.entries(STATUS).map(([k, [, label]]) => <button key={k} type="button" aria-pressed={k === status} onClick={() => setStatus(k)}>{label}</button>)}</div>
+        {write && <label className="check"><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Giao cho tôi</label>}</>} search="Tìm theo nơi, phường xã, người xử lý" empty={status === 'done' ? 'Chưa có sự cố nào đã xong.' : 'Không có sự cố nào.'} columns={[
         { label: 'Sự cố', cell: (i) => <><button className="link strong" onClick={() => show(i.id)}>{i.place || i.title}</button><small>{i.place ? i.title : ''}</small></> },
         { label: 'Phường, xã', cell: (i) => i.ward },
         { label: 'Bắt đầu', cell: (i) => <>{fmtTime(i.started_at)}<small>{status === 'done' ? `Kéo dài ${between(i.started_at, i.resolved_at)}` : `Đã ${between(i.started_at)}`}</small></> },

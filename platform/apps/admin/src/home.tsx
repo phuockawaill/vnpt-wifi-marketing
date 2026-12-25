@@ -1,5 +1,5 @@
 // © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
-import { useEffect, useState } from 'react';
+import { CSSProperties, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, Row } from './api';
 import { Chart, pct, Start } from './dashboard';
@@ -27,6 +27,12 @@ export function useDashboard(path: string) {
 }
 export const Period = ({ days, set }: { days: number; set: (n: number) => void }) =>
   <div className="segments" role="group" aria-label="Khoảng thời gian">{PERIODS.map(([n, label]) => <button key={n} type="button" aria-pressed={n === days} onClick={() => set(n)}>{label}</button>)}</div>;
+
+const ICONS: Record<string, [string, string]> = {
+  wifi: ['#1769c2', 'M4 10a12 12 0 0 1 16 0M7.5 14a7 7 0 0 1 9 0M12 18.5v.01'], people: ['#cc2f68', 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19a6 6 0 0 1 12 0M16 5.5a3 3 0 0 1 0 5M17.5 14a6 6 0 0 1 3.5 5'],
+  unit: ['#8440c4', 'M4 20V6l8-3 8 3v14M2.5 20h19M9 9.5h.01M15 9.5h.01M9 13.5h.01M15 13.5h.01M12 20v-3'], ap: ['#0b7285', 'M4 14h16v5H4zM8 14V6M16 14V6M8 16.5v.01'], view: ['#d9480f', 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'], ok: ['#17683a', 'M5 12.5l4.5 4.5L19 7.5'],
+};
+export const Icon = ({ of }: { of: string }) => <svg className="chip" viewBox="0 0 24 24" aria-hidden="true" style={{ '--part': ICONS[of]![0] } as CSSProperties}><path d={ICONS[of]![1]} /></svg>;
 
 /** So với kỳ trước. */
 export function Change({ now, before, days }: { now: number; before: number; days: number }) {
@@ -63,11 +69,11 @@ export function UnitHome({ me }: { me: User }) {
     {!data && !error && <p className="muted">Đang tải…</p>}
     {data && c && p && <>
       <dl className="stats">
-        <div className="lead"><dt>Lượt kết nối</dt><dd>{num(c.connections)}</dd><Change now={c.connections} before={p.connections} days={shown} /></div>
-        <div><dt>Khách</dt><dd>{num(c.devices)}</dd><small>{num(data.new_devices)} khách mới</small></div>
-        <div><dt>AP hoạt động</dt><dd>{num(data.aps.active)} / {num(data.aps.total)}</dd><Meter value={data.aps.active} max={data.aps.total} kind={apKind(data.aps.active, data.aps.total)} />{data.aps.unused > 0 && <small>{num(data.aps.unused)} AP chưa có khách nào</small>}</div>
-        <div><dt>Xem quảng cáo</dt><dd>{num(c.views)}</dd><small>{c.views ? `${pct(c.clicks / c.views)} bấm vào` : 'Chưa có lượt xem'}</small></div>
-        <div><dt>Kết nối thành công</dt><dd>{pct(success(c))}</dd><small>{num(c.errors)} lượt lỗi thiết bị</small></div>
+        <div className="lead"><Icon of="wifi" /><dt>Lượt kết nối</dt><dd>{num(c.connections)}</dd><Change now={c.connections} before={p.connections} days={shown} /></div>
+        <div><Icon of="people" /><dt>Khách</dt><dd>{num(c.devices)}</dd><small>{num(data.new_devices)} khách mới</small></div>
+        <div><Icon of="ap" /><dt>AP hoạt động</dt><dd>{num(data.aps.active)} / {num(data.aps.total)}</dd><Meter value={data.aps.active} max={data.aps.total} kind={apKind(data.aps.active, data.aps.total)} />{data.aps.unused > 0 && <small>{num(data.aps.unused)} AP chưa có khách nào</small>}</div>
+        <div><Icon of="view" /><dt>Xem quảng cáo</dt><dd>{num(c.views)}</dd><small>{c.views ? `${pct(c.clicks / c.views)} bấm vào` : 'Chưa có lượt xem'}</small></div>
+        <div><Icon of="ok" /><dt>Thành công</dt><dd>{pct(success(c))}</dd><small>{num(c.errors)} lượt lỗi thiết bị</small></div>
       </dl>
       <div className="home">
         <Chart series={data.series} hourly={shown === 1} before={shown === 1 ? 'Hôm qua' : 'Kỳ trước'} />
