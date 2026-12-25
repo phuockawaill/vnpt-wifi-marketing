@@ -190,7 +190,6 @@ export class PortalController {
 <title>WiFi</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/portal.css">
-<script src="/static/noel.js?v=2"></script>
 </head>
 <body data-network="${escapeHtml(key)}"${brand ? ` style="--accent:${brand.brand_accent}"` : ''}>
 <main id="creative" hidden></main>
