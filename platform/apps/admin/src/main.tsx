@@ -143,12 +143,12 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
       <nav aria-label="Chính" className={menu ? 'open' : ''}>
         <div className="brand">{me.brand_logo ? <img src={`/media/${me.brand_logo}/480`} alt="" /> : <Mark />}<span>{me.brand_name || 'WiFi Marketing'}</span><button type="button" className="quiet toggle" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? 'Đóng' : 'Menu'}</button></div>
         {roles.length > 1 && <p className="role">{AREAS[area]}</p>}
-        {system ? <p className="tenant">Quản lý chung mọi đơn vị</p>
-          : me.platform && (me.can_system || tenants.length > 1) ? <label className="tenant">Đơn vị đang làm việc<select value={me.tenant_id!} onChange={(e) => go(e.target.value)}>{!tenants.some((t) => t.id === me.tenant_id) && <option value={me.tenant_id!}>{me.tenant_name}</option>}{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-            : <p className="tenant">{me.tenant_name}</p>}
         {quick && <button type="button" className="quiet find" onClick={() => { setMenu(false); setFinding(true); }}>Tìm nhanh<kbd>Ctrl K</kbd></button>}
         <ul className="links">{groups.map(([title, links]) => <li key={title}><Link to={links[0]![0]} className={`group${title === part?.[0] ? ' active' : ''}`} aria-current={title === part?.[0] ? 'true' : undefined} style={{ '--part': PARTS[title]![0] } as CSSProperties} onClick={() => setMenu(false)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">{PARTS[title]![1]}</svg>{title}</Link></li>)}</ul>
+        {system ? <p className="tenant">Quản lý chung mọi đơn vị</p>
+          : me.platform && (me.can_system || tenants.length > 1) ? <label className="tenant">Đơn vị đang làm việc<select value={me.tenant_id!} onChange={(e) => go(e.target.value)}>{!tenants.some((t) => t.id === me.tenant_id) && <option value={me.tenant_id!}>{me.tenant_name}</option>}{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+            : <p className="tenant">{me.tenant_name}</p>}
         <button className="me" onClick={() => setAccount(true)}><span>{me.full_name}</span><small>{roles.length > 1 ? 'Tài khoản, đổi vai trò' : roleOf(me)}</small></button>
       </nav>
       <main>
