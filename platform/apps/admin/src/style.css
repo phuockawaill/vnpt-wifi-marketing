@@ -244,8 +244,8 @@ button.area-head:hover { background: var(--wash); } button.area-head::after { co
 /* Menu: phân hệ ở thanh bên trái, mục con ở thanh trên cùng. --part là màu riêng của phân hệ. */
 .links { gap: 6px; } .shell > nav .group { display: flex; align-items: center; gap: 11px; padding: 8px 10px; font-weight: 600; } .group svg { flex: none; box-sizing: border-box; width: 32px; height: 32px; padding: 6px; border-radius: 8px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; background: var(--part); }
 .shell > nav .links .group.active { color: var(--ink); background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .18); }
-.submenu { position: sticky; top: 0; z-index: 4; display: flex; gap: 4px; margin: -28px -32px 4px; padding: 0 32px; overflow-x: auto; scrollbar-width: none; background: var(--surface); border-bottom: 1px solid var(--line); }
-.submenu a { flex: none; padding: 16px 14px 13px; border-bottom: 3px solid transparent; border-radius: 0; font-weight: 500; white-space: nowrap; color: var(--soft); } .submenu a:hover { color: var(--ink); background: none; } .submenu a.active { color: var(--part); font-weight: 700; background: none; border-color: var(--part); }
+.submenu { position: sticky; top: 0; z-index: 4; display: flex; gap: 4px; margin: -28px -32px 4px; padding: 0 32px; overflow-x: auto; scrollbar-width: none; background: var(--surface); border-bottom: 1px solid #c3cddb; box-shadow: 0 2px 6px rgb(20 35 58 / .07); }
+.submenu a { flex: none; padding: 15px 16px 11px; border-bottom: 4px solid transparent; border-radius: 0; font-size: 15px; font-weight: 600; white-space: nowrap; color: var(--ink); } .submenu a:hover { background: var(--ground); } .submenu a.active { color: color-mix(in srgb, var(--part) 82%, #000); font-weight: 700; background: color-mix(in srgb, var(--part) 13%, #fff); border-color: var(--part); }
 .map { isolation: isolate; }
 @media (max-width: 900px) { .submenu { margin: -20px -16px 0; padding: 0 8px; } .submenu a { padding: 13px 12px 10px; } }
 
