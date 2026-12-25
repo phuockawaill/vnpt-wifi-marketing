@@ -39,7 +39,7 @@ input, select, textarea { font: inherit; color: inherit; width: 100%; padding: 9
 .mark { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
 .mark circle { fill: var(--accent); stroke: none; }
 .shell { display: grid; grid-template-columns: 248px minmax(0, 1fr); min-height: 100vh; }
-.shell > nav { --soft: #b9c9e2; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 22px 14px 16px; color: #fff; background: linear-gradient(180deg, #123a72, #0d2950); }
+.shell > nav { --soft: #c6d4ea; --bar: #0a1c3a; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 16px; padding: 22px 14px 16px; color: #fff; background: var(--bar); }
 .brand { display: flex; align-items: center; gap: 8px; padding: 0 8px; font-weight: 700; font-size: 16px; }
 .brand .mark { width: 28px; }
 .tenant { padding: 0 8px; font-size: 13px; color: var(--soft); }
@@ -52,7 +52,7 @@ nav a.active { background: var(--wash); color: var(--accent-dark); font-weight: 
 .toggle { display: none; margin-left: auto; padding: 5px 12px; }
 .role { justify-self: start; align-self: flex-start; margin: 0 8px; padding: 3px 12px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; }
 /* Mảng Quản trị có thanh bên màu khác, để nhìn là biết đang ở đâu. */
-.system > nav { --soft: #c0c5d2; background: linear-gradient(180deg, #333a4d, #1f2432); }
+.system > nav { --soft: #cdd2de; --bar: #1b1f2b; }
 .shell > nav a, .shell > nav .me { color: #fff; } .shell > nav a:hover, .shell > nav .me:hover { background: rgb(255 255 255 / .1); } .shell > nav :focus-visible { outline-color: #9cc6ff; }
 .shell > nav .mark { stroke: #9cc6ff; } .shell > nav .mark circle { fill: #9cc6ff; } .shell > nav .role { background: rgb(255 255 255 / .16); }
 .shell > nav .find { color: #fff; font-weight: 500; background: rgb(255 255 255 / .1); border-color: rgb(255 255 255 / .28); } .shell > nav .find:hover { background: rgb(255 255 255 / .18); } .shell > nav .toggle { color: #fff; background: none; border-color: rgb(255 255 255 / .45); }
@@ -243,11 +243,11 @@ button.area-head:hover { background: var(--wash); } button.area-head::after { co
 .feed + .next { margin-top: 18px; }
 /* Menu: phân hệ ở thanh bên trái, mục con ở thanh trên cùng. --part là màu riêng của phân hệ. */
 .links { gap: 6px; } .shell > nav .group { display: flex; align-items: center; gap: 11px; padding: 8px 10px; font-weight: 600; } .group svg { flex: none; box-sizing: border-box; width: 32px; height: 32px; padding: 6px; border-radius: 8px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; background: var(--part); }
-.shell > nav .links .group.active { color: var(--ink); background: #fff; box-shadow: 0 2px 8px rgb(0 0 0 / .18); }
-.submenu { position: sticky; top: 0; z-index: 4; display: flex; gap: 4px; margin: -28px -32px 4px; padding: 0 32px; overflow-x: auto; scrollbar-width: none; background: var(--surface); border-bottom: 1px solid #c3cddb; box-shadow: 0 2px 6px rgb(20 35 58 / .07); }
-.submenu a { flex: none; padding: 15px 16px 11px; border-bottom: 4px solid transparent; border-radius: 0; font-size: 15px; font-weight: 600; white-space: nowrap; color: var(--ink); } .submenu a:hover { background: var(--ground); } .submenu a.active { color: color-mix(in srgb, var(--part) 82%, #000); font-weight: 700; background: color-mix(in srgb, var(--part) 13%, #fff); border-color: var(--part); }
+.shell > nav .links .group.active { font-weight: 700; background: var(--part); box-shadow: inset 4px 0 0 #fff; } .group.active svg { stroke: var(--part); background: #fff; }
+.submenu { position: sticky; top: 0; z-index: 4; display: flex; gap: 6px; margin: -28px -32px 4px; padding: 9px 32px; overflow-x: auto; scrollbar-width: none; background: #0a1c3a; box-shadow: 0 3px 10px rgb(10 28 58 / .25); } .system .submenu { background: #1b1f2b; }
+.submenu a { flex: none; padding: 9px 16px; border-radius: 8px; font-size: 15px; font-weight: 600; white-space: nowrap; color: #fff; } .submenu a:hover { background: rgb(255 255 255 / .14); } .submenu a.active { color: #fff; font-weight: 700; background: var(--part); } .submenu a:focus-visible { outline-color: #9cc6ff; }
 .map { isolation: isolate; }
-@media (max-width: 900px) { .submenu { margin: -20px -16px 0; padding: 0 8px; } .submenu a { padding: 13px 12px 10px; } }
+@media (max-width: 900px) { .submenu { margin: -20px -16px 0; padding: 8px; border-top: 1px solid rgb(255 255 255 / .18); } .submenu a { padding: 9px 12px; } }
 
 /* Sự cố, tìm nhanh, làm nhiều dòng một lúc */
 .states { display: flex; flex-wrap: wrap; gap: 6px; } .states button { padding: 8px 16px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); } .states button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }

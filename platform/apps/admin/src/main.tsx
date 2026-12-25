@@ -58,8 +58,8 @@ function Reset() {
 type Menu = [string, [string, string, string][]][];
 /** Màu và biểu tượng của từng phân hệ. Phân hệ nằm ở thanh bên trái, các mục của phân hệ đang mở nằm ở thanh trên cùng. */
 const PARTS: Record<string, [string, ReactNode]> = {
-  'Tổng quan': ['#33658f', <path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6" />],
-  'Quảng cáo': ['#d9480f', <path d="M4 10v4h3l7 4V6l-7 4zM17.5 9a4 4 0 0 1 0 6M8 14l1 5" />],
+  'Tổng quan': ['#0a7d55', <path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6" />],
+  'Quảng cáo': ['#d1440c', <path d="M4 10v4h3l7 4V6l-7 4zM17.5 9a4 4 0 0 1 0 6M8 14l1 5" />],
   'Kinh doanh': ['#8440c4', <path d="M4 20h16M6 16v-4M11 16V8M16 16V5" />],
   'Khách hàng': ['#cc2f68', <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19a6 6 0 0 1 12 0M16 5.5a3 3 0 0 1 0 5M17.5 14a6 6 0 0 1 3.5 5" />],
   'Điểm phát WiFi': ['#1769c2', <path d="M4 10a12 12 0 0 1 16 0M7.5 14a7 7 0 0 1 9 0M12 18.5v.01" />],
