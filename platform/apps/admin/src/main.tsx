@@ -1,7 +1,7 @@
 // © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
-import { CSSProperties, ReactNode, useCallback, useEffect, useState } from 'react';
+import { CSSProperties, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
+import { BrowserRouter, Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, getTenant, login, logout, refresh, Row, setSignedOut, setTenant } from './api';
 import { CreativeEditor, Creatives } from './creatives';
 import { InfoBar } from './copyright';
@@ -50,8 +50,9 @@ function Reset() {
 }
 
 type Menu = [string, [string, string, string][]][];
-/** Màu và biểu tượng của từng phân hệ, để nhìn là biết mục đang thuộc nhóm nào. */
+/** Màu và biểu tượng của từng phân hệ. Phân hệ nằm ở thanh bên trái, các mục của phân hệ đang mở nằm ở thanh trên cùng. */
 const PARTS: Record<string, [string, ReactNode]> = {
+  'Tổng quan': ['#33658f', <path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6" />],
   'Quảng cáo': ['#d9480f', <path d="M4 10v4h3l7 4V6l-7 4zM17.5 9a4 4 0 0 1 0 6M8 14l1 5" />],
   'Kinh doanh': ['#8440c4', <path d="M4 20h16M6 16v-4M11 16V8M16 16V5" />],
   'Khách hàng': ['#cc2f68', <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19a6 6 0 0 1 12 0M16 5.5a3 3 0 0 1 0 5M17.5 14a6 6 0 0 1 3.5 5" />],
@@ -63,11 +64,11 @@ const PARTS: Record<string, [string, ReactNode]> = {
 type Area = 'admin' | 'work';
 const AREAS: Record<Area, string> = { admin: 'Quản trị', work: 'Vận hành khai thác' };
 const SYSTEM_MENU: Menu = [
-  ['', [['/', 'Tổng quan hệ thống', 'system:read']]],
+  ['Tổng quan', [['/', 'Tổng quan hệ thống', 'system:read']]],
   ['Quản lý', [['/tenants', 'Đơn vị và license', 'tenant:read'], ['/users', 'Tài khoản hệ thống', 'user:read'], ['/access-groups', 'Nhóm quyền', 'user:write'], ['/audit', 'Nhật ký hệ thống', 'audit:read']]],
 ];
 const WORK_MENU: Menu = [
-  ['', [['/', 'Tổng quan', 'report:read'], ['/reports', 'Báo cáo chi tiết', 'report:read']]],
+  ['Tổng quan', [['/', 'Tổng quan', 'report:read'], ['/reports', 'Báo cáo chi tiết', 'report:read']]],
   ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
   ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
   ['Khách hàng', [['/loyalty', 'Khách quay lại', 'guest:read'], ['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write'], ['/care-rules', 'Tin tự động', 'care:write']]],
@@ -114,6 +115,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
   const mine = areasOf(me);
   // Mảng đi theo trang đang mở, nên bấm liên kết sang mảng kia thì menu đổi theo.
   const [area, groups] = mine.find(([, menu]) => menu.some(([, links]) => links.some(([to]) => under(pathname, to)))) ?? mine[0]!;
+  const part = groups.find(([, links]) => links.some(([to]) => under(pathname, to)));
   const go = (id: string) => { onSwitch(id).then(() => navigate('/'), (e) => setError(messageOf(e))); };
   /** Tài khoản nền tảng: Quản trị là khu hệ thống, Vận hành khai thác là một đơn vị. */
   const roles: Area[] = !me.platform ? mine.map(([a]) => a) : [...(me.can_system ? ['admin' as const] : []), ...(!system || tenants.length || me.role === 'super_admin' ? ['work' as const] : [])];
@@ -145,12 +147,12 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
           : me.platform && (me.can_system || tenants.length > 1) ? <label className="tenant">Đơn vị đang làm việc<select value={me.tenant_id!} onChange={(e) => go(e.target.value)}>{!tenants.some((t) => t.id === me.tenant_id) && <option value={me.tenant_id!}>{me.tenant_name}</option>}{tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
             : <p className="tenant">{me.tenant_name}</p>}
         {quick && <button type="button" className="quiet find" onClick={() => { setMenu(false); setFinding(true); }}>Tìm nhanh<kbd>Ctrl K</kbd></button>}
-        <div className="links">{groups.map(([title, links]) => <section key={title} className={title ? 'part' : ''} style={title ? { '--part': PARTS[title]![0] } as CSSProperties : undefined}>
-          {title && <h2><svg viewBox="0 0 24 24" aria-hidden="true">{PARTS[title]![1]}</svg>{title}</h2>}
-          <ul>{links.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'} onClick={() => setMenu(false)}>{label}</NavLink></li>)}</ul></section>)}</div>
+        <ul className="links">{groups.map(([title, links]) => <li key={title}><Link to={links[0]![0]} className={`group${title === part?.[0] ? ' active' : ''}`} aria-current={title === part?.[0] ? 'true' : undefined} style={{ '--part': PARTS[title]![0] } as CSSProperties} onClick={() => setMenu(false)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">{PARTS[title]![1]}</svg>{title}</Link></li>)}</ul>
         <button className="me" onClick={() => setAccount(true)}><span>{me.full_name}</span><small>{roles.length > 1 ? 'Tài khoản, đổi vai trò' : roleOf(me)}</small></button>
       </nav>
       <main>
+        {part && part[1].length > 1 && <SubMenu title={part[0]} links={part[1]} path={pathname} />}
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
         <Routes>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
           {!system && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}
@@ -164,6 +166,14 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
         : <p>Chưa có đơn vị nào. Hãy thêm đơn vị ở mục Đơn vị và license.</p>}</div></Dialog>}
     </div>
   );
+}
+/** Các mục của phân hệ đang mở, nằm ở thanh trên cùng. */
+function SubMenu({ title, links, path }: { title: string; links: Menu[number][1]; path: string }) {
+  const ref = useRef<HTMLElement>(null);
+  // Màn hình hẹp thì thanh cuộn ngang, nên đưa mục đang mở vào tầm nhìn.
+  useEffect(() => { const on = ref.current?.querySelector<HTMLElement>('.active'); if (on) ref.current!.scrollLeft = on.offsetLeft - 60; }, [path]);
+  return <nav ref={ref} className="submenu noprint" aria-label={title} style={{ '--part': PARTS[title]![0] } as CSSProperties}>
+    {links.map(([to, label]) => <NavLink key={to} to={to} end={to === '/'}>{label}</NavLink>)}</nav>;
 }
 function Account({ me, roles, area, onTake, onClose, onSignOut }: { me: User; roles: Area[]; area: Area; onTake: (a: Area) => void; onClose: () => void; onSignOut: () => void }) {
   const [done, setDone] = useState(false);
