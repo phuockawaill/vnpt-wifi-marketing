@@ -2,6 +2,7 @@
 import { runCareRules } from './care-rules.js';
 import { sendCareMessages } from './care.js';
 import { completeCampaigns } from './campaigns.js';
+import { config } from './config.js';
 import { asSystem } from './db.js';
 import { eraseInactive } from './guests.js';
 import { markSilent } from './device-log.js';
@@ -56,6 +57,18 @@ const watchDevices = () => checkDevices().catch((e) => console.error('Chưa ki�
   .then(() => markSilent())
   .then(watchIncidents).catch((e) => console.error('Chưa cập nhật được sự cố:', e.message));
 
+/**
+ * Render gói miễn phí cho máy chủ ngủ sau 15 phút không có ai truy cập, và người mở đầu tiên sau đó có thể gặp lỗi 502.
+ * Tự gọi địa chỉ công khai của mình 10 phút một lần thì máy chủ không ngủ. Chạy cả tháng hết 744 trong 750 giờ miễn phí,
+ * nên không để dịch vụ miễn phí thứ hai chạy trong cùng tài khoản. Nơi khác không có biến RENDER thì phần này tắt.
+ */
+export function stayAwake(on = !!process.env.RENDER, every = 600_000) {
+  if (!on) return () => {};
+  const timer = setInterval(() => fetch(`${config.PUBLIC_URL}/healthz`, { signal: AbortSignal.timeout(30_000) }).then((r) => r.arrayBuffer())
+    .catch((e) => console.error('Chưa tự gọi được địa chỉ công khai:', e.message)), every);
+  return () => clearInterval(timer);
+}
+
 export function startJobs() {
   const run = () => Promise.all([remindLicenses(), cleanUp(), eraseInactive(), sendReports(), recheckDomains()]).catch((e) => console.error('Việc định kỳ lỗi:', e.message));
   void run();
@@ -66,5 +79,6 @@ export function startJobs() {
   const care = setInterval(() => sendCareMessages().catch((e) => console.error('Chưa gửi được tin chăm sóc khách:', e.message)), 5000);
   const rules = setInterval(() => runCareRules().catch((e) => console.error('Chưa chạy được tin tự động:', e.message)), 20_000);
   const devices = setInterval(() => watchDevices(), 300_000);
-  return () => { clearInterval(devices); clearInterval(rules); clearInterval(care); clearInterval(hooks); clearInterval(timer); clearInterval(minute); };
+  const sleepless = stayAwake();
+  return () => { sleepless(); clearInterval(devices); clearInterval(rules); clearInterval(care); clearInterval(hooks); clearInterval(timer); clearInterval(minute); };
 }
