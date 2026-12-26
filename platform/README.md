@@ -75,6 +75,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 - Thư viện mẫu trang chào theo ngành (cà phê, khách sạn, bệnh viện, cơ quan nhà nước, cửa hàng, trường học, du lịch, làm đẹp). Nút "Xem trên điện thoại" hiện mã QR mở trang đang soạn, có hạn 7 ngày.
 - Thương hiệu từng đơn vị: tên, logo, màu chính hiện ở trang chào, trang dữ liệu của khách và trang quản trị.
 - Tên miền riêng cho cổng khách của từng đơn vị (Cấu hình). Chỉ dùng sau khi phần mềm tự mở thử tên miền và thấy đúng máy chủ này; kiểm lại mỗi giờ, hỏng thì báo ở Cần chú ý. Bộ cài máy chủ tự xin chứng chỉ; trên Render phải thêm tên miền trong Custom Domains trước.
+- Khách hàng quảng cáo: hồ sơ bên đặt quảng cáo, gán vào chiến dịch và đơn. Tạo đơn từ chiến dịch, hoặc tạo chiến dịch từ dòng của đơn. Chiến dịch gắn với đơn luôn đứng tên khách hàng của đơn đó.
 - Bán quảng cáo: gói quảng cáo, báo giá in được hoặc lưu PDF, chốt đơn, ghi thu tiền. Ba cách tính tiền: theo 1.000 lượt xem, theo lượt bấm, trọn gói. Giấy in từ phần mềm không thay cho hóa đơn.
 - Đối soát theo kỳ: doanh thu tính trên số đã chạy của đơn đã chốt (chưa gồm thuế, không tính quá số đã bán; trọn gói tính theo số ngày đã qua, kể cả ngày tạm dừng), chia về địa điểm theo nơi khách xem hoặc bấm, rồi nhân tỉ lệ của chủ địa điểm. Đổi tỉ lệ thì kỳ cũ tính lại, nên xuất Excel khi chốt kỳ.
 - Trang riêng cho nhà quảng cáo (tiến độ chiến dịch, đơn và số tiền còn phải trả) và chủ địa điểm (tình trạng WiFi, lượt kết nối, phần doanh thu được hưởng). Mỗi người chỉ thấy phần của mình.

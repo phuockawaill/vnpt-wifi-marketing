@@ -6,6 +6,7 @@ import { dayParts, STATE, weekdays } from './campaign-parts.js';
 import { PLACES, PLAN_COLUMNS, plansBody, savePlans } from './network-campaigns.js';
 import { audienceRules, leavesOf } from './audience.js';
 import { uuid7 } from './crypto.js';
+import { checkCustomer } from './customer-links.js';
 import { asSystem, Row, Tx } from './db.js';
 import { summarise, tallies } from './experiment.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
@@ -28,6 +29,8 @@ const content = z.object({
 const ownPlan = (c: z.infer<typeof content>) => !!(c.starts_on || c.ends_on || c.day_parts.length || c.targets.length || c.weekdays.length < 7);
 const body = z.object({
   name: z.string().trim().min(1, 'Hãy nhập tên').max(200),
+  /** Khách hàng đặt quảng cáo. Không gửi trường này thì giữ khách hàng đang có. */
+  customer_id: z.uuid().nullable().optional(),
   brand_user_id: z.uuid().nullable().default(null),
   starts_on: z.iso.date('Hãy chọn ngày bắt đầu'), ends_on: z.iso.date('Hãy chọn ngày kết thúc'),
   weekdays, day_parts: dayParts,
@@ -51,13 +54,15 @@ const bulkBody = z.object({ ids: z.array(z.uuid()).min(1, 'Hãy chọn chiến d
   .refine((b) => b.action !== 'extend' || b.ends_on, { path: ['ends_on'], message: 'Hãy chọn ngày kết thúc' });
 const priorityBody = z.object({ priority });
 const winnerBody = z.object({ creative_id: z.uuid() });
-const query = listQuery.extend({ location_id: z.uuid().optional(), status: z.enum(['draft', 'scheduled', 'running', 'paused', 'completed', 'expired']).optional() });
+const query = listQuery.extend({ location_id: z.uuid().optional(), customer_id: z.uuid().optional(), status: z.enum(['draft', 'scheduled', 'running', 'paused', 'completed', 'expired']).optional() });
 
 const CONTENT = 'creative_id, weight, position, starts_on, ends_on, weekdays, day_parts, targets';
-const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url', 'split', 'pixel_partner', 'pixel_impression', 'pixel_click', 'session_limits'] as const;
+const COLUMNS = ['name', 'brand_user_id', 'starts_on', 'ends_on', 'weekdays', 'day_parts', 'priority', 'kpi_total', 'kpi_daily', 'freq_cap_daily', 'audience', 'landing_url', 'split', 'pixel_partner', 'pixel_impression', 'pixel_click', 'session_limits', 'customer_id'] as const;
 const values = (b: CampaignBody) => COLUMNS.map((c) => (c === 'day_parts' || c === 'audience' ? b[c] && JSON.stringify(b[c]) : b[c]));
 
-const SELECT = `SELECT c.*, ${STATE} AS state, u.full_name AS brand_name,
+const SELECT = `SELECT c.*, ${STATE} AS state, u.full_name AS brand_name, k.name AS customer_name,
+    (SELECT json_build_object('id', o.id, 'code', o.code, 'status', o.status) FROM ad_order_items i JOIN ad_orders o ON o.id = i.order_id
+      WHERE i.campaign_id = c.id AND o.status <> 'cancelled' LIMIT 1) AS ad_order,
     (SELECT count(*) FROM events e WHERE e.campaign_id = c.id AND e.type = 'click') AS clicks,
     (SELECT count(*) FROM events e WHERE e.campaign_id = c.id AND e.type = 'click' AND e.ts >= date_trunc('day', now() AT TIME ZONE t.timezone) AT TIME ZONE t.timezone) AS clicks_today,
     (SELECT count(*) FROM events e WHERE e.campaign_id = c.id AND e.type = 'impression') AS impressions,
@@ -68,7 +73,12 @@ const SELECT = `SELECT c.*, ${STATE} AS state, u.full_name AS brand_name,
        FROM campaign_targets g LEFT JOIN locations l ON g.type = 'location' AND l.id::text = g.target LEFT JOIN networks n ON g.type = 'network' AND n.id::text = g.target
               LEFT JOIN access_points a ON g.type = 'ap' AND a.id::text = g.target
       WHERE g.campaign_id = c.id) AS targets, ${PLANS} AS plans
-  FROM campaigns c JOIN tenants t ON t.id = c.tenant_id LEFT JOIN users u ON u.id = c.brand_user_id`;
+  FROM campaigns c JOIN tenants t ON t.id = c.tenant_id LEFT JOIN users u ON u.id = c.brand_user_id LEFT JOIN ad_customers k ON k.id = c.customer_id`;
+/** Chủ địa điểm không biết ai đặt quảng cáo; đơn chỉ hiện với người xem được đơn đó. */
+const seenBy = (me: Actor) => ({ customer_id, customer_name, ad_order, ...c }: Row): Row => ({
+  ...c, ...(me.role === 'location_owner' ? {} : { customer_id, customer_name }),
+  ad_order: me.permissions.includes('order:read') && !(me.role === 'brand' && ad_order?.status === 'draft') ? ad_order : null,
+});
 
 @Controller('api/v1/campaigns')
 export class CampaignController {
@@ -113,10 +123,10 @@ export class CampaignController {
   list(@Me() me: Actor, @Query(valid(query)) q: z.infer<typeof query>) {
     return inTenant(me, async (tx) => {
       const rows = await tx.rows(
-        `SELECT * FROM (${SELECT} WHERE c.deleted_at IS NULL AND c.name ILIKE $1 AND ($2::uuid IS NULL OR c.id < $2) AND ($3::uuid IS NULL OR c.brand_user_id = $3)) x
+        `SELECT * FROM (${SELECT} WHERE c.deleted_at IS NULL AND (c.name ILIKE $1 OR ($6 AND k.name ILIKE $1)) AND ($7::uuid IS NULL OR c.customer_id = $7) AND ($2::uuid IS NULL OR c.id < $2) AND ($3::uuid IS NULL OR c.brand_user_id = $3)) x
           WHERE ($4::text IS NULL OR state = $4) ORDER BY id DESC LIMIT $5`,
-        [like(q.q), q.cursor ?? null, me.role === 'brand' ? me.userId : null, q.status ?? null, q.limit + 1]);
-      const p = page(rows, q.limit);
+        [like(q.q), q.cursor ?? null, me.role === 'brand' ? me.userId : null, q.status ?? null, q.limit + 1, me.role !== 'location_owner', me.role === 'location_owner' ? null : q.customer_id ?? null]);
+      const p = page(rows.map(seenBy(me)), q.limit);
       if (me.role !== 'location_owner' && !q.location_id) return p;
       // Chủ địa điểm chỉ thấy chiến dịch áp dụng cho địa điểm của mình; lọc theo địa điểm cũng dùng đúng quy tắc của cổng khách.
       const places = await tx.rows<any>(
@@ -128,8 +138,12 @@ export class CampaignController {
   @Need('campaign:write') @Post()
   create(@Me() me: Actor, @Body(valid(body)) b: CampaignBody) {
     return inTenant(me, async (tx, tenantId) => {
-      const c = await tx.one(`INSERT INTO campaigns (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')},$18,$19,$20,$20) RETURNING *`,
-        [...values(b), uuid7(), tenantId, me.userId]);
+      const id = uuid7();
+      const customer = await checkCustomer(tx, id, b.customer_id ?? null);
+      b.brand_user_id ??= customer?.brand_user_id ?? null;
+      const n = COLUMNS.length;
+      const c = await tx.one(`INSERT INTO campaigns (${COLUMNS.join(', ')}, id, tenant_id, created_by, updated_by) VALUES (${COLUMNS.map((_, i) => `$${i + 1}`).join(',')},$${n + 1},$${n + 2},$${n + 3},$${n + 3}) RETURNING *`,
+        [...values(b), id, tenantId, me.userId]);
       await this.saveLinks(tx, tenantId, c!.id, b);
       await audit(tx, me, 'create', 'campaign', c!.id, null, { ...c, creatives: b.creatives, targets: b.targets, networks: b.networks });
       return c;
@@ -140,10 +154,12 @@ export class CampaignController {
   update(@Me() me: Actor, @Param('id', uuidParam) id: string, @Body(valid(body)) b: CampaignBody) {
     return thenRefreshPortal(inTenant(me, async (tx, tenantId) => {
       const before = await this.load(tx, id);
+      if (b.customer_id === undefined) b.customer_id = before.customer_id;
+      else await checkCustomer(tx, id, b.customer_id);
       const old = (await tx.rows('SELECT creative_id FROM campaign_creatives WHERE campaign_id = $1', [id])).map((x) => x.creative_id);
       const same = before.split !== 'rotate' && old.length === b.creatives.length && b.creatives.every((x) => old.includes(x.creative_id));
       const since = b.split === 'rotate' ? null : same ? before.split_since : before.status === 'active' ? new Date() : null;
-      const c = await tx.one(`UPDATE campaigns SET ${COLUMNS.map((k, i) => `${k}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$18, split_since=$19 WHERE id=$20 RETURNING *`, [...values(b), me.userId, since, id]);
+      const c = await tx.one(`UPDATE campaigns SET ${COLUMNS.map((k, i) => `${k}=$${i + 1}`).join(', ')}, updated_at=now(), updated_by=$${COLUMNS.length + 1}, split_since=$${COLUMNS.length + 2} WHERE id=$${COLUMNS.length + 3} RETURNING *`, [...values(b), me.userId, since, id]);
       await this.saveLinks(tx, tenantId, id, b);
       if (c!.status === 'active') await this.checkRunnable(tx, id);
       await audit(tx, me, 'update', 'campaign', id, before, { ...c, creatives: b.creatives, targets: b.targets, networks: b.networks });
@@ -207,7 +223,7 @@ export class CampaignController {
   }
   @Need('campaign:read') @Get(':id')
   get(@Me() me: Actor, @Param('id', uuidParam) id: string) {
-    return inTenant(me, (tx) => this.see(tx, me, id));
+    return inTenant(me, async (tx) => seenBy(me)(await this.see(tx, me, id)));
   }
 
   /** Vì sao khách chưa thấy chiến dịch này, theo đúng quy tắc của cổng khách. */

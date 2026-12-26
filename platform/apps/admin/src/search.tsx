@@ -11,6 +11,7 @@ const KINDS: Record<string, [string, (r: Row) => string]> = {
   location: ['Địa điểm', (r) => `/locations?q=${encodeURIComponent(r.name)}`],
   ap: ['AP', (r) => `/access-points?q=${encodeURIComponent(r.name)}`],
   network: ['Wifi Network', (r) => `/networks?q=${encodeURIComponent(r.name)}`],
+  customer: ['Khách hàng quảng cáo', (r) => `/customers/${r.id}`],
   order: ['Đơn quảng cáo', (r) => `/orders/${r.id}`],
   voucher: ['Voucher', (r) => `/vouchers?q=${encodeURIComponent(r.name)}`],
 };

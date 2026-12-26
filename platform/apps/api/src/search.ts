@@ -12,6 +12,7 @@ const PLACES: [string, string, string][] = [
   ['ap', 'location:read', `SELECT a.id, a.name, l.name AS detail FROM access_points a JOIN locations l ON l.id = a.location_id
      WHERE a.deleted_at IS NULL AND (a.name ILIKE $1 OR EXISTS (SELECT 1 FROM ap_macs m WHERE m.ap_id = a.id AND m.mac::text ILIKE replace($1, '-', ':')))`],
   ['network', 'network:read', `SELECT id, name, note AS detail FROM networks WHERE deleted_at IS NULL AND name ILIKE $1`],
+  ['customer', 'customer:read', `SELECT id, name, concat_ws(', ', nullif(contact_name, ''), nullif(phone, '')) AS detail FROM ad_customers WHERE name ILIKE $1 OR tax_code ILIKE $1 OR phone ILIKE $1`],
   ['order', 'order:read', `SELECT id, code AS name, customer_name AS detail FROM ad_orders WHERE code ILIKE $1 OR customer_name ILIKE $1`],
   ['voucher', 'voucher:read', `SELECT id, name, '' AS detail FROM voucher_batches WHERE name ILIKE $1`],
 ];

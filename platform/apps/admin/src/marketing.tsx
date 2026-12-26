@@ -4,6 +4,7 @@ import { Brand, Domain } from './brand';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, download, Row } from './api';
+import { customerField } from './customers';
 import { Contents, Days, hasPlan, Hours, Places, TARGETS, Where } from './contents';
 import { alertError, can, Share, useLoad, User } from './pages';
 import { isWifi, Limits, Networks, plansToSave, wifiError, wifiOf, wifiTargets } from './network-campaigns';
@@ -62,7 +63,7 @@ function useCampaignChoices() {
   const error = a.error || b.error || c.error || d.error || e.error || f.error;
   return { error, ready: a.data && b.data && c.data && d.data && e.data && f.data ? { creatives: a.data.data, locations: b.data.data, networks: c.data.data, categories: d.data.data, campaigns: e.data.data, segments: f.data.data } : null };
 }
-export function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDone: (saved: Row) => void; onClose: () => void }) {
+export function CampaignForm({ me, initial, onDone, onClose }: { me: User; initial: Row; onDone: (saved: Row) => void; onClose: () => void }) {
   const { ready, error } = useCampaignChoices();
   const [made, setMade] = useState<Row[]>([]);
   if (error) return <Notice kind="error">{error}</Notice>;
@@ -77,6 +78,7 @@ export function CampaignForm({ initial, onDone, onClose }: { initial: Row; onDon
   const pages = [...ready.creatives, ...made, ...(initial.creatives ?? []).filter((c: Row) => !ready.creatives.some((x) => x.id === c.creative_id)).map((c: Row) => ({ id: c.creative_id, name: `${c.name} (chưa dùng được)`, kinds: [], blocked: true }))];
   const fields = (now: Row): Field[] => [
     { name: 'name', label: 'Tên chiến dịch', required: true },
+    ...(can(me, 'customer:read') ? [customerField(me, { fill: (c, x) => (c.brand_user_id && !x.brand_user_id ? { brand_user_id: c.brand_user_id, brand_name: c.brand_name ?? '' } : {}) })] : []),
     { name: 'creatives', label: 'Nội dung', type: 'custom', help: now.creatives.length ? undefined : 'Một chiến dịch có thể có nhiều nội dung, mỗi nội dung một kiểu, chạy ở giờ và điểm WiFi khác nhau.', render: (v: Row[], set) =>
       <Contents value={v} set={set} pages={pages} places={places} hours={now.day_parts} split={now.split} onCreate={(p) => setMade((old) => [...old, p])} /> },
     ...(now.creatives.length > 1 && !now.creatives.some(hasPlan) ? [{ name: 'split', label: 'Cách chia nội dung', type: 'select' as const, required: true, options: Object.entries(SPLITS).map(([value, x]) => ({ value, label: x[0] })), help: SPLITS[now.split]![1] }] : []),
@@ -139,37 +141,59 @@ export function Campaigns({ me }: Props) {
   const [share, setShare] = useState<Row | null>(null);
   const [results, setResults] = useState<Row | null>(null);
   const [why, setWhy] = useState<Row | null>(null);
-  const list = useList('/campaigns', state && `&status=${state}`, true);
+  const [customer, setCustomer] = useState('');
+  const customers = useLoad<{ data: Row[] }>(can(me, 'customer:read') ? '/ad-customers?limit=200' : '');
+  const [made, setMade] = useState<Row | null>(null);
+  const navigate = useNavigate();
+  const list = useList('/campaigns', `${state && `&status=${state}`}${customer && `&customer_id=${customer}`}`, true);
   const [picked, setPicked] = useState<string[]>([]);
   const [extending, setExtending] = useState(false);
   const [report, setReport] = useState<Row | null>(null);
   // Đổi bộ lọc hay chữ tìm thì bỏ chọn, để không làm nhầm với dòng đã khuất.
-  useEffect(() => setPicked([]), [state, list.q]);
+  useEffect(() => setPicked([]), [state, customer, list.q]);
   const asked = params.get('q');
-  useEffect(() => { if (asked) setState(''); }, [asked]);
+  useEffect(() => { if (asked) { setState(''); setCustomer(''); } }, [asked]);
   const [edit, setEdit] = useState<Row | null>(null);
   const [remove, setRemove] = useState<Row | null>(null);
   const write = can(me, 'campaign:write');
   // Mở từ danh sách Wifi Network: sửa một chiến dịch, hoặc tạo chiến dịch cho mạng đó.
-  const editId = params.get('edit'), network = params.get('network');
+  // Mở từ đơn hàng hoặc trang khách hàng thì điền sẵn; tạo xong thì gắn vào dòng của đơn.
+  const editId = params.get('edit'), network = params.get('network'), fresh = params.get('new');
   useEffect(() => {
     if (!write) return;
     if (editId) api<Row>('GET', `/campaigns/${editId}`).then(setEdit, alertError);
     else if (network) setEdit(newCampaign([{ type: 'network', target: network, kpi_daily: 0 }]));
-    if (editId || network) setParams({}, { replace: true });
-  }, [editId, network]);
-  const done = () => { setEdit(null); setRemove(null); list.reload(); };
+    else if (fresh) startFrom(params.get('customer'), params.get('order'), params.get('item')).catch(alertError);
+    if (editId || network || fresh) setParams({}, { replace: true });
+  }, [editId, network, fresh]);
+  const startFrom = async (customerId: string | null, order: string | null, item: string | null) => {
+    const o = order ? await api<Row>('GET', `/ad-orders/${order}`) : null, line = o?.items.find((i: Row) => i.id === item);
+    const c = customerId ? await api<Row>('GET', `/ad-customers/${customerId}`) : o && { id: o.customer_id, name: o.customer_name, brand_user_id: o.brand_user_id, brand_name: o.brand_name };
+    setEdit({ ...newCampaign(), ...(c && { customer_id: c.id, customer_name: c.name, brand_user_id: c.brand_user_id, brand_name: c.brand_name }),
+      ...(line && { name: line.name, kpi_total: line.pricing === 'cpc' ? line.quantity : 0, forOrder: { id: order, item, code: o!.code } }) });
+  };
+  const sell = can(me, 'order:write');
+  const saved = async (c: Row) => {
+    const link = edit?.forOrder, isNew = !edit?.id;
+    done();
+    if (link) await api('PUT', `/ad-orders/${link.id}/campaigns`, { links: [{ item_id: link.item, campaign_id: c.id }] }).then(() => navigate(`/orders/${link.id}`), alertError);
+    else if (isNew && sell) setMade(c);
+  };
+  const done = () => { setEdit(null); customers.reload(); setRemove(null); list.reload(); };
   const bulk = (action: string, ends_on?: string) => api<Row>('POST', '/campaigns/bulk', { ids: picked, action, ends_on }).then((r) => { setReport({ action, ...r }); setPicked([]); setExtending(false); list.reload(); });
   const act = (c: Row, what: string) => api('POST', `/campaigns/${c.id}/${what}`).then(list.reload, alertError);
   const kpi = (n: number, max: number, unit: string) => max ? <div className="kpi"><span>{num(n)} / {num(max)} {unit}</span><i><b style={{ width: `${Math.min(100, (n / max) * 100)}%` }} /></i></div> : null;
   return (
     <Page title="Chiến dịch" intro={write ? 'Chọn trang nào hiện ở đâu, lúc nào, cho ai. Thay đổi có hiệu lực ngay ở cổng khách.' : undefined}
       actions={write && <button onClick={() => setEdit(newCampaign())}>Tạo chiến dịch</button>}>
+      {made && <Notice kind="ok">Đã tạo chiến dịch "{made.name}". <button className="link" onClick={() => navigate(`/orders?campaigns=${made.id}`)}>Tạo đơn hàng</button> <button className="link" onClick={() => setMade(null)}>Đóng</button></Notice>}
       {report && <Notice kind={report.failed.length ? 'warn' : 'ok'}>{BULK[report.action]} {num(report.done)} chiến dịch.{report.failed.length > 0 && <> Chưa làm được {num(report.failed.length)}: {report.failed.map((f: Row) => `${f.name} (${f.reason})`).join('; ')}.</>} <button className="link" onClick={() => setReport(null)}>Đóng</button></Notice>}
-      {picked.length > 0 && <div className="bulk" role="region" aria-label="Việc với các chiến dịch đã chọn"><strong>Đã chọn {num(picked.length)}</strong><button onClick={() => bulk('start').catch(alertError)}>Chạy</button><button onClick={() => bulk('pause').catch(alertError)}>Tạm dừng</button><button onClick={() => setExtending(true)}>Đổi ngày kết thúc</button><button className="link" onClick={() => setPicked([])}>Bỏ chọn</button></div>}
-      <List list={list} filters={<label className="inline">Trạng thái <select value={state} onChange={(e) => setState(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATES).map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>} pick={write ? { ids: picked, set: setPicked } : undefined} search="Tìm theo tên" empty={write ? 'Chưa có chiến dịch nào. Khách đang thấy trang kết nối mặc định.' : 'Chưa có chiến dịch nào dành cho bạn.'}
+      {picked.length > 0 && <div className="bulk" role="region" aria-label="Việc với các chiến dịch đã chọn"><strong>Đã chọn {num(picked.length)}</strong><button onClick={() => bulk('start').catch(alertError)}>Chạy</button><button onClick={() => bulk('pause').catch(alertError)}>Tạm dừng</button><button onClick={() => setExtending(true)}>Đổi ngày kết thúc</button>{sell && <button onClick={() => navigate(`/orders?campaigns=${picked.join(',')}`)}>Tạo đơn hàng</button>}<button className="link" onClick={() => setPicked([])}>Bỏ chọn</button></div>}
+      <List list={list} filters={<>{!!customers.data?.data.length && <label className="inline">Khách hàng <select value={customer} onChange={(e) => setCustomer(e.target.value)}><option value="">Tất cả</option>{customers.data.data.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}<label className="inline">Trạng thái <select value={state} onChange={(e) => setState(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATES).map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label></>} pick={write ? { ids: picked, set: setPicked } : undefined} search={me.role === 'location_owner' ? 'Tìm theo tên' : 'Tìm theo tên, khách hàng'} empty={customer || state ? 'Không có chiến dịch nào khớp bộ lọc.' : write ? 'Chưa có chiến dịch nào. Khách đang thấy trang kết nối mặc định.' : 'Chưa có chiến dịch nào dành cho bạn.'}
         columns={[
           { label: 'Tên', cell: (c) => <><span className="strong">{c.name}</span><small>{c.creatives.map((x: Row) => x.name).join(', ')}</small></> },
+          ...(me.role === 'location_owner' ? [] : [{ label: 'Khách hàng', cell: (c: Row) => <>{!c.customer_id ? <span className="muted">Chưa gán</span> : can(me, 'customer:read') ? <Link to={`/customers/${c.customer_id}`}>{c.customer_name}</Link> : c.customer_name}
+            {c.ad_order ? <small><Link to={`/orders/${c.ad_order.id}`}>{c.ad_order.code}</Link></small> : sell && <small><Link to={`/orders?campaigns=${c.id}`}>Tạo đơn hàng</Link></small>}</> }]),
           { label: 'Trạng thái', cell: (c) => <><Tag kind={STATES[c.state]![0]}>{STATES[c.state]![1]}</Tag><small><button className="link nowrap" onClick={() => setWhy(c)}>Vì sao chưa hiện?</button></small></> },
           { label: 'Lịch', cell: (c) => <>{fmtDate(c.starts_on)} đến {fmtDate(c.ends_on)}<small>{c.day_parts.map((p: Row) => `${p.from}–${p.to}`).join(', ')}</small></> },
           { label: 'Xem', right: true, cell: (c) => num(c.impressions) },
@@ -182,7 +206,7 @@ export function Campaigns({ me }: Props) {
       {why && <Dialog title={`Vì sao chưa hiện? ${why.name}`} onClose={() => setWhy(null)}><Why campaign={why} write={write} onEdit={() => { setEdit(why); setWhy(null); }} onStart={() => { setWhy(null); act(why, 'start'); }} /></Dialog>}
       {share && <Dialog title={`Chia sẻ báo cáo: ${share.name}`} onClose={() => setShare(null)}><Share kind="campaign" id={share.id} /></Dialog>}
       {results && <Dialog title={`Kết quả A/B: ${results.name}`} onClose={() => setResults(null)} wide><Experiment campaign={results} write={write} onDone={() => { setResults(null); list.reload(); }} /></Dialog>}
-      {edit && <Dialog title={edit.id ? 'Sửa chiến dịch' : 'Tạo chiến dịch'} onClose={() => setEdit(null)} wide><CampaignForm initial={edit} onDone={done} onClose={() => setEdit(null)} /></Dialog>}
+      {edit && <Dialog title={edit.id ? 'Sửa chiến dịch' : 'Tạo chiến dịch'} onClose={() => setEdit(null)} wide><CampaignForm me={me} initial={edit} onDone={(c) => { void saved(c); }} onClose={() => setEdit(null)} /></Dialog>}
       {remove && <Confirm title="Xóa chiến dịch" text={`Xóa "${remove.name}"? Số liệu đã có vẫn được giữ trong báo cáo.`} action="Xóa" onClose={() => setRemove(null)} run={() => api('DELETE', `/campaigns/${remove.id}`).then(done)} />}
     </Page>
   );

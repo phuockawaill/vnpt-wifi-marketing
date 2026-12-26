@@ -1,14 +1,15 @@
 // © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, download, Row } from './api';
+import { customerField, infoOf } from './customers';
 import { alertError, can, useLoad, User } from './pages';
 import { Confirm, Dialog, Field, fmtDate, Form, List, More, Notice, num, Page, Tag, useList } from './ui';
 
 export const vnd = (n: number | null | undefined) => `${num(n)} đ`;
 const PRICING: Record<string, string> = { cpm: 'Theo 1.000 lượt xem', cpc: 'Theo lượt bấm', fixed: 'Trọn gói' };
 const UNIT: Record<string, string> = { cpm: 'lượt xem', cpc: 'lượt bấm', fixed: 'gói' };
-const STATUS: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = { draft: ['', 'Nháp'], sent: ['warn', 'Đã gửi báo giá'], accepted: ['ok', 'Đã chốt'], cancelled: ['bad', 'Đã hủy'] };
+export const ORDER_STATUS: Record<string, ['' | 'ok' | 'warn' | 'bad', string]> = { draft: ['', 'Nháp'], sent: ['warn', 'Đã gửi báo giá'], accepted: ['ok', 'Đã chốt'], cancelled: ['bad', 'Đã hủy'] };
 const priceOf = (i: Row) => `${vnd(i.unit_price)}${i.pricing === 'cpm' ? ' / 1.000' : ''}`;
 const grossOf = (i: Row) => Math.round(((i.unit_price ?? 0) * (i.quantity ?? 0)) / (i.pricing === 'cpm' ? 1000 : 1));
 const localDay = (n = 0) => new Date(Date.now() - new Date().getTimezoneOffset() * 60_000 + n * 86_400_000).toISOString().slice(0, 10);
@@ -35,7 +36,18 @@ export function Packages() {
 }
 
 // ---- Báo giá và đơn hàng
-function Items({ value, set }: { value: Row[]; set: (v: Row[]) => void }) {
+const blank = (campaign?: Row): Row => ({ name: campaign?.name ?? '', pricing: 'cpm', unit_price: null, quantity: null, campaign_id: campaign?.id ?? null });
+/** Chiến dịch gắn được với một đơn: của khách hàng này hoặc chưa có khách hàng, và chưa nằm trong đơn khác. */
+const linkable = (campaigns: Row[], customer: string | null, order?: string) => campaigns.filter((c) => (!c.customer_id || c.customer_id === customer) && (!c.ad_order || c.ad_order.id === order));
+function Items({ value, set, customer, order }: { value: Row[]; set: (v: Row[]) => void; customer: string | null; order?: string }) {
+  const all = useLoad<{ data: Row[] }>('/campaigns?limit=200').data?.data ?? [];
+  const usable = linkable(all, customer, order);
+  /** Gói điền vào dòng chưa có giá trước, để dòng tạo sẵn từ chiến dịch không bị thừa. */
+  const addPack = (p: Row) => {
+    const pack = { pricing: p.pricing, unit_price: p.unit_price, quantity: p.quantity };
+    const at = value.findIndex((i) => i.unit_price == null && i.quantity == null);
+    set(at < 0 ? [...value, { name: p.name, ...pack, campaign_id: null }] : value.map((i, n) => (n === at ? { ...i, ...pack, name: i.name || p.name } : i)));
+  };
   const { data } = useLoad<{ data: Row[] }>('/ad-packages');
   const packs = data?.data.filter((p) => p.active) ?? [];
   const put = (n: number, x: Row) => set(value.map((i, k) => (k === n ? { ...i, ...x } : i)));
@@ -44,14 +56,15 @@ function Items({ value, set }: { value: Row[]; set: (v: Row[]) => void }) {
     <label className="wide">Nội dung<input required value={i.name} onChange={(e) => put(n, { name: e.target.value })} /></label>
     <label>Cách tính<select value={i.pricing} onChange={(e) => put(n, { pricing: e.target.value })}>{Object.entries(PRICING).map(([k, x]) => <option key={k} value={k}>{x}</option>)}</select></label>
     {number(n, 'unit_price', i.pricing === 'cpm' ? 'Giá 1.000 lượt' : 'Đơn giá')}{number(n, 'quantity', `Số ${UNIT[i.pricing]}`)}
+    <label className="wide">Chiến dịch<select value={i.campaign_id ?? ''} onChange={(e) => put(n, { campaign_id: e.target.value || null, name: i.name || all.find((c) => c.id === e.target.value)?.name || '' })}><option value="">Gắn sau</option>{all.filter((c) => c.id === i.campaign_id || usable.includes(c)).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
     <p><strong>{vnd(grossOf(i))}</strong><button type="button" className="link" onClick={() => set(value.filter((_, k) => k !== n))}>Xóa dòng</button></p></div>)}
-    <div className="buttons">{packs.length > 0 && <select aria-label="Thêm từ gói" value="" onChange={(e) => { const p = packs.find((x) => x.id === e.target.value)!; set([...value, { name: p.name, pricing: p.pricing, unit_price: p.unit_price, quantity: p.quantity, campaign_id: null }]); }}><option value="" disabled>Thêm từ gói…</option>{packs.map((p) => <option key={p.id} value={p.id}>{p.name}, {vnd(grossOf(p))}</option>)}</select>}
-      <button type="button" className="quiet" onClick={() => set([...value, { name: '', pricing: 'cpm', unit_price: null, quantity: null, campaign_id: null }])}>Thêm dòng</button></div></div>;
+    <div className="buttons">{packs.length > 0 && <select aria-label="Thêm từ gói" value="" onChange={(e) => { addPack(packs.find((x) => x.id === e.target.value)!); }}><option value="" disabled>Thêm từ gói…</option>{packs.map((p) => <option key={p.id} value={p.id}>{p.name}, {vnd(grossOf(p))}</option>)}</select>}
+      <button type="button" className="quiet" onClick={() => set([...value, blank()])}>Thêm dòng</button></div></div>;
 }
-function OrderForm({ initial, onDone, onClose }: { initial: Row; onDone: (o: Row) => void; onClose: () => void }) {
-  return <Form initial={initial} onCancel={onClose} submitLabel="Lưu báo giá" fields={[
-    { name: 'customer_name', label: 'Khách hàng', required: true }, { name: 'customer_info', label: 'Địa chỉ, mã số thuế, liên hệ', type: 'textarea' },
-    { name: 'items', label: 'Các dòng', type: 'custom', render: (v, set) => <Items value={v} set={set} /> },
+function OrderForm({ me, initial, onDone, onClose }: { me: User; initial: Row; onDone: (o: Row) => void; onClose: () => void }) {
+  return <Form initial={initial} onCancel={onClose} submitLabel="Lưu báo giá" fields={(now) => [
+    customerField(me, { required: true, fill: (c) => ({ customer_info: infoOf(c), brand_user_id: c.brand_user_id ?? null, brand_name: c.brand_name ?? '' }) }), { name: 'customer_info', label: 'Địa chỉ, mã số thuế, liên hệ', type: 'textarea' },
+    { name: 'items', label: 'Các dòng', type: 'custom', render: (v, set) => <Items value={v} set={set} customer={now.customer_id ?? null} order={now.id} /> },
     { name: 'discount_pct', label: 'Giảm giá', type: 'number', unit: '%', half: true }, { name: 'vat_pct', label: 'Thuế GTGT', type: 'number', unit: '%', half: true, help: 'Theo thuế suất đang áp dụng.' },
     { name: 'valid_until', label: 'Báo giá có hiệu lực tới', type: 'date', required: true, half: true },
     { name: 'brand_user_id', label: 'Tài khoản nhà quảng cáo', type: 'picker', source: '/partners?role=brand', labelFrom: 'brand_name', half: true, help: 'Người này xem được đơn và tiến độ.' },
@@ -62,24 +75,42 @@ function OrderForm({ initial, onDone, onClose }: { initial: Row; onDone: (o: Row
 export function Orders({ me }: { me: User }) {
   const [status, setStatus] = useState('');
   const list = useList('/ad-orders', status && `&status=${status}`);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<Row | null>(null);
   const navigate = useNavigate();
   const write = can(me, 'order:write');
-  return <Page title="Đơn quảng cáo" actions={write && <button onClick={() => setAdding(true)}>Lập báo giá</button>}>
-    <List list={list} search="Tìm theo số đơn, khách hàng" filters={<label className="inline">Trạng thái <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Tất cả</option>{Object.entries(STATUS).filter(([k]) => write || k !== 'draft').map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>} empty={write ? 'Chưa có đơn nào. Lập báo giá đầu tiên cho một nhà quảng cáo.' : 'Chưa có đơn nào dành cho bạn.'} columns={[
+  const fresh = (x: Row = {}): Row => ({ items: [], discount_pct: 0, vat_pct: 0, valid_until: localDay(30), ...x });
+  // Mở từ chiến dịch hoặc từ trang khách hàng: điền sẵn khách hàng và các chiến dịch.
+  const [params, setParams] = useSearchParams();
+  const from = params.get('campaigns'), customer = params.get('customer');
+  useEffect(() => {
+    if (!write || (!from && !customer)) return;
+    setParams({}, { replace: true });
+    void (async () => {
+      const campaigns = await Promise.all((from ?? '').split(',').filter(Boolean).map((id) => api<Row>('GET', `/campaigns/${id}`)));
+      const owners = [...new Set(campaigns.map((c) => c.customer_id).filter(Boolean))];
+      if (owners.length > 1) throw new Error('Các chiến dịch đã chọn là của nhiều khách hàng. Hãy tạo mỗi khách hàng một đơn.');
+      const taken = campaigns.find((c) => c.ad_order);
+      if (taken) throw new Error(`Chiến dịch "${taken.name}" đã gắn với đơn ${taken.ad_order.code}.`);
+      const id = customer ?? owners[0];
+      const c = id ? await api<Row>('GET', `/ad-customers/${id}`) : null;
+      setAdding(fresh({ items: campaigns.map(blank), ...(c && { customer_id: c.id, customer_name: c.name, customer_info: infoOf(c), brand_user_id: c.brand_user_id, brand_name: c.brand_name }) }));
+    })().catch(alertError);
+  }, [from, customer]);
+  return <Page title="Đơn quảng cáo" actions={write && <button onClick={() => setAdding(fresh())}>Tạo đơn hàng</button>}>
+    <List list={list} search="Tìm theo số đơn, khách hàng" filters={<label className="inline">Trạng thái <select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Tất cả</option>{Object.entries(ORDER_STATUS).filter(([k]) => write || k !== 'draft').map(([k, v]) => <option key={k} value={k}>{v[1]}</option>)}</select></label>} empty={write ? 'Chưa có đơn nào.' : 'Chưa có đơn nào dành cho bạn.'} columns={[
       { label: 'Khách hàng', cell: (o) => <><Link className="strong" to={`/orders/${o.id}`}>{o.customer_name}</Link><small>{o.code}, {fmtDate(o.created_at)}</small></> },
-      { label: 'Trạng thái', cell: (o) => <Tag kind={STATUS[o.status]![0]}>{STATUS[o.status]![1]}</Tag> },
+      { label: 'Trạng thái', cell: (o) => <Tag kind={ORDER_STATUS[o.status]![0]}>{ORDER_STATUS[o.status]![1]}</Tag> },
       { label: 'Tổng tiền', right: true, cell: (o) => vnd(o.total) }, { label: 'Đã thu', right: true, cell: (o) => vnd(o.paid) },
       { label: 'Còn phải thu', right: true, cell: (o) => o.status === 'accepted' ? vnd(o.due) : '' },
     ]} />
-    {adding && <Dialog title="Lập báo giá" onClose={() => setAdding(false)} wide><OrderForm initial={{ items: [], discount_pct: 0, vat_pct: 0, valid_until: localDay(30) }} onClose={() => setAdding(false)} onDone={(o) => navigate(`/orders/${o.id}`)} /></Dialog>}
+    {adding && <Dialog title="Tạo đơn hàng" onClose={() => setAdding(null)} wide><OrderForm me={me} initial={adding} onClose={() => setAdding(null)} onDone={(o) => navigate(`/orders/${o.id}`)} /></Dialog>}
   </Page>;
 }
 
 function LinkCampaigns({ order, onDone, onClose }: { order: Row; onDone: () => void; onClose: () => void }) {
   const { data } = useLoad<{ data: Row[] }>('/campaigns?limit=200');
   if (!data) return <p className="form muted">Đang tải…</p>;
-  const options = data.data.map((c) => ({ value: c.id, label: c.name }));
+  const options = [...linkable(data.data, order.customer_id, order.id), ...data.data.filter((c) => c.customer_id && c.customer_id !== order.customer_id && order.items.some((i: Row) => i.campaign_id === c.id))].map((c) => ({ value: c.id, label: c.name }));
   return <Form initial={Object.fromEntries(order.items.map((i: Row) => [i.id, i.campaign_id ?? '']))} onCancel={onClose} fields={order.items.map((i: Row): Field => ({ name: i.id, label: i.name, type: 'select', options }))}
     submit={(v) => api('PUT', `/ad-orders/${order.id}/campaigns`, { links: order.items.map((i: Row) => ({ item_id: i.id, campaign_id: v[i.id] || null })) }).then(onDone)} />;
 }
@@ -103,7 +134,7 @@ export function OrderPage({ me }: { me: User }) {
     {write && open && <button className="quiet" onClick={() => setAsking('edit')}>Sửa</button>}{write && o.status === 'draft' && <button className="quiet" onClick={() => go('sent')}>Đánh dấu đã gửi</button>}
     {write && open && <button onClick={() => setAsking('accept')}>Chốt đơn</button>}{write && o.status === 'accepted' && o.due > 0 && <button onClick={() => setAsking('pay')}>Ghi thu tiền</button>}
     {write && <More label={o.code} items={[o.status !== 'cancelled' && ['Gắn chiến dịch', () => setAsking('link')], o.status === 'sent' && ['Chuyển về nháp', () => go('draft')], o.status === 'cancelled' && ['Mở lại thành nháp', () => go('draft')], o.status !== 'cancelled' && ['Hủy đơn', () => setAsking('cancel')]]} />}</>}>
-    <div className="noprint block"><p><Tag kind={STATUS[o.status]![0]}>{STATUS[o.status]![1]}</Tag> {expired && <Tag kind="bad">Hết hiệu lực báo giá</Tag>}</p>
+    <div className="noprint block"><p><Tag kind={ORDER_STATUS[o.status]![0]}>{ORDER_STATUS[o.status]![1]}</Tag> {can(me, 'customer:read') && o.customer_id && <Link to={`/customers/${o.customer_id}`}>Hồ sơ {o.customer_name}</Link>} {expired && <Tag kind="bad">Hết hiệu lực báo giá</Tag>}</p>
       {o.status === 'accepted' && <dl className="stats three"><div className="lead"><dt>Tổng tiền</dt><dd>{vnd(o.total)}</dd></div><div><dt>Đã thu</dt><dd>{vnd(o.paid)}</dd></div><div><dt>Còn phải thu</dt><dd>{vnd(o.due)}</dd></div></dl>}</div>
     <article className="quote"><header>{me.brand_logo && <img src={`/media/${me.brand_logo}/480`} alt="" />}<div><strong>{me.brand_name || o.seller.name}</strong><span>{[me.brand_name && o.seller.name, o.seller.phone, o.seller.email].filter(Boolean).join(', ')}</span></div>
       <div className="right"><h2>{o.status === 'accepted' ? 'Đơn quảng cáo' : 'Báo giá'}</h2><span>Số {o.code}</span><span>Ngày {fmtDate(o.created_at)}</span></div></header>
@@ -113,10 +144,10 @@ export function OrderPage({ me }: { me: User }) {
         <tfoot>{([['Cộng', o.subtotal, true], [`Giảm giá ${num(o.discount_pct)}%`, -o.discount, o.discount > 0], [`Thuế GTGT ${num(o.vat_pct)}%`, o.vat, o.vat > 0], ['Tổng cộng', o.total, true]] as const).filter((x) => x[2]).map(([label, n]) => <tr key={label}><td colSpan={4} className="right">{label}</td><td className="right">{vnd(n)}</td></tr>)}</tfoot></table></div>
       {o.note && <p className="pre">{o.note}</p>}
       <p className="muted">{open && `Báo giá có hiệu lực tới ${fmtDate(o.valid_until)}. `}Giấy này không thay cho hóa đơn.</p></article>
-    <div className="noprint block"><h2>Tiến độ</h2><div className="table"><table><thead><tr><th>Dòng</th><th>Chiến dịch</th><th>Đã chạy</th></tr></thead><tbody>{o.items.map((i: Row) => <tr key={i.id}><td>{i.name}</td><td>{i.campaign_name ?? <span className="muted">Chưa gắn chiến dịch</span>}</td>
+    <div className="noprint block"><h2>Tiến độ</h2><div className="table"><table><thead><tr><th>Dòng</th><th>Chiến dịch</th><th>Đã chạy</th></tr></thead><tbody>{o.items.map((i: Row) => <tr key={i.id}><td>{i.name}</td><td>{i.campaign_name ? can(me, 'campaign:read') ? <Link to={`/campaigns?q=${encodeURIComponent(i.campaign_name)}`}>{i.campaign_name}</Link> : i.campaign_name : <><span className="muted">Chưa gắn chiến dịch</span>{write && o.status !== 'cancelled' && can(me, 'campaign:write') && <small><Link to={`/campaigns?new=1&order=${o.id}&item=${i.id}`}>Tạo chiến dịch</Link></small>}</>}</td>
       <td>{i.campaign_id && <div className="kpi"><span>{i.pricing === 'fixed' ? `${Math.round(i.progress * 100)}% thời gian` : `${num(i.pricing === 'cpm' ? i.views : i.clicks)} / ${num(i.quantity)} ${UNIT[i.pricing]}`}</span><i><b style={{ width: `${i.progress * 100}%` }} /></i></div>}</td></tr>)}</tbody></table></div>
       {o.payments.length > 0 && <><h2>Các lần thu tiền</h2><div className="table"><table><thead><tr><th>Ngày</th><th className="right">Số tiền</th><th>Ghi chú</th>{write && <th><span className="sr">Thao tác</span></th>}</tr></thead><tbody>{o.payments.map((p: Row) => <tr key={p.id}><td>{fmtDate(p.paid_on)}</td><td className="right">{vnd(p.amount)}</td><td>{p.note}</td>{write && <td className="actions"><button className="link" onClick={() => setUnpay(p)}>Xóa</button></td>}</tr>)}</tbody></table></div></>}</div>
-    {asking === 'edit' && <Dialog title="Sửa báo giá" onClose={close} wide><OrderForm initial={o} onClose={close} onDone={done} /></Dialog>}
+    {asking === 'edit' && <Dialog title="Sửa báo giá" onClose={close} wide><OrderForm me={me} initial={o} onClose={close} onDone={done} /></Dialog>}
     {asking === 'link' && <Dialog title="Gắn chiến dịch để tính tiến độ" onClose={close}><LinkCampaigns order={o} onClose={close} onDone={done} /></Dialog>}
     {asking === 'pay' && <Dialog title="Ghi thu tiền" onClose={close}><Form initial={{ amount: o.due, paid_on: localDay() }} onCancel={close} fields={[{ name: 'amount', label: 'Số tiền', type: 'number', unit: 'đ', required: true, half: true }, { name: 'paid_on', label: 'Ngày thu', type: 'date', required: true, half: true }, { name: 'note', label: 'Ghi chú' }]} submit={(v) => api('POST', `/ad-orders/${id}/payments`, v).then(done)} /></Dialog>}
     {asking === 'accept' && <Confirm title="Chốt đơn" text={`Khách hàng đã đồng ý ${vnd(o.total)}? Chốt rồi thì không sửa giá được nữa.`} action="Chốt đơn" onClose={close} run={() => move('accepted')} />}

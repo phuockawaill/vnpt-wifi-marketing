@@ -72,6 +72,8 @@ export async function migrate() {
     const done = new Set((await c.query('SELECT name FROM schema_migrations')).rows.map((r) => r.name));
     for (const f of files.filter((f) => !done.has(f))) {
       await c.query('BEGIN');
+      // Mọi bảng đều ép phân quyền theo đơn vị; không mở thì câu lệnh sửa dữ liệu cũ chạy mà không thấy dòng nào.
+      await c.query(`SELECT set_config('app.bypass', 'on', true)`);
       try {
         await c.query(await readFile(path.join(dir, f), 'utf8'));
         await c.query('INSERT INTO schema_migrations (name) VALUES ($1)', [f]);

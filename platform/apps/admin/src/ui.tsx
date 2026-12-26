@@ -38,6 +38,10 @@ export interface Field {
   source?: string;
   labelFrom?: string;
   filter?: (r: Row) => boolean;
+  /** Cho type picker: tên gõ vào chưa có thì thêm mới ngay tại ô. */
+  create?: { label: (text: string) => string; run: (text: string) => Promise<Row> };
+  /** Cho type picker: điền thêm các trường khác theo mục vừa chọn. */
+  fill?: (r: Row, v: Row) => Row;
   /** Mã đăng nhập: bật bàn phím số và gợi ý mã của trình duyệt. */
   code?: boolean;
   required?: boolean;
@@ -64,14 +68,18 @@ function Picker({ id, field, value, label, onPick, invalid }: { id: string; fiel
       .then((r) => live && setFound(field.filter ? r.data.filter(field.filter).slice(0, 20) : r.data), () => live && setFound([])), 200);
     return () => { live = false; clearTimeout(t); };
   }, [text, field]);
-  const close = () => { setText(null); setFound(null); };
+  const [bad, setBad] = useState('');
+  const close = () => { setText(null); setFound(null); setBad(''); };
+  const typed = text?.trim() ?? '';
+  const isNew = field.create && typed && !found?.some((r) => r.name?.toLowerCase() === typed.toLowerCase());
   return (
     <div className="picker" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}>
       <input id={id} autoComplete="off" placeholder="Gõ để tìm" aria-invalid={invalid} value={text ?? (value ? label : '')}
         onFocus={() => setText('')} onChange={(e) => setText(e.target.value)} />
       {value && !field.required && <button type="button" className="icon" aria-label={`Bỏ chọn ${field.label}`} onClick={() => { onPick(null); close(); }}>✕</button>}
-      {found && <ul>{found.length === 0 && <li className="empty">Không tìm thấy</li>}
-        {found.map((r) => <li key={r.id}><button type="button" onClick={() => { onPick(r); close(); }}>{r.name ?? r.full_name}{r.address && <small>{r.address}</small>}</button></li>)}</ul>}
+      {found && <ul>{found.length === 0 && !isNew && <li className="empty">Không tìm thấy</li>}
+        {found.map((r) => <li key={r.id}><button type="button" onClick={() => { onPick(r); close(); }}>{r.name ?? r.full_name}{r.address && <small>{r.address}</small>}</button></li>)}
+        {isNew && <li><button type="button" className="new" onClick={() => field.create!.run(typed).then((r) => { onPick(r); close(); }, (e) => setBad(messageOf(e)))}>{field.create!.label(typed)}</button>{bad && <p className="bad">{bad}</p>}</li>}</ul>}
     </div>
   );
 }
@@ -126,7 +134,7 @@ export function Form({ fields, initial, submit, submitLabel = 'Lưu', onCancel, 
             {f.type === 'select' ? <select {...common}>{!f.required && <option value="">Không chọn</option>}{f.required && value === '' && <option value="" disabled>Chọn…</option>}{f.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
               : f.type === 'textarea' ? <textarea rows={3} {...common} />
               : f.type === 'picker' ? <Picker id={id} field={f} value={value || null} label={read(v, f.labelFrom!) ?? ''} invalid={!!bad}
-                  onPick={(r) => setV(write(write(v, f.name, r?.id ?? null), f.labelFrom!, r?.name ?? r?.full_name ?? ''))} />
+                  onPick={(r) => setV((old) => { const next = write(write(old, f.name, r?.id ?? null), f.labelFrom!, r?.name ?? r?.full_name ?? ''); return r && f.fill ? { ...next, ...f.fill(r, next) } : next; })} />
               : <div className="with-unit"><input type={f.type ?? 'text'} step={f.type === 'number' ? 'any' : undefined} autoComplete={f.type === 'password' ? 'new-password' : f.code ? 'one-time-code' : undefined} autoFocus={f.code} {...common} />{f.unit && <span>{f.unit}</span>}</div>}
             {(bad || f.help) && <p id={`${id}-d`} className={bad ? 'bad' : 'help'}>{bad ?? f.help}</p>}
           </div>,

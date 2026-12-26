@@ -3,6 +3,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from
 import { z } from 'zod';
 import { clockAt } from './ads.js';
 import { uuid7 } from './crypto.js';
+import { claimCampaigns, customerFor } from './customer-links.js';
 import { Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { Item, moneyOf, PRICING, Pricing, progress } from './money.js';
@@ -16,7 +17,9 @@ const pct = z.number().min(0).max(100).default(0);
 const packageBody = z.object({ name, pricing, unit_price: price, quantity, note: z.string().trim().max(1000).default(''), active: z.boolean().default(true) });
 type PackageBody = z.infer<typeof packageBody>;
 const orderBody = z.object({
-  customer_name: z.string().trim().min(1, 'Hãy nhập tên khách hàng').max(200),
+  /** Chọn khách hàng theo mã. Chỉ gửi tên thì dùng khách hàng trùng tên, chưa có thì thêm mới. */
+  customer_id: z.uuid().nullable().default(null),
+  customer_name: z.string().trim().max(200).default(''),
   customer_info: z.string().trim().max(500).default(''),
   brand_user_id: z.uuid().nullable().default(null),
   items: z.array(z.object({ name, pricing, unit_price: price, quantity, campaign_id: z.uuid().nullable().default(null) })).min(1, 'Hãy thêm ít nhất một dòng').max(30),
@@ -34,13 +37,13 @@ const NEXT: Record<string, string[]> = { draft: ['sent', 'accepted', 'cancelled'
 const invalid = (field: string, message: string) => new Problem(422, 'VALIDATION', 'Dữ liệu chưa hợp lệ', [{ field, message }]);
 /** Nhà quảng cáo chỉ thấy đơn của mình, và chỉ từ lúc báo giá đã gửi. */
 const brandOf = (me: Actor) => (me.role === 'brand' ? me.userId : null);
-const SELECT = `SELECT o.*, o.discount_pct::float8 AS discount_pct, o.vat_pct::float8 AS vat_pct, u.full_name AS brand_name,
+export const ORDERS = `SELECT o.*, o.discount_pct::float8 AS discount_pct, o.vat_pct::float8 AS vat_pct, u.full_name AS brand_name,
     (SELECT coalesce(sum(amount), 0)::bigint FROM ad_payments p WHERE p.order_id = o.id) AS paid,
     (SELECT json_agg(json_build_object('id', i.id, 'name', i.name, 'pricing', i.pricing, 'unit_price', i.unit_price, 'quantity', i.quantity, 'campaign_id', i.campaign_id, 'campaign_name', c.name) ORDER BY i.position)
        FROM ad_order_items i LEFT JOIN campaigns c ON c.id = i.campaign_id WHERE i.order_id = o.id) AS items
   FROM ad_orders o LEFT JOIN users u ON u.id = o.brand_user_id
  WHERE ($1::uuid IS NULL OR (o.brand_user_id = $1 AND o.status <> 'draft'))`;
-const view = (o: Row) => {
+export const viewOrder = (o: Row) => {
   const { nets, ...money } = moneyOf(o, o.items);
   return { ...o, ...money, due: o.status === 'accepted' ? money.total - o.paid : 0, items: o.items.map((i: Item, n: number) => ({ ...i, net: nets[n] })) };
 };
@@ -88,9 +91,9 @@ export class OrderController {
     return o;
   }
   private async read(tx: Tx, me: Actor, tenantId: string, id: string) {
-    const row = await tx.one(`${SELECT} AND o.id = $2`, [brandOf(me), id]);
+    const row = await tx.one(`${ORDERS} AND o.id = $2`, [brandOf(me), id]);
     if (!row) throw notFound('đơn quảng cáo');
-    const o = view(row);
+    const o = viewOrder(row);
     const { timezone, name, contact_phone, contact_email } = (await tx.one('SELECT timezone, name, contact_phone, contact_email FROM tenants WHERE id = $1', [tenantId]))!;
     const ids = o.items.map((i: Row) => i.campaign_id).filter(Boolean);
     const stats = new Map((await tx.rows(
@@ -115,9 +118,10 @@ export class OrderController {
         WHERE i.campaign_id = ANY($1) AND o.id <> $2 AND o.status <> 'cancelled' LIMIT 1`, [used, orderId]);
     if (other) throw invalid('items', `Chiến dịch "${other.name}" đã gắn với đơn ${other.code}`);
   }
-  private async write(tx: Tx, tenantId: string, id: string, b: OrderBody) {
+  private async write(tx: Tx, me: Actor, tenantId: string, id: string, b: OrderBody, customer: Row, was: string | null = null) {
     if (b.brand_user_id && !await tx.one(`SELECT 1 FROM users WHERE id = $1 AND role = 'brand'`, [b.brand_user_id])) throw invalid('brand_user_id', 'Hãy chọn tài khoản vai trò Nhà quảng cáo');
     await this.checkCampaigns(tx, id, b.items.map((i) => i.campaign_id));
+    await claimCampaigns(tx, me, b.items.map((i) => i.campaign_id), customer, was);
     await tx.count('DELETE FROM ad_order_items WHERE order_id = $1', [id]);
     for (const [n, i] of b.items.entries()) {
       await tx.count('INSERT INTO ad_order_items (id, tenant_id, order_id, position, name, pricing, unit_price, quantity, campaign_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
@@ -128,9 +132,9 @@ export class OrderController {
   @Need('order:read') @Get('ad-orders')
   list(@Me() me: Actor, @Query(valid(orderQuery)) q: z.infer<typeof orderQuery>) {
     return inTenant(me, async (tx) => {
-      const r = page(await tx.rows(`${SELECT} AND ($2::uuid IS NULL OR o.id < $2) AND ($3::text IS NULL OR o.status = $3) AND (o.code ILIKE $4 OR o.customer_name ILIKE $4)
+      const r = page(await tx.rows(`${ORDERS} AND ($2::uuid IS NULL OR o.id < $2) AND ($3::text IS NULL OR o.status = $3) AND (o.code ILIKE $4 OR o.customer_name ILIKE $4)
         ORDER BY o.id DESC LIMIT $5`, [brandOf(me), q.cursor ?? null, q.status ?? null, like(q.q), q.limit + 1]), q.limit);
-      return { ...r, data: r.data.map(view) };
+      return { ...r, data: r.data.map(viewOrder) };
     });
   }
   @Need('order:read') @Get('ad-orders/:id')
@@ -140,15 +144,16 @@ export class OrderController {
   @Need('order:write') @Post('ad-orders')
   create(@Me() me: Actor, @Body(valid(orderBody)) b: OrderBody) {
     return inTenant(me, async (tx, tenantId) => {
+      const customer = await customerFor(tx, me, tenantId, b.customer_id, b.customer_name);
       const { timezone } = (await tx.one('SELECT timezone FROM tenants WHERE id = $1 FOR UPDATE', [tenantId]))!; // khóa để hai đơn không trùng số
       const prefix = `BG-${clockAt(timezone).day.slice(0, 4)}-`;
       const { n } = (await tx.one(`SELECT coalesce(max(substr(code, 9)::int), 0) + 1 AS n FROM ad_orders WHERE code LIKE $1`, [`${prefix}%`]))!;
       const id = uuid7();
       const o = await tx.one(
-        `INSERT INTO ad_orders (id, tenant_id, code, customer_name, customer_info, brand_user_id, discount_pct, vat_pct, valid_until, note, created_by, updated_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,
-        [id, tenantId, prefix + String(n).padStart(4, '0'), b.customer_name, b.customer_info, b.brand_user_id, b.discount_pct, b.vat_pct, b.valid_until, b.note, me.userId]);
-      await this.write(tx, tenantId, id, b);
+        `INSERT INTO ad_orders (id, tenant_id, code, customer_name, customer_info, brand_user_id, discount_pct, vat_pct, valid_until, note, created_by, updated_by, customer_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12) RETURNING *`,
+        [id, tenantId, prefix + String(n).padStart(4, '0'), customer.name, b.customer_info, b.brand_user_id, b.discount_pct, b.vat_pct, b.valid_until, b.note, me.userId, customer.id]);
+      await this.write(tx, me, tenantId, id, b, customer);
       await audit(tx, me, 'create', 'ad_order', id, null, { ...o, items: b.items });
       return this.read(tx, me, tenantId, id);
     });
@@ -158,9 +163,10 @@ export class OrderController {
     return inTenant(me, async (tx, tenantId) => {
       const before = await this.load(tx, id);
       if (!['draft', 'sent'].includes(before.status)) throw new Problem(409, 'ORDER_LOCKED', 'Đơn đã chốt hoặc đã hủy thì không sửa giá được');
-      const o = await tx.one('UPDATE ad_orders SET customer_name=$1, customer_info=$2, brand_user_id=$3, discount_pct=$4, vat_pct=$5, valid_until=$6, note=$7, updated_at=now(), updated_by=$8 WHERE id=$9 RETURNING *',
-        [b.customer_name, b.customer_info, b.brand_user_id, b.discount_pct, b.vat_pct, b.valid_until, b.note, me.userId, id]);
-      await this.write(tx, tenantId, id, b);
+      const customer = await customerFor(tx, me, tenantId, b.customer_id, b.customer_name);
+      const o = await tx.one('UPDATE ad_orders SET customer_name=$1, customer_info=$2, brand_user_id=$3, discount_pct=$4, vat_pct=$5, valid_until=$6, note=$7, updated_at=now(), updated_by=$8, customer_id=$10 WHERE id=$9 RETURNING *',
+        [customer.name, b.customer_info, b.brand_user_id, b.discount_pct, b.vat_pct, b.valid_until, b.note, me.userId, id, customer.id]);
+      await this.write(tx, me, tenantId, id, b, customer, before.customer_id);
       await audit(tx, me, 'update', 'ad_order', id, before, { ...o, items: b.items });
       return this.read(tx, me, tenantId, id);
     });
@@ -174,6 +180,7 @@ export class OrderController {
       const items = await tx.rows('SELECT id, name, campaign_id FROM ad_order_items WHERE order_id = $1', [id]);
       const next: Row[] = items.map((i) => ({ ...i, campaign_id: want.has(i.id) ? want.get(i.id)! : i.campaign_id }));
       await this.checkCampaigns(tx, id, next.map((i) => i.campaign_id));
+      await claimCampaigns(tx, me, next.map((i) => i.campaign_id), await customerFor(tx, me, tenantId, o.customer_id, o.customer_name));
       for (const i of next) await tx.count('UPDATE ad_order_items SET campaign_id = $2 WHERE id = $1', [i.id, i.campaign_id]);
       await audit(tx, me, 'update', 'ad_order', id, { code: o.code, items }, { code: o.code, items: next });
       return this.read(tx, me, tenantId, id);
@@ -184,7 +191,11 @@ export class OrderController {
     return inTenant(me, async (tx, tenantId) => {
       const o = await this.load(tx, id);
       if (!NEXT[o.status]!.includes(b.status)) throw new Problem(409, 'BAD_STATUS', 'Không chuyển được sang trạng thái này');
-      if (o.status === 'cancelled') await this.checkCampaigns(tx, id, (await tx.rows('SELECT campaign_id FROM ad_order_items WHERE order_id = $1', [id])).map((i) => i.campaign_id));
+      if (o.status === 'cancelled') {
+        const ids = (await tx.rows('SELECT campaign_id FROM ad_order_items WHERE order_id = $1', [id])).map((i) => i.campaign_id);
+        await this.checkCampaigns(tx, id, ids);
+        await claimCampaigns(tx, me, ids, await customerFor(tx, me, tenantId, o.customer_id, o.customer_name));
+      }
       const next = await tx.one(`UPDATE ad_orders SET status = $2, accepted_at = CASE WHEN $2 = 'accepted' THEN now() ELSE accepted_at END, updated_at = now(), updated_by = $3 WHERE id = $1 RETURNING *`, [id, b.status, me.userId]);
       await audit(tx, me, 'status', 'ad_order', id, { code: o.code, status: o.status }, { code: o.code, status: next!.status });
       return this.read(tx, me, tenantId, id);

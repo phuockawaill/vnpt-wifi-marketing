@@ -13,10 +13,10 @@ export type Levels = Record<string, Level>;
 interface Module { id: string; name: string; view?: string[]; edit?: string[] }
 const UNIT: Module[] = [
   { id: 'report', name: 'Tổng quan, báo cáo', view: ['report:read'] },
-  { id: 'ads', name: 'Chiến dịch, trang quảng cáo', view: ['campaign:read', 'creative:read'], edit: ['campaign:write', 'creative:write', 'location:read', 'network:read'] },
+  { id: 'ads', name: 'Chiến dịch, trang quảng cáo', view: ['campaign:read', 'creative:read'], edit: ['customer:read', 'customer:write', 'campaign:write', 'creative:write', 'location:read', 'network:read'] },
   { id: 'approve', name: 'Duyệt trang quảng cáo', edit: ['creative:approve', 'creative:read'] },
   { id: 'voucher', name: 'Voucher', view: ['voucher:read'], edit: ['voucher:write', 'location:read'] },
-  { id: 'order', name: 'Đơn và gói quảng cáo', view: ['order:read'], edit: ['order:write', 'campaign:read', 'location:read'] },
+  { id: 'order', name: 'Đơn và gói quảng cáo', view: ['order:read', 'customer:read'], edit: ['order:write', 'customer:write', 'campaign:read', 'location:read'] },
   { id: 'revenue', name: 'Đối soát', view: ['revenue:read'] },
   { id: 'guest', name: 'Khách, nhóm khách', view: ['guest:read', 'location:read'], edit: ['guest:write', 'campaign:read'] },
   { id: 'export', name: 'Xuất danh sách khách', edit: ['guest:export', 'guest:read', 'location:read'] },

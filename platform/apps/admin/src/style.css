@@ -109,6 +109,7 @@ label { font-weight: 600; font-size: 14px; }
 .picker ul { position: absolute; z-index: 3; left: 0; right: 0; top: calc(100% + 4px); max-height: 240px; overflow-y: auto; background: var(--surface); border: 1px solid #a9b7c7; border-radius: 8px; box-shadow: 0 8px 24px rgb(16 37 63 / .18); }
 .picker li button { width: 100%; padding: 8px 12px; border: 0; border-radius: 0; background: none; color: inherit; text-align: left; font-weight: 400; }
 .picker li button:hover, .picker li button:focus-visible { background: var(--wash); outline-offset: -2px; }
+.picker li button.new { font-weight: 600; color: var(--accent); border-top: 1px solid var(--line); } .picker li p { padding: 0 12px 8px; }
 .picker li.empty { padding: 8px 12px; color: var(--soft); }
 .file input { margin-top: 6px; }
 .copy { display: flex; gap: 8px; align-items: start; }
@@ -279,3 +280,4 @@ body:has(.shell) .infobar { left: 248px; } .shell > main { padding-bottom: 84px;
 .net { border-top: 1px solid var(--line); } .net:first-of-type { margin-top: 8px; border-top: 0; } .net-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 12px 8px; border: 0; border-radius: 8px; text-align: left; color: var(--ink); background: none; } .net-head:hover, .net-head[aria-expanded="true"] { background: var(--wash); } .net-head small { display: block; font-weight: 400; }
 .net-body { padding: 0 8px 16px; } .dry { margin-top: 12px; } .dry .buttons { align-items: center; flex-wrap: wrap; }
 @media (max-width: 1100px) { .ready { grid-template-columns: 1fr; } }
+.facts.card { gap: 14px 24px; padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; } .facts.card dt { color: var(--soft); } .facts.card dd { white-space: pre-line; }

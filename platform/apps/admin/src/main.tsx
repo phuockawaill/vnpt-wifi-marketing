@@ -9,6 +9,7 @@ import { Reports } from './dashboard';
 import { UnitHome } from './home';
 import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from './marketing';
 import { Care } from './care';
+import { CustomerPage, Customers } from './customers';
 import { CareRules } from './care-rules';
 import { Incidents } from './incidents';
 import { Readiness } from './readiness';
@@ -77,7 +78,7 @@ const SYSTEM_MENU: Menu = [
 const WORK_MENU: Menu = [
   ['Tổng quan', [['/', 'Tổng quan', 'report:read'], ['/reports', 'Báo cáo chi tiết', 'report:read']]],
   ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
-  ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
+  ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/customers', 'Khách hàng quảng cáo', 'customer:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
   ['Khách hàng', [['/loyalty', 'Khách quay lại', 'guest:read'], ['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write'], ['/care-rules', 'Tin tự động', 'care:write']]],
   ['Điểm phát WiFi', [['/incidents', 'Sự cố', 'location:read'], ['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read'], ['/readiness', 'Sẵn sàng vận hành', 'network:read']]],
 ];
@@ -140,7 +141,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
     ? { '/': <SystemHome onChoose={go} units={tenants} tenants={has('tenant:read')} />, '/tenants': <Tenants me={me} units={tenants} onChoose={go} onChanged={loadTenants} />, '/users': <Users me={me} units={tenants} />, '/access-groups': <AccessGroups me={me} />, '/audit': <Audit me={me} /> }
     : {
       '/': me.role === 'brand' ? <BrandHome /> : me.role === 'location_owner' ? <OwnerHome /> : <UnitHome me={me} />, '/reports': <Reports me={me} />,
-      '/orders': <Orders me={me} />, '/packages': <Packages />, '/revenue': <Revenue me={me} />, '/map': <PlacesOnMap me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
+      '/orders': <Orders me={me} />, '/customers': <Customers me={me} />, '/packages': <Packages />, '/revenue': <Revenue me={me} />, '/map': <PlacesOnMap me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
       '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/care-rules': <CareRules />, '/loyalty': <Loyalty me={me} />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
       '/networks': <Networks me={me} />, '/incidents': <Incidents me={me} />, '/readiness': <Readiness me={me} />, '/users': <Users me={me} units={[]} />, '/access-groups': <AccessGroups me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations me={me} />, '/audit': <Audit me={me} />,
     };
@@ -163,6 +164,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
         <Routes>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
           {!system && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}
+          {!system && has('customer:read') && <Route path="/customers/:id" element={<CustomerPage me={me} />} />}
           {!system && has('order:read') && <Route path="/orders/:id" element={<OrderPage me={me} />} />}
           {!system && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}
           <Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
