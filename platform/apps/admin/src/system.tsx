@@ -43,7 +43,7 @@ export function SystemHome({ onChoose, units, tenants: manage }: { onChoose: (id
           <section className="chart"><h2>Tình trạng máy chủ</h2><ul className="feed">
             <li><span>Chạy liên tục</span><span className="strong">{since(data.uptime_seconds)}</span></li>
             <li><span>Dung lượng dữ liệu</span><span className="strong">{size(data.database_bytes)}</span></li>
-            <li><span>Gửi email</span>{state(data.mail_ready, 'Đã cấu hình', 'Chưa cấu hình')}</li>
+            {data.server.map((s: Row) => <li key={s.name} title={s.text}><span>{s.name}</span><Tag kind={s.level}>{s.level === 'ok' ? 'Đạt' : s.level === 'warn' ? 'Cần xem' : 'Chưa đạt'}</Tag></li>)}
             <li><span>Super Admin bật hai lớp</span>{state(!data.admins.without_two_factor, 'Đủ', `${num(data.admins.total - data.admins.without_two_factor)} trên ${num(data.admins.total)}`)}</li></ul>
             {data.vendors.length > 0 && <><h2 className="next">Hãng thiết bị</h2><ul className="feed">{data.vendors.map((v: Row) => <li key={v.vendor}><span>{v.name}</span><span className="strong">{num(v.aps)} AP, {num(v.networks)} mạng</span></li>)}</ul></>}</section>
         </div>

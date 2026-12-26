@@ -16,6 +16,8 @@ import { AuthController } from './auth.js';
 import { TwoFactorController } from './two-factor.js';
 import { ensureFirstAdmin } from './bootstrap-admin.js';
 import { CampaignController } from './campaigns.js';
+import { startDeviceLog } from './device-log.js';
+import { ReadinessController } from './readiness.js';
 import { config, isHttps } from './config.js';
 import { CreativeController } from './creatives.js';
 import { asSystem, migrate, pool } from './db.js';
@@ -64,7 +66,7 @@ class RootController {
 }
 
 @Module({
-  controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, PartnerController, AccessGroupController, NetworkController, LocationController,
+  controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, PartnerController, AccessGroupController, NetworkController, ReadinessController, LocationController,
     AccessPointController, DashboardController, IncidentController, SearchController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
     GuestController, VoucherController, DomainController, DomainPublicController, SettingsController, ShareController, SharedController, AttentionController,
     SocialController, CareController, CareRuleController, LoyaltyController, StopController, SegmentController, OrderController, RevenueController, ReportMailController, ApiKeyController, WebhookController],
@@ -125,6 +127,7 @@ if (existsSync(admin)) {
 }
 
 await app.listen(config.PORT);
+const stopDeviceLog = await startDeviceLog();
 const stopJobs = startJobs();
 const stopRadius = startRadius();
 console.log(`WiFi Marketing đang chạy: ${config.PUBLIC_URL}/admin/`);
@@ -138,6 +141,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     stopRadius();
     await app.close();
     await events.stop(); // ghi nốt sự kiện còn trong hàng đợi
+    await stopDeviceLog();
     await pool.end();
     process.exit(0);
   });

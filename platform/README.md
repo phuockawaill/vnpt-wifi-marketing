@@ -56,9 +56,12 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
   | MikroTik | RADIUS, hoặc API RouterOS 7 (không đặt được tốc độ) | thời gian, tốc độ, dung lượng | giả lập |
   | CoovaChilli, OpenWrt | RADIUS | thời gian, tốc độ, dung lượng | giả lập |
   | Aruba, Cisco Catalyst 9800, Ruckus, Cambium, Fortinet | RADIUS | thời gian | giả lập |
+  | Grandstream | RADIUS | thời gian, tốc độ | giả lập |
   | Router chuẩn WiFiDog | WiFiDog | thời gian, dung lượng | giả lập |
 
   "Giả lập" là thử với máy giả viết theo tài liệu của hãng. RADIUS được thử bằng `radclient` của FreeRADIUS.
+- Trang Sẵn sàng vận hành: nêu điều còn thiếu của máy chủ và từng Wifi Network, có nút chạy thử trọn đường của một khách mà không ghi vào báo cáo.
+- AP chuẩn WiFiDog báo sống mỗi phút; im quá 10 phút thì tự mở sự cố. Thời gian và dung lượng do thiết bị báo được lưu 90 ngày, không kèm thông tin khách.
 - Máy chủ RADIUS đi kèm (xác thực và accounting, PAP và CHAP), mỗi mạng một khóa chung riêng. Bật bằng `RADIUS_PORT`; không chạy được trên Render vì ở đó chỉ có HTTP.
 - UniFi, Meraki: lấy danh sách AP từ thiết bị điều khiển. UniFi, Omada, Meraki, MikroTik (API): kiểm tra kết nối 5 phút một lần, hỏng ba lần liên tiếp thì báo ở mục Cần chú ý.
 - Liên kết công khai có hạn: xem trước trang quảng cáo (7 ngày), số liệu tổng hợp của chiến dịch (30 ngày), thu hồi được.
@@ -90,7 +93,7 @@ Dừng bằng `docker compose down`. Dữ liệu vẫn còn cho lần chạy sau
 ## Chưa có
 
 - Trang quảng cáo HTML tải lên.
-- API quản lý của Ruijie Cloud (lấy danh sách AP, trạng thái): chưa có tài liệu công khai, cần Ruijie cấp.
+- API quản lý của Ruijie Cloud đã viết xong phần lấy danh sách AP và trạng thái, nhưng chưa gọi thử bằng App ID thật. App ID do Ruijie cấp, xin qua service_rj@ruijienetworks.com.
 - Ngắt phiên đang chạy khi thu hồi voucher hoặc hết dung lượng.
 - Redis, ClickHouse, tài liệu OpenAPI, giao diện quản trị tiếng Anh.
 

@@ -3,7 +3,8 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 import { portalTokenKey } from '../crypto.js';
 import { httpUrl, normalizeMac } from '../util.js';
-import { ago, heard, sinceStart } from './heard.js';
+import { ago, heard, working } from './heard.js';
+import { hasRuijieApi, ruijieApiFields, ruijieDevices } from './ruijie-api.js';
 import type { ControllerAdapter } from './types.js';
 
 /**
@@ -34,13 +35,25 @@ export function tokenAllows(networkKey: string, rawMac: unknown, token: unknown,
   return body.readUInt32BE(0) * 1000 > now && (!quota || usedBytes < quota);
 }
 
+/** AP chuẩn WiFiDog tự gọi tới, nên xem các lượt gọi là biết đang vướng ở bước nào. */
+function checkCalls(networkKey: string) {
+  const s = heard(networkKey);
+  if (!s) return { ok: false, message: 'Chưa có AP nào gọi tới. Hãy cho một điện thoại vào WiFi rồi kiểm tra lại' };
+  const who = s.device ? ` Thiết bị: ${s.device}.` : '';
+  if (s.auth) return { ok: true, message: `${working(s.auth)}. AP hỏi xác nhận khách: ${ago(s.auth)}.${who}` };
+  if (s.login) return { ok: false, message: `Khách đã thấy trang chào (${ago(s.login)}) nhưng AP chưa hỏi xác nhận, nên chưa mở mạng.${who} Xem bước cuối trong Hướng dẫn` };
+  return { ok: true, message: `AP đã liên lạc được với máy chủ (${ago(s.ping!)}).${who} Chưa có khách nào mở trang chào` };
+}
+
 export const ruijieCloud: ControllerAdapter = {
   id: 'ruijie-cloud',
   displayName: 'Ruijie Cloud',
   tested: 'partial',
   limits: { time: true, speed: false, quota: true },
   portalPath: 'wifidog',
-  configFields: [],
+  configFields: ruijieApiFields,
+  monitored: hasRuijieApi,
+  devices: (cfg, signal) => ruijieDevices(cfg, signal),
   parseRedirect: (q) => {
     const port = Number(q.gw_port);
     // Chỉ nhận địa chỉ IP, để không ai mượn cổng khách chuyển người dùng sang trang lạ.
@@ -54,17 +67,15 @@ export const ruijieCloud: ControllerAdapter = {
     if (!ctx.loginUrl || !ctx.clientMac) return { ok: false, errorCode: 'NOT_FROM_DEVICE' };
     return { ok: true, mode: 'browser_get', url: `${ctx.loginUrl}?token=${issueToken(networkKey, ctx.clientMac, grant.durationMin, grant.quotaMb)}` };
   },
-  async verify(_cfg, _signal, networkKey) {
-    const s = heard(networkKey);
-    if (!s) return { ok: false, message: `Chưa có AP nào gọi tới, tính từ khi máy chủ khởi động (${sinceStart()}). Hãy cho một điện thoại vào WiFi rồi kiểm tra lại` };
-    const who = s.device ? ` Thiết bị: ${s.device}.` : '';
-    if (s.auth) return { ok: true, message: `Đang hoạt động. AP hỏi xác nhận khách: ${ago(s.auth)}.${who}` };
-    if (s.login) return { ok: false, message: `Khách đã thấy trang chào (${ago(s.login)}) nhưng AP chưa hỏi xác nhận, nên chưa mở mạng.${who} Xem bước cuối trong Hướng dẫn` };
-    return { ok: true, message: `AP đã liên lạc được với máy chủ (${ago(s.ping!)}).${who} Chưa có khách nào mở trang chào` };
+  async verify(cfg, signal, networkKey) {
+    const calls = checkCalls(networkKey);
+    if (!hasRuijieApi(cfg)) return calls;
+    const list = await ruijieDevices(cfg, signal);
+    return { ok: calls.ok, message: `Ruijie Cloud có ${list.length} AP, ${list.filter((d) => d.online).length} đang hoạt động. ${calls.message}` };
   },
   walledGarden: () => [],
   setupSteps: (portalUrl) => [
-    'Ở đây, tạo địa điểm và khai báo AP bằng địa chỉ MAC ghi trên tem của AP.',
+    'Ở đây, tạo địa điểm và khai báo AP bằng địa chỉ MAC ghi trên tem của AP. Có App ID thì bấm Lấy AP từ thiết bị.',
     'Trên Ruijie Cloud, xem firmware của AP. RG-AP720-L cần bản 11.1(9)B1P30: bản B1P14 không nhận cấu hình trang chào ngoài, Config Status báo Synchronize Failed. Nâng ở Maintenance, Upgrade; AP mất sóng vài phút.',
     'Trên cloud.ruijienetworks.com, mở dự án có AP, vào Device Config, Wireless, SSID. Tạo SSID cho khách, để mở, không đặt mật khẩu.',
     'Vào Auth & Accounts, Authentication, Captive Portal, bấm Add Captive Portal. Đặt tên bất kỳ, Policy Mode chọn External, chọn đúng SSID vừa tạo. Nếu có mục Authentication Device thì chọn Ruijie Enterprise AP.',
@@ -84,6 +95,9 @@ export const wifidog: ControllerAdapter = {
   ...ruijieCloud,
   id: 'wifidog',
   displayName: 'WiFiDog',
+  configFields: [],
+  monitored: undefined,
+  devices: undefined,
   tested: 'simulated',
   setupSteps: (portalUrl) => {
     const u = new URL(portalUrl);

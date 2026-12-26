@@ -11,6 +11,7 @@ import { Campaigns, Guests, PrintVouchers, Segments, Settings, Vouchers } from '
 import { Care } from './care';
 import { CareRules } from './care-rules';
 import { Incidents } from './incidents';
+import { Readiness } from './readiness';
 import { Integrations } from './integrations';
 import { QuickSearch } from './search';
 import { SystemHome } from './system';
@@ -78,7 +79,7 @@ const WORK_MENU: Menu = [
   ['Quảng cáo', [['/campaigns', 'Chiến dịch', 'campaign:read'], ['/creatives', 'Trang quảng cáo', 'creative:read'], ['/vouchers', 'Voucher', 'voucher:read']]],
   ['Kinh doanh', [['/orders', 'Đơn quảng cáo', 'order:read'], ['/packages', 'Gói quảng cáo', 'order:write'], ['/revenue', 'Đối soát', 'revenue:read']]],
   ['Khách hàng', [['/loyalty', 'Khách quay lại', 'guest:read'], ['/guests', 'Danh sách khách', 'guest:read'], ['/segments', 'Nhóm khách', 'guest:read'], ['/care', 'Gửi tin', 'care:write'], ['/care-rules', 'Tin tự động', 'care:write']]],
-  ['Điểm phát WiFi', [['/incidents', 'Sự cố', 'location:read'], ['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read']]],
+  ['Điểm phát WiFi', [['/incidents', 'Sự cố', 'location:read'], ['/map', 'Bản đồ WiFi', 'location:read'], ['/locations', 'Địa điểm', 'location:read'], ['/access-points', 'Thiết bị phát (AP)', 'location:read'], ['/networks', 'Wifi Network', 'network:read'], ['/readiness', 'Sẵn sàng vận hành', 'network:read']]],
 ];
 const UNIT_ADMIN_MENU: Menu = [['Quản trị đơn vị', [['/users', 'Người dùng', 'user:read'], ['/access-groups', 'Nhóm quyền', 'user:write'], ['/settings', 'Cấu hình', 'settings:write'], ['/integrations', 'Kết nối phần mềm', 'integration:write'], ['/audit', 'Nhật ký', 'audit:read']]]];
 
@@ -141,7 +142,7 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
       '/': me.role === 'brand' ? <BrandHome /> : me.role === 'location_owner' ? <OwnerHome /> : <UnitHome me={me} />, '/reports': <Reports me={me} />,
       '/orders': <Orders me={me} />, '/packages': <Packages />, '/revenue': <Revenue me={me} />, '/map': <PlacesOnMap me={me} />, '/campaigns': <Campaigns me={me} />, '/creatives': <Creatives me={me} />, '/vouchers': <Vouchers me={me} />,
       '/guests': <Guests me={me} />, '/segments': <Segments me={me} />, '/care': <Care />, '/care-rules': <CareRules />, '/loyalty': <Loyalty me={me} />, '/locations': <Locations me={me} />, '/access-points': <AccessPoints me={me} />,
-      '/networks': <Networks me={me} />, '/incidents': <Incidents me={me} />, '/users': <Users me={me} units={[]} />, '/access-groups': <AccessGroups me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations me={me} />, '/audit': <Audit me={me} />,
+      '/networks': <Networks me={me} />, '/incidents': <Incidents me={me} />, '/readiness': <Readiness me={me} />, '/users': <Users me={me} units={[]} />, '/access-groups': <AccessGroups me={me} />, '/settings': <Settings onBrand={onBrand} />, '/integrations': <Integrations me={me} />, '/audit': <Audit me={me} />,
     };
   const shown = mine.flatMap(([, menu]) => menu.flatMap(([, links]) => links));
   return (

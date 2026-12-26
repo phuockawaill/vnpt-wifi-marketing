@@ -3,6 +3,7 @@ import { Controller, Get, Param, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { noteCall } from './adapters/heard.js';
 import { tokenAllows } from './adapters/ruijie-cloud.js';
+import { noteAlive, noteUsage } from './device-log.js';
 import { Public } from './http.js';
 import { findNetwork } from './portal-cache.js';
 
@@ -24,10 +25,18 @@ export class WifidogController {
   /** AP hỏi khách có được dùng mạng không, lúc đăng nhập và định kỳ sau đó. */
   @Get('auth')
   async auth(@Param('key') key: string, @Query() q: Record<string, unknown>, @Res() res: Response) {
-    const used = (Number(q.incoming) || 0) + (Number(q.outgoing) || 0);
-    const ok = tokenAllows(key, q.mac, q.token, used);
+    const down = Math.max(0, Number(q.incoming) || 0), up = Math.max(0, Number(q.outgoing) || 0);
+    const ok = tokenAllows(key, q.mac, q.token, down + up);
     // Chỉ ghi nhận khi mã đúng, để người ngoài không làm sai kết quả kiểm tra.
-    if (ok) noteCall(key, 'auth', `gw_id ${text(q.gw_id)}`);
+    if (ok) {
+      noteCall(key, 'auth', `gw_id ${text(q.gw_id)}`);
+      // AP không phải chờ phần ghi số liệu này.
+      void findNetwork(key).then((n) => {
+        if (!n) return;
+        if (q.gw_id) noteAlive(n as { id: string; tenant_id: string }, q.gw_id);
+        noteUsage(n as { id: string; tenant_id: string }, text(q.token), { seconds: 0, down, up, ended: q.stage === 'logout' });
+      }, () => {});
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.type('text/plain').send(`Auth: ${ok ? 1 : 0}\n`);
   }
@@ -35,7 +44,11 @@ export class WifidogController {
   @Get('ping')
   async ping(@Param('key') key: string, @Query() q: Record<string, unknown>, @Res() res: Response) {
     // Mạng đã xóa hay CSDL lỗi vẫn trả lời, để AP không coi máy chủ là hỏng.
-    if (await findNetwork(key).catch(() => null)) noteCall(key, 'ping', `gw_id ${text(q.gw_id)}`);
+    const n = await findNetwork(key).catch(() => null);
+    if (n) {
+      noteCall(key, 'ping', `gw_id ${text(q.gw_id)}`);
+      noteAlive(n as { id: string; tenant_id: string }, q.gw_id);
+    }
     res.type('text/plain').send('Pong');
   }
 

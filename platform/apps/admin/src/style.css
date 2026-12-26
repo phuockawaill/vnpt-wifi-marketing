@@ -274,3 +274,8 @@ body:has(.shell) .infobar { left: 248px; } .shell > main { padding-bottom: 84px;
 @media print { .stats > div, .table, .chart, .panel { box-shadow: none; } .shell > main { padding: 0; } }
 @media (min-width: 901px) and (max-width: 1250px) { .stats:not(.four, .three, .two, .even) { grid-template-columns: repeat(3, 1fr); } .stats:not(.four, .three, .two, .even) > .lead { grid-column: span 2; } }
 .row > button.link { flex: none; }
+/* Sẵn sàng vận hành */
+.ready { display: grid; grid-template-columns: 1fr 1.4fr; gap: 20px; align-items: start; } .checks li { align-items: flex-start; } .checks small { display: block; margin-top: 2px; } .checks .tag { flex: none; }
+.net { border-top: 1px solid var(--line); } .net:first-of-type { margin-top: 8px; border-top: 0; } .net-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; padding: 12px 8px; border: 0; border-radius: 8px; text-align: left; color: var(--ink); background: none; } .net-head:hover, .net-head[aria-expanded="true"] { background: var(--wash); } .net-head small { display: block; font-weight: 400; }
+.net-body { padding: 0 8px 16px; } .dry { margin-top: 12px; } .dry .buttons { align-items: center; flex-wrap: wrap; }
+@media (max-width: 1100px) { .ready { grid-template-columns: 1fr; } }

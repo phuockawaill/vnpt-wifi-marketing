@@ -129,6 +129,26 @@ export const cisco = make({
     'Thêm các tên miền ở trên vào URL Filter kiểu pre-auth của WLAN.', TRY],
 });
 
+/** https://documentation.grandstream.com/knowledge-base/external-captive-portal-api-guide/ */
+export const grandstream = make({
+  id: 'grandstream', displayName: 'Grandstream',
+  limits: { time: true, speed: true, quota: false },
+  parseRedirect: (q) => ({
+    clientMac: normalizeMac(q.client_mac), apMac: normalizeMac(q.ap_mac), ssid: q.ssid ?? '', clientIp: '', loginUrl: httpUrl(q.login_url), originalUrl: httpUrl(q.orig_url),
+  }),
+  form(ctx, a, cfg, key) {
+    const u = ctx.loginUrl ? new URL(ctx.loginUrl) : null;
+    if (!u || !loginHost(u.hostname, cfg.login_host)) return null;
+    u.search = String(new URLSearchParams({ ...a, redirect: connectedUrl(key, ctx) }));
+    return { ok: true, mode: 'browser_get', url: u.href };
+  },
+  setupSteps: (url) => [DECLARE, 'AP cần firmware 1.0.11.8 trở lên.', RADIUS,
+    `Trong GWN Manager hoặc GWN Cloud, vào Captive Portal, Policy, thêm một policy dùng External Portal Server, địa chỉ nhập ${url}`,
+    'Trong policy đó, chọn RADIUS Profile vừa tạo và bật RADIUS Accounting nếu có.',
+    'Thêm các tên miền ở trên vào Pre Authentication Rules, để khách mở được trang chào.',
+    'Mở mạng WiFi cho khách, để mở, bật Captive Portal và chọn policy vừa tạo.', TRY],
+});
+
 /** https://coova.github.io, cách mã hóa mật khẩu theo giao thức UAM của ChilliSpot. */
 export function uamPassword(password: string, challenge: string, secret: string) {
   const key = createHash('md5').update(Buffer.from(challenge, 'hex')).update(secret).digest();

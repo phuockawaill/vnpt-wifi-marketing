@@ -6,7 +6,7 @@ import { period, series, totals } from './dashboard.js';
 import { asSystem } from './db.js';
 import { Need, valid } from './http.js';
 import { AP_ON } from './locations.js';
-import { mailReady } from './mail.js';
+import { serverSteps } from './readiness.js';
 import { FAILURES_TO_WARN } from './state.js';
 import { licenseState } from './tenants.js';
 
@@ -16,7 +16,8 @@ const TIMEZONE = 'Asia/Ho_Chi_Minh';
 @Controller('api/v1/system')
 export class SystemController {
   @Need('system:read') @Get('overview')
-  overview(@Query(valid(period)) { days }: z.output<typeof period>) {
+  async overview(@Query(valid(period)) { days }: z.output<typeof period>) {
+    const server = await serverSteps();
     return asSystem(async (tx) => {
       const tenants = await tx.rows(
         `WITH e AS (SELECT tenant_id, count(*) FILTER (WHERE type = 'auth_success') AS connections, count(*) FILTER (WHERE type = 'auth_error') AS errors
@@ -39,7 +40,7 @@ export class SystemController {
         ...await totals(tx, TIMEZONE, days), series: await series(tx, TIMEZONE, days),
         tenants: tenants.map((t) => ({ ...t, license: licenseState(t.days_left) })),
         vendors: vendors.map((v) => ({ ...v, name: adapters.get(v.vendor)?.displayName ?? v.vendor })),
-        admins, mail_ready: mailReady, database_bytes: bytes, uptime_seconds: Math.floor(process.uptime()),
+        admins, server, database_bytes: bytes, uptime_seconds: Math.floor(process.uptime()),
       };
     });
   }

@@ -97,6 +97,8 @@ async function authorize(n: Row, s: Session): Promise<AuthResult> {
   const cfg = fullConfig(n);
   let last: AuthResult = { ok: false, errorCode: 'UNREACHABLE' };
   for (let attempt = 0; attempt < 2; attempt++) {
+    // Khách vừa vào sóng thì bộ điều khiển có thể chưa thấy máy của khách ngay.
+    if (attempt) await new Promise((r) => setTimeout(r, 800));
     const signal = AbortSignal.timeout(adapter.timeoutMs ?? AUTHORIZE_MS);
     try {
       last = await adapter.authorize(cfg, s.ctx, s.grant, signal, s.key);
@@ -125,7 +127,7 @@ function needCarrier(block: { carrier: '' | Carrier }, raw: string) {
 }
 
 /** Mọi lỗi ở phần quảng cáo đều không được chặn khách ra Internet: lỗi hay chậm thì trả về null. */
-async function pickAd(n: Row, place: Omit<Place, 'network_id'>, device: string, ua: ReturnType<typeof parseUserAgent>) {
+export async function pickAd(n: Row, place: Omit<Place, 'network_id'>, device: string, ua: ReturnType<typeof parseUserAgent>) {
   if (!n.licensed) return null;
   const work = async () => {
     const list = await activeCampaigns(n.tenant_id, n.timezone);
@@ -173,7 +175,7 @@ async function brandOf(key: string) {
 export class PortalController {
   // Khách cùng một địa điểm thường ra Internet chung một IP, nên giới hạn chặt theo thiết bị và nới theo IP.
   private readonly perDevice = new RateLimit(30, 60_000);
-  private readonly perIp = new RateLimit(1200, 60_000);
+  private readonly perIp = new RateLimit(3000, 60_000);
   private readonly wrongVouchers = new RateLimit(30, 10 * 60_000);
 
   @Get('p/:key')

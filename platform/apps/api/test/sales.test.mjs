@@ -10,7 +10,7 @@ const order = (o = {}) => ({ customer_name: 'Công ty A', valid_until: day(30), 
   items: [{ name: 'Lượt xem', pricing: 'cpm', unit_price: 50_000, quantity: 1000, campaign_id: campaign.id }], ...o });
 
 before(async () => {
-  s = await start({ port: 18097 });
+  s = await start({ port: 18099 });
   t = await s.tenant('banhang');
   brand = await s.user(t.id, 'bh-nhanhang', 'brand');
   owner = await s.user(t.id, 'bh-chu', 'location_owner');

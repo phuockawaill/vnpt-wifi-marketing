@@ -4,6 +4,7 @@ import { sendCareMessages } from './care.js';
 import { completeCampaigns } from './campaigns.js';
 import { asSystem } from './db.js';
 import { eraseInactive } from './guests.js';
+import { markSilent } from './device-log.js';
 import { checkDevices } from './health.js';
 import { recheckDomains } from './domains.js';
 import { watchIncidents } from './incidents.js';
@@ -47,10 +48,12 @@ const cleanUp = () => asSystem(async (tx) => {
   await tx.count(`DELETE FROM user_sessions WHERE expires_at < now() - interval '1 day' OR revoked_at < now() - interval '30 days'`);
   await tx.count(`DELETE FROM password_resets WHERE expires_at < now() - interval '1 day'`);
   await tx.count(`DELETE FROM otp_requests WHERE created_at < now() - interval '2 days'`);
+  await tx.count(`DELETE FROM device_sessions WHERE updated_at < now() - interval '90 days'`);
   await tx.count(`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`);
 });
 
 const watchDevices = () => checkDevices().catch((e) => console.error('Chưa kiểm tra được thiết bị:', e.message))
+  .then(() => markSilent())
   .then(watchIncidents).catch((e) => console.error('Chưa cập nhật được sự cố:', e.message));
 
 export function startJobs() {

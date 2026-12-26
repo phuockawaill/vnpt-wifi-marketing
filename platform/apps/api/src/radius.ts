@@ -5,6 +5,7 @@ import { noteCall } from './adapters/heard.js';
 import type { Grant } from './adapters/types.js';
 import { config } from './config.js';
 import { radiusKey } from './crypto.js';
+import { noteUsage } from './device-log.js';
 import { findNetwork } from './portal-cache.js';
 import { normalizeMac } from './util.js';
 
@@ -87,7 +88,12 @@ export async function answer(raw: Buffer): Promise<Buffer | null> {
   if (p[0] === 4) { // Accounting-Request
     const blank = Buffer.from(p);
     blank.fill(0, 4, 20);
-    return same(md5(blank, secret), authenticator) ? reply(5, p, secret, [], false) : null;
+    if (!same(md5(blank, secret), authenticator)) return null;
+    const num = (type: number) => { const v = get(type); return v?.length === 4 ? v.readUInt32BE(0) : 0; };
+    const status = num(40), id = get(44)?.toString('hex');
+    // 1 bắt đầu, 2 kết thúc, 3 giữa chừng. Input là dữ liệu khách gửi lên, Gigawords (52, 53) là phần trên 4 GB.
+    if (id && status >= 1 && status <= 3) noteUsage(n as { id: string; tenant_id: string }, `${username}|${nas}|${id}`, { seconds: num(46), down: num(53) * 2 ** 32 + num(43), up: num(52) * 2 ** 32 + num(42), ended: status === 2 });
+    return reply(5, p, secret, [], false);
   }
   if (p[0] !== 1) return null;
   const sign = list.find((a) => a.type === 80);
