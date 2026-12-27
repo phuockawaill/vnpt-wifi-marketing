@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { start } from './helpers.mjs';
@@ -140,6 +141,15 @@ test('một thiết bị bị giới hạn 30 yêu cầu mỗi phút, thiết b�
   assert.equal(last.status, 429);
   assert.ok(last.headers.get('retry-after'));
   assert.equal((await open(t.network.network_key, { client_mac: mac(7) })).status, 200);
+});
+
+test('trang chào chỉ cần một lượt tải, mã chạy trong trang khớp chính sách bảo mật', async () => {
+  const page = await s.call('GET', `/p/${t.network.network_key}`), html = page.body.toString(), csp = page.headers.get('content-security-policy');
+  assert.doesNotMatch(html, /<(script|link)[^>]+\/static\//);
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.equal(scripts.length, 2);
+  for (const x of scripts) assert.ok(csp.includes(`'sha256-${createHash('sha256').update(x).digest('base64')}'`));
+  assert.doesNotMatch(csp, /script-src[^;]*unsafe/);
 });
 
 test('CSDL ngừng: khách vẫn vào mạng từ bộ nhớ đệm, sự kiện được giữ lại và ghi sau', async () => {

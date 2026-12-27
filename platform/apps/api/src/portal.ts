@@ -2,6 +2,8 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 import { adapters, AuthResult, Grant, RedirectContext } from './adapters/index.js';
 import { noteCall } from './adapters/heard.js';
@@ -33,6 +35,12 @@ const AUTHORIZE_MS = 3000;
 /** Quá thời gian này mà chưa chọn được quảng cáo thì khách thấy trang kết nối mặc định. */
 const ADS_MS = 1500;
 const GID = 'gid';
+
+/** Kiểu dáng và mã chạy nằm sẵn trong trang chào: máy khách chưa có mạng, mỗi lượt tải thêm đều làm khách phải chờ. */
+const asset = (name: string) => readFileSync(path.join(import.meta.dirname, '..', 'public', name), 'utf8');
+const CSS = asset('portal.css');
+const SCRIPTS = [asset('render.js'), asset('portal.js')];
+const SCRIPT_CSP = `script-src 'self' ${SCRIPTS.map((x) => `'sha256-${createHash('sha256').update(x).digest('base64')}'`).join(' ')}`;
 
 const sessionBody = z.object({
   network_key: z.string().max(50),
@@ -170,6 +178,14 @@ async function brandOf(key: string) {
   return Promise.race([work, new Promise<null>((r) => { timer = setTimeout(r, ADS_MS, null); })]).catch(() => null).finally(() => clearTimeout(timer));
 }
 
+/** Đọc sẵn AP của khách trong lúc máy khách đang tải trang, để lượt mở phiên ngay sau đó không phải chờ. */
+async function warm(key: string, query: Record<string, unknown>) {
+  const n = await findNetwork(key);
+  const flat = Object.fromEntries(Object.entries(query).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  const mac = n && adapters.get(n.vendor)?.parseRedirect(flat).apMac;
+  if (mac) await findAp(n.id, mac);
+}
+
 @Public()
 @Controller()
 export class PortalController {
@@ -179,9 +195,10 @@ export class PortalController {
   private readonly wrongVouchers = new RateLimit(30, 10 * 60_000);
 
   @Get('p/:key')
-  async page(@Param('key') key: string, @Res() res: Response) {
-    const brand = await brandOf(key);
-    if (await usesPixels(key)) res.setHeader('Content-Security-Policy', `${res.getHeader('Content-Security-Policy')}; connect-src 'self' https:`);
+  async page(@Param('key') key: string, @Req() req: Request, @Res() res: Response) {
+    void warm(key, req.query).catch(() => {});
+    const [brand, pixels] = await Promise.all([brandOf(key), usesPixels(key)]);
+    res.setHeader('Content-Security-Policy', `${res.getHeader('Content-Security-Policy')}; ${SCRIPT_CSP}${pixels ? "; connect-src 'self' https:" : ''}`);
     res.setHeader('Cache-Control', 'no-store');
     res.type('html').send(`<!doctype html>
 <html lang="vi">
@@ -191,7 +208,7 @@ export class PortalController {
 <meta name="robots" content="noindex">
 <title>WiFi</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/portal.css">
+<style>${CSS}</style>
 </head>
 <body data-network="${escapeHtml(key)}"${brand ? ` style="--accent:${brand.brand_accent}"` : ''}>
 <main id="creative" hidden></main>
@@ -203,8 +220,7 @@ export class PortalController {
 </main>
 <footer hidden></footer>
 <noscript><p>Hãy bật JavaScript để kết nối WiFi. Please enable JavaScript to connect.</p></noscript>
-<script src="/static/render.js"></script>
-<script src="/static/portal.js"></script>
+${SCRIPTS.map((x) => `<script>${x}</script>`).join('\n')}
 </body>
 </html>`);
   }
