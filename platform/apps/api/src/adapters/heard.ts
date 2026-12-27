@@ -1,6 +1,6 @@
 // © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
 /** Lần gần nhất thiết bị gọi tới từng mạng, để người cài đặt biết đang vướng ở bước nào. device-log.ts ghi lại vào CSDL. */
-export interface Heard { login?: number; auth?: number; ping?: number; refused?: number; reason?: string; device?: string }
+export interface Heard { login?: number; auth?: number; ping?: number; refused?: number; reason?: string; device?: string; recent?: { at: number; what: string }[] }
 const heardFrom = new Map<string, Heard>();
 const changed = new Set<string>();
 
@@ -11,6 +11,14 @@ export function noteCall(networkKey: string, call: 'login' | 'auth' | 'ping' | '
   if (device) s.device = device.slice(0, 80);
   if (reason) s.reason = reason;
   heardFrom.set(networkKey, s);
+  changed.add(networkKey);
+}
+/** Nhật ký ngắn các lượt gọi của AP, kể cả lượt sai, để tìm lỗi lúc lắp đặt. Không ghi mã kết nối hay MAC của khách. */
+export function noteTrace(networkKey: string, what: string) {
+  const s = heardFrom.get(networkKey) ?? {};
+  const last = s.recent?.at(-1), at = Date.now();
+  s.recent = last?.what === what ? [...s.recent!.slice(0, -1), { at, what }] : [...(s.recent ?? []), { at, what: what.slice(0, 160) }].slice(-12);
+  if (!heardFrom.has(networkKey)) heardFrom.set(networkKey, s);
   changed.add(networkKey);
 }
 export const heard = (networkKey: string) => heardFrom.get(networkKey);

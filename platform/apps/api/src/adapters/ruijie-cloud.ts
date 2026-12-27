@@ -25,14 +25,19 @@ export function issueToken(networkKey: string, mac: string, durationMin: number,
   body.writeUInt32BE(quotaMb, 4);
   return Buffer.concat([body, sign(body, networkKey, mac)]).toString('base64url');
 }
-export function tokenAllows(networkKey: string, rawMac: unknown, token: unknown, usedBytes: number, now = Date.now()): boolean {
+export const tokenAllows = (networkKey: string, rawMac: unknown, token: unknown, usedBytes: number, now = Date.now()) => !whyRefused(networkKey, rawMac, token, usedBytes, now);
+/** Lý do từ chối, để người cài đặt biết sửa ở đâu. Rỗng = cho vào mạng. */
+export function whyRefused(networkKey: string, rawMac: unknown, token: unknown, usedBytes: number, now = Date.now()): string {
   const mac = normalizeMac(rawMac);
-  if (!mac || typeof token !== 'string' || !/^[\w-]{32}$/.test(token)) return false;
+  if (typeof token !== 'string' || !token) return 'AP không gửi kèm mã kết nối';
+  if (!/^[\w-]{32}$/.test(token)) return `mã kết nối bị đổi trên đường đi (dài ${token.length} ký tự)`;
+  if (!mac) return rawMac ? 'địa chỉ MAC của khách sai dạng' : 'AP không gửi địa chỉ MAC của khách';
   const data = Buffer.from(token, 'base64url');
   const body = data.subarray(0, 8);
-  if (!timingSafeEqual(data.subarray(8), sign(body, networkKey, mac))) return false;
+  if (!timingSafeEqual(data.subarray(8), sign(body, networkKey, mac))) return 'mã kết nối không khớp với điện thoại này';
   const quota = body.readUInt32BE(4) * 1_000_000;
-  return body.readUInt32BE(0) * 1000 > now && (!quota || usedBytes < quota);
+  if (body.readUInt32BE(0) * 1000 <= now) return 'khách đã hết thời gian';
+  return quota && usedBytes >= quota ? 'khách đã dùng hết dung lượng' : '';
 }
 
 /** AP chuẩn WiFiDog tự gọi tới, nên xem các lượt gọi là biết đang vướng ở bước nào. */
@@ -40,8 +45,10 @@ function checkCalls(networkKey: string) {
   const s = heard(networkKey);
   if (!s) return { ok: false, message: 'Chưa có AP nào gọi tới. Hãy cho một điện thoại vào WiFi rồi kiểm tra lại' };
   const who = s.device ? ` Thiết bị: ${s.device}.` : '';
+  const trace = s.recent?.length ? ` Các lượt gọi gần nhất: ${s.recent.slice(-6).map((r) => `${r.what} (${ago(r.at)})`).join('; ')}.` : '';
+  if (s.refused && s.refused > (s.auth ?? 0)) return { ok: false, message: `AP có hỏi xác nhận khách (${ago(s.refused)}) nhưng bị từ chối: ${s.reason}.${who}${trace}` };
   if (s.auth) return { ok: true, message: `${working(s.auth)}. AP hỏi xác nhận khách: ${ago(s.auth)}.${who}` };
-  if (s.login) return { ok: false, message: `Khách đã thấy trang chào (${ago(s.login)}) nhưng AP chưa hỏi xác nhận, nên chưa mở mạng.${who} Xem bước cuối trong Hướng dẫn` };
+  if (s.login) return { ok: false, message: `Khách đã thấy trang chào (${ago(s.login)}) nhưng AP chưa hỏi xác nhận, nên chưa mở mạng.${who}${s.ping ? ` AP có liên lạc với máy chủ ${ago(s.ping)}.` : ' AP cũng chưa từng tự liên lạc được với máy chủ.'}${trace} Xem bước cuối trong Hướng dẫn` };
   return { ok: true, message: `AP đã liên lạc được với máy chủ (${ago(s.ping!)}).${who} Chưa có khách nào mở trang chào` };
 }
 
