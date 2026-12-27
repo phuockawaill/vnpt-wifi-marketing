@@ -120,7 +120,8 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
-app.useStaticAssets(path.join(root, 'public'), { prefix: '/static/', maxAge: '1h' });
+// Tên các tệp này không đổi giữa hai bản, nên trình duyệt phải hỏi lại mỗi lần (chưa đổi thì nhận 304). Giữ bản cũ thì trang mới hiện sai hoặc trống.
+app.useStaticAssets(path.join(root, 'public'), { prefix: '/static/', setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') });
 if (existsSync(admin)) {
   app.useStaticAssets(admin, { prefix: '/admin/', index: false, setHeaders: (res, file) => {
     // Tên file trong assets có mã băm nên lưu lâu được.

@@ -68,12 +68,12 @@ export class SharedController {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WiFi Marketing</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="/static/portal.css">
+<link rel="stylesheet" href="/static/portal.css?v=3">
 </head>
 <body>
 <main id="creative"></main>
-<script src="/static/render.js"></script>
-<script src="/static/share.js"></script>
+<script src="/static/render.js?v=3"></script>
+<script src="/static/share.js?v=3"></script>
 </body>
 </html>`);
   }

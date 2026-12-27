@@ -536,6 +536,7 @@ test('mã tự viết: chạy trong khung cách ly, ảnh phải thuộc thư vi
   assert.match(csp, /^sandbox allow-scripts; default-src 'none'/);
   assert.ok(!/allow-same-origin|connect-src|\*/.test(csp));
   assert.match(csp, /form-action 'none'.*frame-ancestors 'self'/);
+  assert.equal((await s.call('GET', '/static/render.js')).headers.get('cache-control'), 'no-cache', 'bản mới phải tới trình duyệt ngay');
 });
 test('kết quả khảo sát: đủ phiếu, số tổng hợp, xuất Excel không kèm số điện thoại, đúng quyền, bỏ khách đã rút đồng ý', async () => {
   const page = await creative([{ type: 'survey', purpose: 'Thống kê', ask_gender: true, questions: [

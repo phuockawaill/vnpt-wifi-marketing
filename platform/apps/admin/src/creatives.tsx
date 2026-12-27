@@ -173,7 +173,7 @@ function Preview({ doc }: { doc: Row }) {
   const [, , w, h] = size;
   const scale = Math.min(1, room / w);
   return <section className="preview" aria-label="Xem trước"><div className="segments" role="group">{SIZES.map((s) => <button key={s[0]} type="button" aria-pressed={s === size} onClick={() => setSize(s)}>{s[1]}</button>)}</div>
-    <div ref={box}><div className="frame" style={{ width: w * scale, height: h * scale }}><iframe ref={ref} title="Trang khách sẽ thấy" src="/static/preview.html" style={{ width: w, height: h, transform: `scale(${scale})` }} /></div></div></section>;
+    <div ref={box}><div className="frame" style={{ width: w * scale, height: h * scale }}><iframe ref={ref} title="Trang khách sẽ thấy" src="/static/preview.html?v=3" style={{ width: w, height: h, transform: `scale(${scale})` }} /></div></div></section>;
 }
 
 export function CreativeEditor({ me }: { me: User }) {

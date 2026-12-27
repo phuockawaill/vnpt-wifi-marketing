@@ -79,18 +79,23 @@ const open = (key: string, q: string, field = '') => ({ key, label: q, type: 'te
 const skip = { type: 'connect', label: 'Bỏ qua, kết nối ngay' };
 const SATISFIED = ['Rất hài lòng', 'Hài lòng', 'Chưa hài lòng'];
 
-const CODE_HTML = `<section class="hero">
-  <p class="time" id="time"></p>
+/** Mẫu gộp cả ba loại mã trong ô HTML, để dán cả trang khác đè lên thì không còn sót CSS hay JavaScript của mẫu. */
+const CODE_HTML = `<style>
+  .hero { padding: 48px 24px; text-align: center; }
+  h1 { margin: 8px 0 12px; font-size: 32px; line-height: 1.2; }
+  button { width: 100%; margin-top: 28px; padding: 16px; border: 0; border-radius: 12px; font: inherit; font-weight: 700; color: #fff; background: var(--accent); }
+</style>
+
+<section class="hero">
+  <p id="time"></p>
   <h1>Chào mừng quý khách</h1>
   <p>Ghi lời giới thiệu của bạn ở đây.</p>
   <button data-wifi="connect">Kết nối Internet</button>
-</section>`;
-const CODE_CSS = `.hero { padding: 48px 24px; text-align: center; }
-.time { font-size: 15px; }
-h1 { margin: 8px 0 12px; font-size: 32px; line-height: 1.2; }
-button { width: 100%; margin-top: 28px; padding: 16px; border: 0; border-radius: 12px; font: inherit; font-weight: 700; color: #fff; background: var(--accent); }`;
-const CODE_JS = `var now = new Date();
-document.getElementById('time').textContent = now.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' });`;
+</section>
+
+<script>
+  document.getElementById('time').textContent = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' });
+</script>`;
 
 export const INDUSTRIES = {
   general: 'Dùng chung', cafe: 'Cà phê, nhà hàng', hotel: 'Khách sạn, lưu trú', hospital: 'Bệnh viện, phòng khám', government: 'Cơ quan nhà nước',
@@ -100,7 +105,7 @@ export const INDUSTRIES = {
 export const TEMPLATES = ([
   { id: 'simple', industry: 'general', name: 'Lời chào và nút kết nối', document: { blocks: [text('Chào mừng quý khách', { size: 'xl', bold: true }), text('Truy cập Internet miễn phí.'), { type: 'connect' }] } },
   { id: 'code', industry: 'general', name: 'Tự viết mã HTML', document: { background: '#eef4ff', text: '#15294d', accent: '#1f4fa3', blocks: [
-    { type: 'code', space: 0, html: CODE_HTML, css: CODE_CSS, js: CODE_JS }, { type: 'connect' }] } },
+    { type: 'code', space: 0, html: CODE_HTML }, { type: 'connect' }] } },
   { id: 'otp', industry: 'general', name: 'Đăng nhập bằng số điện thoại', document: { blocks: [
     text('Kết nối WiFi miễn phí', { size: 'l', bold: true }), { type: 'otp', purpose: 'Xác thực khách và gửi thông tin ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Kết nối không cần số điện thoại' }] } },
   { id: 'vinaphone', industry: 'general', name: 'Miễn phí cho thuê bao Vinaphone', document: { accent: '#0066b3', blocks: [

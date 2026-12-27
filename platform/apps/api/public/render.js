@@ -109,7 +109,7 @@ window.WifiRender = function (root, doc, o) {
     },
     // Mã đơn vị tự viết chạy trong khung cách ly. Trang này chỉ nhận từ khung: chiều cao, lượt bấm kết nối, liên kết cần mở.
     code: function (b) {
-      var f = el('iframe', { title: T.own }), height = Math.round(window.innerHeight * .7), step = 0, same = 0;
+      var f = el('iframe', { title: T.own }), height = Math.round(whole ? Math.max(320, window.innerHeight - 96) : window.innerHeight * .7), step = 0, same = 0;
       f.setAttribute('sandbox', 'allow-scripts'); f.src = '/static/code.html'; f.style.height = height + 'px';
       function on(e) {
         var m = e.data;
@@ -223,6 +223,9 @@ window.WifiRender = function (root, doc, o) {
   root.style.setProperty('--accent', doc.accent);
   root.style.color = doc.text;
   document.body.style.background = doc.background;
+  // Trang chỉ có mã tự viết: mã dùng gần hết màn hình, chừa chỗ cho dòng chính sách ở cuối.
+  var whole = doc.blocks.some(function (b) { return b.type === 'code'; }) && doc.blocks.every(function (b) { return b.type === 'code' || b.type === 'connect'; });
+  document.body.style.padding = whole ? '0 24px 20px' : ''; document.body.style.alignContent = whole ? 'start' : '';
   var blocks = doc.blocks, welcomed = false;
   // Khách quen không phải nhập lại: khối khảo sát, OTP, mạng xã hội đổi thành nút kết nối.
   if (o.returning) blocks = blocks.filter(function (b) {
