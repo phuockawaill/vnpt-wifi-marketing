@@ -519,3 +519,21 @@ test('nhiều sóng (SSID) trong một mạng, chiến dịch chọn sóng, ch�
   assert.deepEqual([theirs.status, theirs.body.title], [422, 'Có nơi áp dụng không còn tồn tại'], JSON.stringify(theirs.body));
   await stop(one); await stop(all);
 });
+test('mã tự viết: chạy trong khung cách ly, ảnh phải thuộc thư viện của đơn vị, vẫn cần một cách kết nối', async () => {
+  const code = { type: 'code', html: '<h1>Chào</h1><button data-wifi="connect">Vào mạng</button><script>alert(1)</script>', css: 'h1{color:red}', js: 'WiFi.place' };
+  const post = (blocks) => t.api('POST', `${P}/creatives`, { name: 'Mã', document: { blocks } });
+  assert.equal((await post([code])).status, 422, 'thiếu khối kết nối dự phòng');
+  assert.equal((await post([code, code, click])).status, 422);
+  assert.equal((await post([{ ...code, html: '  ' }, click])).status, 422);
+  assert.equal((await post([{ ...code, js: 'x'.repeat(40_001) }, click])).status, 422);
+  assert.equal((await post([{ ...code, html: '<img src="/media/01a2b713-4f60-72a3-b911-3ab37af29ec0/960">' }, click])).status, 422, 'ảnh không có trong thư viện');
+  const k = await campaign((await creative([code, click])).id, { priority: 10 });
+  const o = await open();
+  assert.deepEqual(o.creative.blocks[0].html, code.html);
+  assert.equal((await auth(o)).status, 200);
+  await stop(k);
+  const frame = await s.call('GET', '/static/code.html'), csp = frame.headers.get('content-security-policy');
+  assert.match(csp, /^sandbox allow-scripts; default-src 'none'/);
+  assert.ok(!/allow-same-origin|connect-src|\*/.test(csp));
+  assert.match(csp, /form-action 'none'.*frame-ancestors 'self'/);
+});

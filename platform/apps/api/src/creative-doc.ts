@@ -23,6 +23,8 @@ const question = z.object({
   field: z.enum(['', 'display_name', 'email', 'birth_year', 'birthday']).default(''),
 }).refine((q) => !['single', 'multi'].includes(q.type) || q.options.length >= 2, { path: ['options'], message: 'Câu hỏi chọn cần ít nhất 2 lựa chọn' });
 
+const CODE_MAX = 40_000, TOO_LONG = 'Mã dài quá 40.000 ký tự. Ảnh hãy đưa vào thư viện thay vì nhúng thẳng vào mã.';
+
 const block = z.discriminatedUnion('type', [
   z.object({ type: z.literal('image'), asset_id: z.uuid('Hãy chọn ảnh'), alt: z.string().max(200).default(''), width: z.number().int().min(20).max(100).default(100), ...style }),
   z.object({ type: z.literal('slides'), asset_ids: z.array(z.uuid()).min(2, 'Cần ít nhất 2 ảnh').max(6), seconds: z.number().int().min(2).max(15).default(4), ...style }),
@@ -30,6 +32,8 @@ const block = z.discriminatedUnion('type', [
   z.object({ type: z.literal('video'), asset_id: z.uuid('Hãy chọn video'), poster_id: z.uuid().nullable().default(null), wait_s: z.number().int().min(0).max(60).default(5), ...style }),
   z.object({ type: z.literal('countdown'), until: z.iso.datetime({ offset: true, message: 'Hãy chọn thời điểm kết thúc' }), text: z.string().max(200).default(''), ...style }),
   z.object({ type: z.literal('link'), label: label('Xem thêm'), url: z.string().refine((u) => httpUrl(u), 'Địa chỉ phải bắt đầu bằng http:// hoặc https://'), ...style }),
+  // Mã đơn vị tự viết. Chạy trong khung cách ly (public/code.html), nên không cần lọc nội dung ở đây.
+  z.object({ type: z.literal('code'), html: z.string().max(CODE_MAX, TOO_LONG).refine((x) => x.trim(), 'Hãy nhập mã HTML'), css: z.string().max(CODE_MAX, TOO_LONG).default(''), js: z.string().max(CODE_MAX, TOO_LONG).default(''), ...style }),
   z.object({ type: z.literal('connect'), label: label('Kết nối Internet'), ...style }),
   z.object({ type: z.literal('survey'), title: z.string().trim().max(200).default(''), label: label('Gửi và kết nối'), purpose, questions: z.array(question).min(1, 'Hãy thêm ít nhất một câu hỏi').max(10), ask_gender: z.boolean().default(false), ...style }),
   z.object({ type: z.literal('otp'), label: label('Nhận mã'), channel: z.enum(['sms', 'zalo']).default('sms'), carrier: z.enum(['', 'vinaphone']).default(''), ask_birthday: z.boolean().default(false), purpose, ...style }),
@@ -51,8 +55,8 @@ export const creativeDocument = z.object({
   if (!methods.length) ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Cần ít nhất một cách kết nối: nút kết nối, khảo sát, OTP, mạng xã hội hoặc voucher' });
   // FR-GA-05: trình duyệt cổng của điện thoại có thể chặn trang đăng nhập.
   if (methods.includes('social') && !methods.includes('click') && !d.blocks.some((b) => b.type === 'otp' && !b.carrier)) ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Đăng nhập mạng xã hội cần thêm nút kết nối hoặc OTP, phòng khi điện thoại chặn trang đăng nhập' });
-  if (new Set(methods).size !== methods.length || d.blocks.filter((b) => b.type === 'video').length > 1) {
-    ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Mỗi loại khối kết nối và video chỉ dùng một lần trong một trang' });
+  if (new Set(methods).size !== methods.length || ['video', 'code'].some((t) => d.blocks.filter((b) => b.type === t).length > 1)) {
+    ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Mỗi loại khối kết nối, video và mã tự viết chỉ dùng một lần trong một trang' });
   }
   for (const b of d.blocks) if (b.type === 'survey' && new Set(b.questions.map((q) => q.key)).size !== b.questions.length) {
     ctx.addIssue({ code: 'custom', path: ['blocks'], message: 'Các câu hỏi bị trùng mã' });
@@ -61,8 +65,11 @@ export const creativeDocument = z.object({
 export type CreativeDocument = z.infer<typeof creativeDocument>;
 
 export const methodsOf = (d: CreativeDocument): Method[] => d.blocks.map(methodOf).filter((m) => m !== undefined);
+/** Ảnh trong thư viện mà mã tự viết dùng tới. */
+const CODE_IMAGE = /\/media\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(?:480|960|1600)/gi;
 export const assetsOf = (d: CreativeDocument) => [...new Set(d.blocks.flatMap((b) =>
-  b.type === 'image' ? [b.asset_id] : b.type === 'slides' ? b.asset_ids : b.type === 'video' ? [b.asset_id, ...(b.poster_id ? [b.poster_id] : [])] : []))];
+  b.type === 'image' ? [b.asset_id] : b.type === 'slides' ? b.asset_ids : b.type === 'video' ? [b.asset_id, ...(b.poster_id ? [b.poster_id] : [])]
+    : b.type === 'code' ? [...`${b.html}${b.css}${b.js}`.matchAll(CODE_IMAGE)].map((m) => m[1]!.toLowerCase()) : []))];
 export const waitOf = (d: CreativeDocument) => Math.max(0, ...d.blocks.map((b) => (b.type === 'video' ? b.wait_s : 0)));
 export const find = <T extends Block['type']>(d: CreativeDocument, type: T) => d.blocks.find((b): b is Extract<Block, { type: T }> => b.type === type);
 
@@ -72,6 +79,19 @@ const open = (key: string, q: string, field = '') => ({ key, label: q, type: 'te
 const skip = { type: 'connect', label: 'Bỏ qua, kết nối ngay' };
 const SATISFIED = ['Rất hài lòng', 'Hài lòng', 'Chưa hài lòng'];
 
+const CODE_HTML = `<section class="hero">
+  <p class="time" id="time"></p>
+  <h1>Chào mừng quý khách</h1>
+  <p>Ghi lời giới thiệu của bạn ở đây.</p>
+  <button data-wifi="connect">Kết nối Internet</button>
+</section>`;
+const CODE_CSS = `.hero { padding: 48px 24px; text-align: center; }
+.time { font-size: 15px; }
+h1 { margin: 8px 0 12px; font-size: 32px; line-height: 1.2; }
+button { width: 100%; margin-top: 28px; padding: 16px; border: 0; border-radius: 12px; font: inherit; font-weight: 700; color: #fff; background: var(--accent); }`;
+const CODE_JS = `var now = new Date();
+document.getElementById('time').textContent = now.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' });`;
+
 export const INDUSTRIES = {
   general: 'Dùng chung', cafe: 'Cà phê, nhà hàng', hotel: 'Khách sạn, lưu trú', hospital: 'Bệnh viện, phòng khám', government: 'Cơ quan nhà nước',
   shop: 'Cửa hàng, siêu thị', school: 'Trường học', travel: 'Du lịch, sự kiện', beauty: 'Làm đẹp, thể thao',
@@ -79,6 +99,8 @@ export const INDUSTRIES = {
 /** Mẫu dựng sẵn, không cần ảnh để dùng được ngay. Câu chữ là gợi ý để đơn vị sửa, không hứa thay một ưu đãi cụ thể nào. */
 export const TEMPLATES = ([
   { id: 'simple', industry: 'general', name: 'Lời chào và nút kết nối', document: { blocks: [text('Chào mừng quý khách', { size: 'xl', bold: true }), text('Truy cập Internet miễn phí.'), { type: 'connect' }] } },
+  { id: 'code', industry: 'general', name: 'Tự viết mã HTML', document: { background: '#eef4ff', text: '#15294d', accent: '#1f4fa3', blocks: [
+    { type: 'code', space: 0, html: CODE_HTML, css: CODE_CSS, js: CODE_JS }, { type: 'connect' }] } },
   { id: 'otp', industry: 'general', name: 'Đăng nhập bằng số điện thoại', document: { blocks: [
     text('Kết nối WiFi miễn phí', { size: 'l', bold: true }), { type: 'otp', purpose: 'Xác thực khách và gửi thông tin ưu đãi khi khách đồng ý' }, { type: 'connect', label: 'Kết nối không cần số điện thoại' }] } },
   { id: 'vinaphone', industry: 'general', name: 'Miễn phí cho thuê bao Vinaphone', document: { accent: '#0066b3', blocks: [

@@ -99,6 +99,11 @@ const GOOGLE_CSP = {
   img: ' https://*.googleapis.com https://*.gstatic.com', style: ' https://fonts.googleapis.com',
   rest: " script-src 'self' https://maps.googleapis.com; connect-src 'self' https://*.googleapis.com https://*.gstatic.com data: blob:; font-src 'self' https://fonts.gstatic.com; worker-src blob:;",
 };
+/** Khung chạy mã do đơn vị tự viết: không có nguồn gốc, không gọi ra ngoài được, chỉ xem được ảnh trong thư viện. */
+const codeCsp = (req: Request) => {
+  const host = req.get('host') ?? '', own = /^[\w.:[\]-]+$/.test(host) ? ` ${req.protocol}://${host}` : '';
+  return `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'${own} data:; media-src 'self'${own}; font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`;
+};
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -107,7 +112,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   const images = req.path.startsWith('/admin') ? ` ${new URL(config.MAP_TILES).origin}` : '';
   const google = req.path.startsWith('/admin') && config.GOOGLE_MAPS_KEY ? GOOGLE_CSP : null;
   // Không đặt form-action: một số hãng cần trình duyệt gửi form thẳng tới router.
-  res.setHeader('Content-Security-Policy',
+  res.setHeader('Content-Security-Policy', req.path === '/static/code.html' ? codeCsp(req) :
     `default-src 'self'; img-src 'self' data:${images}${google?.img ?? ''}; style-src 'self' 'unsafe-inline'${google?.style ?? ''};${google?.rest ?? ''} frame-ancestors ${req.path === '/static/preview.html' ? "'self'" : "'none'"}; base-uri 'none'; object-src 'none'`);
   if (isHttps) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   if (req.path.startsWith('/api/') || req.path.startsWith('/portal/')) res.setHeader('Cache-Control', 'no-store');

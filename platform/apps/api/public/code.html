@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><title>Mã tự viết</title></head>
+<body>
+<script>
+/* Khung chạy mã tự viết. Máy chủ gửi trang này kèm sandbox và chặn mọi lượt gọi ra ngoài,
+   nên mã ở đây không đọc được cookie, phiên đăng nhập hay trang bao ngoài. Mã chỉ nhờ trang bao ngoài hai việc: kết nối và mở liên kết. */
+(function () {
+  'use strict';
+  function bridge(info) {
+    var last = '';
+    function send(m) { parent.postMessage(m, '*'); }
+    window.WiFi = {
+      lang: info.lang, returning: info.returning, place: info.place,
+      connect: function () { send({ wifi: 'connect' }); }, open: function (url) { send({ wifi: 'open', url: String(url) }); }
+    };
+    document.addEventListener('click', function (e) {
+      var t = e.target.closest && e.target.closest('[data-wifi="connect"], a[href]');
+      if (!t) return;
+      if (t.getAttribute('data-wifi') === 'connect') { e.preventDefault(); return window.WiFi.connect(); }
+      if (e.defaultPrevented || t.getAttribute('href').charAt(0) === '#') return;
+      e.preventDefault(); window.WiFi.open(t.href);
+    });
+    function report() {
+      if (!document.body) return;
+      var b = document.querySelector('[data-wifi="connect"]'), r = b && b.getBoundingClientRect();
+      var m = { wifi: 'size', height: Math.ceil(Math.max(document.documentElement.getBoundingClientRect().height, document.body.getBoundingClientRect().height)), connect: !!r && r.width >= 24 && r.height >= 16 };
+      if (JSON.stringify(m) !== last) { last = JSON.stringify(m); send(m); }
+    }
+    document.addEventListener('DOMContentLoaded', report);
+    window.addEventListener('load', report);
+    setInterval(report, 300);
+  }
+  function close(text, tag) { return text.replace(new RegExp('</' + tag, 'gi'), '<\\/' + tag); }
+  addEventListener('message', function on(e) {
+    var d = e.data;
+    if (e.source !== parent || !d || typeof d.html !== 'string') return;
+    removeEventListener('message', on);
+    var info = JSON.stringify({ lang: d.lang, returning: !!d.returning, place: d.place || '' }).replace(/</g, '\\u003c');
+    var page = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+      + '<style>:root{--accent:' + d.accent + '}*{box-sizing:border-box}body{margin:0;font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:' + d.text + ';overflow-wrap:anywhere}img,video{max-width:100%}</style>'
+      + '<style>' + close(d.css, 'style') + '</style><script>(' + bridge + ')(' + info + ')<\/script>'
+      + d.html + (d.js ? '<script>' + close(d.js, 'script') + '<\/script>' : '');
+    document.open(); document.write(page); document.close();
+  });
+  parent.postMessage({ wifi: 'ready' }, '*');
+})();
+</script>
+</body>
+</html>

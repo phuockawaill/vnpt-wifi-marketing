@@ -3,6 +3,7 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError, Row } from './api';
 import { alertError, can, Share, useLoad, User } from './pages';
+import { CodeFields } from './code-block';
 import { PhonePreview } from './qr';
 import { NewCreative } from './templates';
 import { Confirm, Dialog, fmtTime, Form, List, messageOf, More, Notice, num, Page, Tag, useList } from './ui';
@@ -48,13 +49,14 @@ const BLOCKS: Record<string, { name: string; make: () => Row }> = {
   video: { name: 'Video', make: () => ({ asset_id: '', poster_id: null, wait_s: 5 }) },
   countdown: { name: 'Đếm ngược', make: () => ({ until: new Date(Date.now() + 7 * 86_400_000).toISOString(), text: 'Kết thúc sau' }) },
   link: { name: 'Liên kết', make: () => ({ label: 'Xem thêm', url: '' }) },
+  code: { name: 'Mã HTML tự viết', make: () => ({ html: '<h1>Chào mừng quý khách</h1>', css: '', js: '' }) },
   connect: { name: 'Nút kết nối', make: () => ({ label: 'Kết nối Internet' }) },
   survey: { name: 'Khảo sát', make: () => ({ title: 'Mời trả lời khảo sát', label: 'Gửi và kết nối', purpose: '', ask_gender: false, questions: [{ key: 'q1', label: '', type: 'single', options: ['Có', 'Không'], required: true, field: '' }] }) },
   otp: { name: 'Số điện thoại và OTP', make: () => ({ label: 'Nhận mã', channel: 'sms', carrier: '', purpose: '' }) },
   social: { name: 'Google, Facebook, Zalo', make: () => ({ providers: ['google', 'facebook', 'zalo'], purpose: '' }) },
   voucher: { name: 'Voucher', make: () => ({ label: 'Dùng voucher' }) },
 };
-const ONCE = ['connect', 'survey', 'otp', 'social', 'voucher', 'video'];
+const ONCE = ['connect', 'survey', 'otp', 'social', 'voucher', 'video', 'code'];
 export const SOCIAL: [string, string][] = [['google', 'Google'], ['facebook', 'Facebook'], ['zalo', 'Zalo']];
 
 function Input({ label, half, children }: { label: string; half?: boolean; children: ReactNode }) {
@@ -69,7 +71,7 @@ const Select = ({ label, value, set, options }: { label: string; value: string; 
 export const Check = ({ label, value, set }: { label: string; value: boolean; set: (v: boolean) => void }) =>
   <label className="check"><input type="checkbox" checked={value} onChange={(e) => set(e.target.checked)} />{label}</label>;
 
-function AssetPicker({ kind, onPick, onClose }: { kind: 'image' | 'video'; onPick: (id: string) => void; onClose: () => void }) {
+export function AssetPicker({ kind, onPick, onClose }: { kind: 'image' | 'video'; onPick: (id: string) => void; onClose: () => void }) {
   const list = useList('/assets', `&kind=${kind}`);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -125,6 +127,7 @@ function BlockFields({ b, set }: { b: Row; set: (o: Row) => void }) {
   const purpose = <Text label="Mục đích thu thập, khách sẽ đọc thấy" value={b.purpose} set={(purpose) => set({ purpose })} />;
   return <div className="form">
     {b.type === 'text' && <><Text label="Nội dung" long value={b.text} set={(text) => set({ text })} /><Check label="In đậm" value={b.bold} set={(bold) => set({ bold })} /></>}
+    {b.type === 'code' && <CodeFields b={b} set={set} />}
     {b.type === 'image' && <><Asset label="Ảnh" kind="image" value={b.asset_id} set={(asset_id) => set({ asset_id })} /><Text label="Mô tả ảnh cho người dùng trình đọc màn hình" value={b.alt} set={(alt) => set({ alt })} /><Num label="Chiều rộng (%)" value={b.width ?? 100} set={(width) => set({ width })} min={20} max={100} /></>}
     {b.type === 'slides' && <>{[...b.asset_ids, ...(b.asset_ids.length < 6 ? [''] : [])].map((id: string, i: number) => <Asset key={`${i}-${id}`} label={`Ảnh ${i + 1}`} kind="image" value={id} set={(x) => set({ asset_ids: [...b.asset_ids.slice(0, i), x, ...b.asset_ids.slice(i + 1)] })} clear={() => set({ asset_ids: b.asset_ids.filter((_: string, k: number) => k !== i) })} />)}
       <Num label="Đổi ảnh sau (giây)" value={b.seconds} set={(seconds) => set({ seconds })} min={2} max={15} /></>}
@@ -164,7 +167,7 @@ function Preview({ doc }: { doc: Row }) {
     // Khối chưa chọn ảnh thì tạm bỏ qua, để phần còn lại vẫn xem được.
     const blocks = doc.blocks.filter((b: Row) => !('asset_id' in b) || b.asset_id).map((b: Row) => (b.type === 'survey' ? { ...b, questions: b.questions.map((q: Row) => ({ ...q, options: q.options.filter((x: string) => x.trim()) })) } : b))
       .filter((b: Row) => b.type !== 'slides' || b.asset_ids.length);
-    const t = setTimeout(() => ref.current?.contentWindow?.postMessage({ document: { ...doc, blocks } }, location.origin), 150);
+    const t = setTimeout(() => ref.current?.contentWindow?.postMessage({ document: { ...doc, blocks } }, location.origin), doc.blocks.some((b: Row) => b.type === 'code') ? 500 : 150);
     return () => clearTimeout(t);
   }, [ready, doc]);
   const [, , w, h] = size;
@@ -185,8 +188,9 @@ export function CreativeEditor({ me }: { me: User }) {
   const [note, setNote] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const [asking, setAsking] = useState('');
   const take = (x: Row) => { setC(x); setName(x.name); setDoc(x.document); setDirty(false); };
-  const load = () => api('GET', `/creatives/${id}`).then(take);
-  useEffect(() => { load().catch((e) => setNote({ kind: 'error', text: messageOf(e) })); }, [id]);
+  const load = () => api('GET', `/creatives/${id}`).then((x) => { take(x); return x; });
+  // Trang tự viết mã thì mở sẵn ô mã.
+  useEffect(() => { load().then((x) => { const at = x.document.blocks.findIndex((b: Row) => b.type === 'code'); setOpen(at < 0 ? null : at); }).catch((e) => setNote({ kind: 'error', text: messageOf(e) })); }, [id]);
   useEffect(() => {
     if (!dirty) return;
     const stay = (e: BeforeUnloadEvent) => e.preventDefault();

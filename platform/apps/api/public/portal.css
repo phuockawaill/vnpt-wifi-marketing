@@ -32,6 +32,7 @@ a { color: var(--accent); }
 div.slides:not(.block) { margin-inline: 0; }
 .countdown strong { display: block; font-size: 1.7em; font-variant-numeric: tabular-nums; }
 #ad-message { margin-bottom: 12px; } #ad-message:empty { display: none; } #ad-message.error, #status.error { color: #a3201c; }
+.code { margin-inline: -24px; } .code iframe { display: block; width: 100%; border: 0; }
 form { display: grid; gap: 14px; text-align: left; font-size: 16px; }
 form[hidden], .block[hidden], footer[hidden], main[hidden], label[hidden] { display: none; }
 form h2 { font-size: 20px; line-height: 1.3; }

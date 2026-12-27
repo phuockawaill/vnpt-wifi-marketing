@@ -192,6 +192,9 @@ iframe.mail { width: 100%; height: 420px; border: 1px solid var(--line); border-
 .brand img { box-sizing: border-box; width: auto; max-width: 76px; height: 40px; padding: 4px 6px; border-radius: 10px; background: #fff; object-fit: contain; flex: none; } .brand span { overflow-wrap: anywhere; } .gate .logo { max-width: 200px; max-height: 96px; }
 .qr { width: 220px; height: 220px; justify-self: center; image-rendering: pixelated; }
 .panel.narrow > h2 { margin: 0 0 12px; font-size: 18px; } .panel.narrow + .panel.narrow, .notice + .panel.narrow { margin-top: 16px; } .steps { padding-left: 20px; display: grid; gap: 8px; }
+.code-edit { display: grid; gap: 12px; grid-column: 1 / -1; min-width: 0; } .code-edit .segments { justify-self: start; } .code-edit ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; }
+.code-edit textarea { width: 100%; font: 14px/1.55 ui-monospace, Consolas, "SF Mono", Menlo, monospace; tab-size: 2; color: #e6edf7; background: #101d33; border-color: #101d33; resize: vertical; }
+.own { display: grid; gap: 2px; text-align: left; } .thumb .code { font: 700 30px/1 ui-monospace, Consolas, monospace; color: var(--mini); }
 .gallery { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; }
 .gallery button { width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; font-weight: 400; display: grid; gap: 4px; } .gallery button:hover .thumb { border-color: var(--accent); }
 .thumb { height: 230px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; padding: 12px 10px; display: grid; align-content: center; justify-items: center; gap: 6px; font-size: 8px; line-height: 1.35; text-align: center; }

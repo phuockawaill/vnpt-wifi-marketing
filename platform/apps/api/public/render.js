@@ -9,6 +9,7 @@ window.WifiRender = function (root, doc, o) {
     agree: 'Tôi đồng ý cho xử lý dữ liệu cá nhân theo ', policy: 'chính sách dữ liệu', marketing: 'Tôi muốn nhận thông tin ưu đãi (không bắt buộc)',
     purpose: 'Mục đích: ', gender: 'Giới tính', genders: { male: 'Nam', female: 'Nữ', other: 'Khác' }, choose: 'Chọn', birthday: 'Ngày sinh nhật (không bắt buộc)', day: 'Ngày', month: 'Tháng', wait: function (n) { return 'Kết nối được sau ' + n + ' giây'; },
     back: 'Chào mừng bạn quay lại', connect: 'Kết nối Internet', play: 'Phát video', needAgree: 'Hãy đánh dấu đồng ý trước khi tiếp tục.', ended: 'Đã kết thúc', d: 'ngày', social: function (n) { return 'Tiếp tục với ' + n; },
+    own: 'Nội dung giới thiệu',
     pixel: function (n) { return 'Cho phép ' + n + ' ghi nhận tôi đã xem và bấm quảng cáo này. ' + n + ' sẽ nhận được địa chỉ IP và thông tin trình duyệt của tôi (không bắt buộc).'; }
   } : {
     phone: 'Phone number', code: '6-digit code', confirm: 'Confirm and connect', resend: 'Resend code', resendIn: function (n) { return 'Resend code in ' + n + ' seconds'; },
@@ -16,11 +17,12 @@ window.WifiRender = function (root, doc, o) {
     agree: 'I agree to the processing of my personal data under the ', policy: 'privacy policy', marketing: 'I want to receive offers (optional)',
     purpose: 'Purpose: ', gender: 'Gender', genders: { male: 'Male', female: 'Female', other: 'Other' }, choose: 'Choose', birthday: 'Birthday (optional)', day: 'Day', month: 'Month', wait: function (n) { return 'You can connect in ' + n + ' seconds'; },
     back: 'Welcome back', connect: 'Connect to the Internet', play: 'Play video', needAgree: 'Please tick the agreement box first.', ended: 'Ended', d: 'days', social: function (n) { return 'Continue with ' + n; },
+    own: 'Introduction',
     pixel: function (n) { return 'Allow ' + n + ' to record that I viewed and clicked this ad. ' + n + ' will receive my IP address and browser details (optional).'; }
   };
   var PERSONAL = ['survey', 'otp', 'social'], PROVIDER = { google: 'Google', facebook: 'Facebook', zalo: 'Zalo' };
   var SIZE = { s: '14px', m: '17px', l: '23px', xl: '31px' };
-  var timers = [], buttons = [], gates = [], seq = 0;
+  var timers = [], buttons = [], gates = [], stops = [], seq = 0, wait = 0, working = false, plain, covered = false, next;
 
   function el(tag, props, kids) {
     var e = document.createElement(tag);
@@ -105,6 +107,29 @@ window.WifiRender = function (root, doc, o) {
       tick(); timers.push(setInterval(tick, 1000));
       return el('div', { className: 'countdown' }, [b.text && el('span', { textContent: b.text }), out]);
     },
+    // Mã đơn vị tự viết chạy trong khung cách ly. Trang này chỉ nhận từ khung: chiều cao, lượt bấm kết nối, liên kết cần mở.
+    code: function (b) {
+      var f = el('iframe', { title: T.own }), height = Math.round(window.innerHeight * .7), step = 0, same = 0;
+      f.setAttribute('sandbox', 'allow-scripts'); f.src = '/static/code.html'; f.style.height = height + 'px';
+      function on(e) {
+        var m = e.data;
+        if (e.source !== f.contentWindow || !m) return;
+        if (m.wifi === 'ready') f.contentWindow.postMessage({ html: b.html, css: b.css, js: b.js, accent: doc.accent, text: b.color || doc.text, lang: vi ? 'vi' : 'en', returning: o.returning, place: o.place }, '*');
+        else if (m.wifi === 'size' && typeof m.height === 'number') {
+          covered = m.connect === true; gate();
+          var h = Math.max(1, Math.min(6000, m.height));
+          // Trang cao hơn khung một đoạn cố định thì mỗi lần nới lại cao thêm: dừng lại sau vài lần.
+          same = h - height === step ? same + 1 : 0; step = h - height;
+          if (step && same < 3) { height = h; f.style.height = h + 'px'; }
+        } else if ((m.wifi === 'connect' || m.wifi === 'open') && (!navigator.userActivation || navigator.userActivation.isActive)) {
+          if (m.wifi === 'connect') press();
+          else if (/^https?:\/\//i.test(m.url)) { o.onTrack('link_click'); window.open(m.url, '_blank', 'noopener'); }
+        }
+      }
+      window.addEventListener('message', on);
+      stops.push(function () { window.removeEventListener('message', on); });
+      return f;
+    },
     link: function (b) {
       return el('a', { className: 'link', href: b.url, target: '_blank', rel: 'noopener', textContent: b.label, onclick: function () { o.onTrack('link_click'); } });
     },
@@ -185,11 +210,20 @@ window.WifiRender = function (root, doc, o) {
   };
   var AUTH = ['connect', 'survey', 'otp', 'social', 'voucher'];
 
+  function gate() { gates.forEach(function (g) { g.hidden = wait > 0 || (covered && g === plain); }); }
+  // Nút kết nối nằm trong mã tự viết. Trang chỉ nhận khảo sát, OTP… thì đưa khách tới chỗ đó.
+  function press() {
+    if (working || wait > 0) return;
+    if (next) return next();
+    if (plain || o.returning) return o.onAuth({ method: 'click' });
+    if (gates[0]) gates[0].scrollIntoView({ block: 'center' });
+  }
+
   root.textContent = '';
   root.style.setProperty('--accent', doc.accent);
   root.style.color = doc.text;
   document.body.style.background = doc.background;
-  var blocks = doc.blocks, welcomed = false, wait = 0;
+  var blocks = doc.blocks, welcomed = false;
   // Khách quen không phải nhập lại: khối khảo sát, OTP, mạng xã hội đổi thành nút kết nối.
   if (o.returning) blocks = blocks.filter(function (b) {
     return !(b.type === 'connect' && doc.blocks.some(function (x) { return PERSONAL.indexOf(x.type) >= 0; }));
@@ -204,10 +238,11 @@ window.WifiRender = function (root, doc, o) {
     if (b.color) box.style.color = b.color;
     if (b.type === 'video') wait = b.wait_s;
     if (AUTH.indexOf(b.type) >= 0) gates.push(box);
+    if (b.type === 'connect') plain = box;
     root.appendChild(box);
   });
   // Cổng bỏ khối vì kênh tắt mà không còn cách nào khác: luôn có nút kết nối.
-  if (!gates.length) { var last = el('div', { className: 'block' }, [button(T.connect, function () { o.onAuth({ method: 'click' }); })]); gates.push(last); root.appendChild(last); }
+  if (!gates.length) { var last = el('div', { className: 'block' }, [button(T.connect, function () { o.onAuth({ method: 'click' }); })]); gates.push(last); plain = last; root.appendChild(last); }
   var message = el('p', { id: 'ad-message', role: 'status' });
   message.setAttribute('aria-live', 'polite');
   root.insertBefore(message, gates[0]);
@@ -222,22 +257,23 @@ window.WifiRender = function (root, doc, o) {
     root.insertBefore(el('div', { className: 'agree pixel' }, [el('label', {}, [allow, el('span', { textContent: T.pixel(o.pixel.partner) })])]), message);
   }
   if (wait) {
-    gates.forEach(function (g) { g.hidden = true; });
+    gate();
     var note = el('p', { className: 'soft', textContent: T.wait(wait) });
     root.insertBefore(note, message);
     var t = setInterval(function () {
       if (--wait > 0) { note.textContent = T.wait(wait); return; }
-      clearInterval(t); note.remove(); gates.forEach(function (g) { g.hidden = false; });
+      clearInterval(t); note.remove(); gate();
     }, 1000);
     timers.push(t);
   }
   return {
     say: function (text, error) { message.textContent = text; message.className = error ? 'error' : ''; if (text) message.scrollIntoView({ block: 'nearest' }); },
-    busy: function (on) { buttons.forEach(function (b) { b.disabled = on; }); },
+    busy: function (on) { working = on; buttons.forEach(function (b) { b.disabled = on; }); },
     finish: function (label, go) {
       gates.forEach(function (g) { g.remove(); });
+      next = go || function () {};
       if (go) root.insertBefore(el('div', { className: 'block' }, [button(label, go)]), message.nextSibling);
     },
-    stop: function () { timers.forEach(clearInterval); }
+    stop: function () { timers.forEach(clearInterval); stops.forEach(function (f) { f(); }); }
   };
 };

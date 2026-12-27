@@ -102,7 +102,7 @@
       if (s.creative) {
         $('plain').hidden = true; $('creative').hidden = false;
         ad = window.WifiRender($('creative'), s.creative, {
-          lang: vi ? 'vi' : 'en', returning: s.returning, policyUrl: privacy, policyVersion: s.policy_version, onAuth: connect, onTrack: track, onOtp: otp, onSocial: social, pixel: s.pixel, onPixel: askPixel
+          lang: vi ? 'vi' : 'en', returning: s.returning, place: s.location_name, policyUrl: privacy, policyVersion: s.policy_version, onAuth: connect, onTrack: track, onOtp: otp, onSocial: social, pixel: s.pixel, onPixel: askPixel
         });
       } else {
         $('title').textContent = s.location_name;

@@ -13,6 +13,7 @@ function Mini({ doc }: { doc: Row }) {
     const k = String(i);
     if (b.type === 'text') return <p key={k} style={{ fontSize: SIZE[b.size], fontWeight: b.bold ? 700 : 400, textAlign: b.align }}>{b.text}</p>;
     if (b.type === 'image') return <img key={k} src={`/media/${b.asset_id}/480`} alt="" style={{ width: `${b.width ?? 100}%` }} />;
+    if (b.type === 'code') return <p key={k} className="code">&lt;/&gt;</p>;
     if (b.type === 'countdown') return <p key={k} style={{ fontSize: 13, fontWeight: 700 }}>08:15:30</p>;
     if (b.type === 'survey') return <div key={k} className="ask">{b.questions.map((q: Row) => <p key={q.key}>{q.label}{(q.options.length ? q.options.slice(0, 3) : ['']).map((x: string) => line(x, q.options.length ? 'choice' : 'box', x))}</p>)}{line('go', 'go', b.label)}</div>;
     if (b.type === 'otp' || b.type === 'voucher') return <div key={k} className="ask">{line('in', 'box', b.type === 'otp' ? 'Số điện thoại' : 'Mã voucher')}{line('go', 'go', b.label)}</div>;
@@ -42,7 +43,8 @@ export function NewCreative({ templates, industries, onDone, onClose }: { templa
       fields={[{ name: 'name', label: 'Tên trang', required: true, help: 'Chỉ dùng trong trang quản trị, khách không thấy.' }]}
       submit={(v) => api('POST', '/creatives', { name: v.name, document: look(t) }).then(onDone)}>
       {canBrand && <Check label="Dùng logo và màu của đơn vị" value={own} set={setOwn} />}</Form></div></div></>
-      : <div className="form"><div className="segments" role="group" aria-label="Ngành">{[{ id: '', name: 'Tất cả' }, ...industries].map((x) => <button key={x.id} type="button" aria-pressed={x.id === industry} onClick={() => setIndustry(x.id)}>{x.name}</button>)}</div>
+      : <div className="form"><button type="button" className="quiet own" onClick={() => setChosen('code')}><span className="strong">Tự viết mã HTML, CSS, JavaScript</span><small>Bắt đầu từ một trang mẫu ngắn, hoặc mở tệp HTML có sẵn.</small></button>
+        <div className="segments" role="group" aria-label="Ngành">{[{ id: '', name: 'Tất cả' }, ...industries].map((x) => <button key={x.id} type="button" aria-pressed={x.id === industry} onClick={() => setIndustry(x.id)}>{x.name}</button>)}</div>
         <ul className="gallery">{templates.filter((x) => !industry || x.industry === industry).map((x) => <li key={x.id}><button type="button" onClick={() => setChosen(x.id)}><Mini doc={x.document} /><span className="strong">{x.name}</span><small>{industries.find((i) => i.id === x.industry)?.name}</small></button></li>)}</ul></div>}
   </Dialog>;
 }
