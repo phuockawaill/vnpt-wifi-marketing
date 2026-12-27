@@ -25,6 +25,7 @@ import { seedDemo, seedPositionsDemo } from './demo.js';
 import { seedMarketingDemo } from './demo-marketing.js';
 import { events } from './events.js';
 import { GuestController } from './guests.js';
+import { SurveyController } from './surveys.js';
 import { AuthGuard, ProblemFilter, Public } from './http.js';
 import { startJobs } from './jobs.js';
 import { LocationController } from './locations.js';
@@ -69,7 +70,7 @@ class RootController {
 @Module({
   controllers: [RootController, AuthController, TwoFactorController, SystemController, TenantController, UserController, PartnerController, AccessGroupController, NetworkController, ReadinessController, LocationController,
     AccessPointController, DashboardController, IncidentController, SearchController, ReportController, PortalController, WifidogController, PrivacyController, AssetController, CreativeController, CampaignController,
-    GuestController, VoucherController, DomainController, DomainPublicController, SettingsController, ShareController, SharedController, AttentionController,
+    GuestController, SurveyController, VoucherController, DomainController, DomainPublicController, SettingsController, ShareController, SharedController, AttentionController,
     SocialController, CareController, CareRuleController, LoyaltyController, StopController, SegmentController, CustomerController, OrderController, RevenueController, ReportMailController, ApiKeyController, WebhookController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
 })

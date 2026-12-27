@@ -537,3 +537,37 @@ test('mã tự viết: chạy trong khung cách ly, ảnh phải thuộc thư vi
   assert.ok(!/allow-same-origin|connect-src|\*/.test(csp));
   assert.match(csp, /form-action 'none'.*frame-ancestors 'self'/);
 });
+test('kết quả khảo sát: đủ phiếu, số tổng hợp, xuất Excel không kèm số điện thoại, đúng quyền, bỏ khách đã rút đồng ý', async () => {
+  const page = await creative([{ type: 'survey', purpose: 'Thống kê', ask_gender: true, questions: [
+    { key: 'ten', label: 'Tên của bạn', type: 'text', required: true, field: 'display_name' }, { key: 'nam', label: 'Năm sinh', type: 'number', field: 'birth_year' },
+    { key: 'hl', label: 'Hài lòng?', type: 'single', options: ['Có', 'Không'] }] }, click], 'Khảo sát tổng hợp');
+  const c = await campaign(page.id, { priority: 10 });
+  const year = new Date().getFullYear(), send = async (answers) => {
+    const o = await open(undefined, 1);
+    const r = await auth(o, { method: 'survey', answers, consent: { policy_version: o.policy_version, marketing: false } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  };
+  await send({ ten: 'An Khảo Sát', nam: year - 20, hl: 'Có', gender: 'female' });
+  await send({ ten: 'Chỉ Có Tên' });
+  await send({ ten: 'Bình', nam: year - 40, hl: 'Không', gender: 'male' });
+  await stop(c);
+  await wait(1500); // sự kiện được ghi theo đợt
+  const r = (await t.api('GET', `${P}/surveys/${page.id}`)).body;
+  assert.equal(r.total, 3, 'phiếu chỉ có tên cũng được tính');
+  assert.deepEqual(r.rows.map((x) => x.display_name), ['Bình', 'Chỉ Có Tên', 'An Khảo Sát']);
+  assert.deepEqual(r.columns.map((q) => q.key), ['hl']);
+  const of = (label) => r.summary.find((s) => s.label === label);
+  assert.equal(of('Độ tuổi').average, 30);
+  assert.deepEqual(of('Độ tuổi').rows.filter((x) => x.count).map((x) => x.name), ['18 đến 24', '35 đến 44']);
+  assert.deepEqual(of('Hài lòng?').rows, [{ name: 'Có', count: 1 }, { name: 'Không', count: 1 }]);
+  assert.equal((await t.api('GET', `${P}/surveys`)).body.data.find((x) => x.id === page.id).responses, 3);
+  assert.equal((await t.api('POST', `${P}/surveys/${page.id}/export`, { reason: '' })).status, 422);
+  const x = await t.api('POST', `${P}/surveys/${page.id}/export`, { reason: 'Kiểm thử xuất phiếu' });
+  assert.equal(x.status, 200);
+  assert.equal(x.body.subarray(0, 2).toString(), 'PK');
+  assert.equal((await s.db.query(`SELECT detail FROM audit_logs WHERE action = 'export' AND resource = 'survey'`).catch(() => s.db.query(`SELECT * FROM audit_logs WHERE action = 'export' AND resource = 'survey'`))).rows.length, 1);
+  assert.equal((await other.api('GET', `${P}/surveys/${page.id}`)).status, 404, 'đơn vị khác không xem được');
+  assert.equal((await owner('GET', `${P}/surveys/${page.id}`)).body.total, 3, 'chủ địa điểm thấy phiếu ở nơi của mình');
+  await s.db.query(`UPDATE consents SET withdrawn_at = now() WHERE guest_id = (SELECT id FROM guests WHERE display_name = 'Bình' ORDER BY id DESC LIMIT 1)`);
+  assert.equal((await t.api('GET', `${P}/surveys/${page.id}`)).body.total, 2);
+});

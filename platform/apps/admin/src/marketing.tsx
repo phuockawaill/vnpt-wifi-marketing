@@ -145,6 +145,8 @@ export function Campaigns({ me }: Props) {
   const customers = useLoad<{ data: Row[] }>(can(me, 'customer:read') ? '/ad-customers?limit=200' : '');
   const [made, setMade] = useState<Row | null>(null);
   const navigate = useNavigate();
+  const surveys = useLoad<{ data: Row[] }>(can(me, 'guest:read') ? '/surveys' : '');
+  const surveyOf = (c: Row) => c.creatives.find((x: Row) => surveys.data?.data.some((s) => s.id === x.creative_id));
   const list = useList('/campaigns', `${state && `&status=${state}`}${customer && `&customer_id=${customer}`}`, true);
   const [picked, setPicked] = useState<string[]>([]);
   const [extending, setExtending] = useState(false);
@@ -201,7 +203,7 @@ export function Campaigns({ me }: Props) {
           { label: 'KPI', cell: (c) => c.kpi_total || c.kpi_daily ? <>{kpi(c.clicks_today, c.kpi_daily, 'hôm nay')}{kpi(c.clicks, c.kpi_total, 'tổng')}</> : <span className="muted">Không giới hạn</span> },
         ]}
         actions={me.role === 'location_owner' ? undefined : (c) => <>{write && (c.status === 'active' ? <button className="link" onClick={() => act(c, 'pause')}>Tạm dừng</button> : <button className="link" onClick={() => act(c, 'start')}>Chạy</button>)}{write && <button className="link" onClick={() => setEdit(c)}>Sửa</button>}
-          <More label={c.name} items={[c.split !== 'rotate' && ['Kết quả A/B', () => setResults(c)], ['Chia sẻ báo cáo', () => setShare(c)], write && ['Nhân bản', () => act(c, 'clone')], write && c.status !== 'active' && ['Xóa', () => setRemove(c)]]} /></>} />
+          <More label={c.name} items={[surveyOf(c) && ['Kết quả khảo sát', () => navigate(`/surveys?page=${surveyOf(c).creative_id}`)], c.split !== 'rotate' && ['Kết quả A/B', () => setResults(c)], ['Chia sẻ báo cáo', () => setShare(c)], write && ['Nhân bản', () => act(c, 'clone')], write && c.status !== 'active' && ['Xóa', () => setRemove(c)]]} /></>} />
       {extending && <Dialog title={`Đổi ngày kết thúc của ${num(picked.length)} chiến dịch`} onClose={() => setExtending(false)}><Form initial={{}} onCancel={() => setExtending(false)} fields={[{ name: 'ends_on', label: 'Ngày kết thúc mới', type: 'date', required: true }]} submit={(v) => bulk('extend', v.ends_on)} /></Dialog>}
       {why && <Dialog title={`Vì sao chưa hiện? ${why.name}`} onClose={() => setWhy(null)}><Why campaign={why} write={write} onEdit={() => { setEdit(why); setWhy(null); }} onStart={() => { setWhy(null); act(why, 'start'); }} /></Dialog>}
       {share && <Dialog title={`Chia sẻ báo cáo: ${share.name}`} onClose={() => setShare(null)}><Share kind="campaign" id={share.id} /></Dialog>}

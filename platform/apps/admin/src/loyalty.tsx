@@ -29,8 +29,8 @@ export function Loyalty({ me }: { me: User }) {
   </Page>;
 }
 
-const dec = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
-function Bars({ rows, total }: { rows: [string, number][]; total?: number }) {
+export const dec = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 1 });
+export function Bars({ rows, total }: { rows: [string, number][]; total?: number }) {
   const max = Math.max(1, ...rows.map((r) => r[1]));
   return <ul className="bars">{rows.map(([name, n]) => <li key={name}><span>{name}</span><span className="value">{dec(n)}{total ? `, ${pct(n / total)}` : ''}</span><i style={{ width: `${(n / max) * 100}%` }} /></li>)}</ul>;
 }
