@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { GuestProfile } from './audience.js';
 import { parseBirthday, showBirthday } from './birthday.js';
 import type { Block } from './creative-doc.js';
-import { hashPii, newToken, open, seal, uuid7 } from './crypto.js';
+import { hashDevice, hashPii, newToken, open, seal, uuid7 } from './crypto.js';
 import { asSystem, Row, Tx } from './db.js';
 import { Actor, audit, inTenant, like, listQuery, Me, Need, notFound, page, Problem, uuidParam, valid } from './http.js';
 import { ownerOf } from './locations.js';
@@ -56,8 +56,18 @@ export const recognise = (tenantId: string, device: string, timezone: string): P
             AND ts >= date_trunc('day', now() AT TIME ZONE $3) AT TIME ZONE $3 GROUP BY 1) x), '{}') AS shown_today`, [tenantId, device, timezone]))!);
 
 // ---- Ghi hồ sơ khi khách xác thực
-export interface Visit { tenantId: string; device: string; locationId: string | null; channel: string }
+export interface Visit { tenantId: string; device: string; locationId: string | null; channel: string; /** Mã băm cookie của trình duyệt, để khách tự xem lại dữ liệu trên chính máy này. */ browser: string | null }
 export interface Consent { policy_version: number; purposes: string[] }
+
+export const GID = 'gid';
+/** Mã băm của trình duyệt khách, đọc từ cookie của cổng. Không có hoặc sai dạng thì trả về null. */
+export function browserOf(cookies: Record<string, unknown> | undefined): string | null {
+  const gid = String(cookies?.[GID] ?? '');
+  return /^[\w-]{43}$/.test(gid) ? hashDevice(`browser:${gid}`) : null;
+}
+/** Hồ sơ mới nhất khách đã khai trên trình duyệt này. Hồ sơ gắn số điện thoại hay tài khoản thì phải xác nhận bằng chính số hoặc tài khoản đó. */
+export const OWN_GUEST = `SELECT g.id FROM guest_devices d JOIN guests g ON g.id = d.guest_id
+  WHERE d.tenant_id = $1 AND d.browser_hash = $2 AND g.phone_hash IS NULL AND NOT EXISTS (SELECT 1 FROM guest_identities i WHERE i.guest_id = g.id) ORDER BY d.verified_at DESC LIMIT 1`;
 
 /** Thứ khách đã chứng minh là của mình: số điện thoại qua OTP, hoặc một tài khoản mạng xã hội. */
 export type Proof = { phone: string } | { provider: Social; subject: string; name: string; email: string } | null;
@@ -68,7 +78,11 @@ async function mergeInto(tx: Tx, from: string, to: string) {
   await tx.count('UPDATE consents SET guest_id = $2 WHERE guest_id = $1', [from, to]);
   await tx.count(`UPDATE survey_answers a SET guest_id = $2 WHERE guest_id = $1 AND NOT EXISTS (SELECT 1 FROM survey_answers b WHERE b.guest_id = $2 AND b.creative_id = a.creative_id AND b.question_key = a.question_key)`, [from, to]);
   await tx.count('UPDATE guest_devices SET guest_id = $2 WHERE guest_id = $1', [from, to]);
-  await tx.count('UPDATE guests t SET birthday = f.birthday FROM guests f WHERE t.id = $2 AND f.id = $1 AND t.birthday IS NULL', [from, to]);
+  // Điều khách đã khai ở hồ sơ cũ mà hồ sơ mới chưa có thì mang sang. Email mã hóa gắn với từng hồ sơ nên phải mã hóa lại.
+  await tx.count(`UPDATE guests t SET birthday = coalesce(t.birthday, f.birthday), birth_year = coalesce(t.birth_year, f.birth_year), gender = coalesce(nullif(t.gender, ''), f.gender),
+    display_name = coalesce(nullif(t.display_name, ''), f.display_name) FROM guests f WHERE t.id = $2 AND f.id = $1`, [from, to]);
+  const old = (await tx.one('SELECT email_enc, email_mask FROM guests WHERE id = $1', [from]))!;
+  if (old.email_enc) await tx.count('UPDATE guests SET email_enc = $2, email_mask = $3 WHERE id = $1 AND email_enc IS NULL', [to, seal('pii', open('pii', old.email_enc, from), to), old.email_mask]);
   await tx.count('DELETE FROM guests WHERE id = $1', [from]);
 }
 
@@ -103,8 +117,8 @@ export async function saveGuest(tx: Tx, v: Visit, consent: Consent, proof: Proof
     if (e) await tx.count('UPDATE guests SET email_enc = $2, email_mask = $3 WHERE id = $1 AND email_enc IS NULL', [id, seal('pii', e, id), maskEmail(e)]);
   }
   if (consent.purposes.includes('marketing')) await tx.count('UPDATE guests SET marketing_off_at = NULL WHERE id = $1', [id]);
-  await tx.count(`INSERT INTO guest_devices (tenant_id, device_hash, guest_id) VALUES ($1,$2,$3)
-    ON CONFLICT (tenant_id, device_hash) DO UPDATE SET guest_id = $3, verified_at = now()`, [v.tenantId, v.device, id]);
+  await tx.count(`INSERT INTO guest_devices (tenant_id, device_hash, guest_id, browser_hash) VALUES ($1,$2,$3,$4)
+    ON CONFLICT (tenant_id, device_hash) DO UPDATE SET guest_id = $3, verified_at = now(), browser_hash = $4`, [v.tenantId, v.device, id, v.browser]);
   await tx.count('UPDATE guests SET last_seen_at = now() WHERE id = $1', [id]);
   await tx.count('INSERT INTO consents (id, tenant_id, guest_id, policy_version, purposes, channel, location_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
     [uuid7(), v.tenantId, id, consent.policy_version, consent.purposes, v.channel, v.locationId]);

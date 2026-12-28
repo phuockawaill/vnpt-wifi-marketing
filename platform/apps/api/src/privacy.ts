@@ -4,7 +4,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { hashPii, open, seal } from './crypto.js';
 import { asSystem, asTenant, Row } from './db.js';
-import { eraseGuest, fullGuest, subjectHash } from './guests.js';
+import { browserOf, eraseGuest, fullGuest, OWN_GUEST, subjectHash } from './guests.js';
 import { audit, clientOf, Problem, Public, RateLimit, valid } from './http.js';
 import { sendOtp, verifyOtp } from './otp.js';
 import { findNetwork } from './portal-cache.js';
@@ -33,9 +33,11 @@ export class PrivacyController {
   }
 
   @Get('p/:key/privacy')
-  async page(@Param('key') key: string, @Res() res: Response) {
+  async page(@Param('key') key: string, @Req() req: Request, @Res() res: Response) {
     const n = await this.network(key);
     const policy = await asSystem((tx) => tx.one('SELECT version, body, created_at FROM privacy_policies WHERE tenant_id = $1 ORDER BY version DESC LIMIT 1', [n.tenant_id]));
+    const browser = browserOf(req.cookies);
+    const own = !!browser && !!await asTenant(n.tenant_id, (tx) => tx.one(OWN_GUEST, [n.tenant_id, browser]));
     const s = settingsOf(n.tenant_settings);
     const channels = [s.otp_sms !== 'off' && ['sms', 'SMS'], s.otp_zalo !== 'off' && ['zalo', 'Zalo']].filter(Boolean) as string[][];
     const logins = SOCIAL.filter((p) => s[`social_${p}`] !== 'off');
@@ -61,6 +63,7 @@ export class PrivacyController {
   </section>
   <section>
     <h2>Xem, rút đồng ý hoặc xóa dữ liệu</h2>
+    ${own ? '<div id="own"><p>Bạn đã gửi thông tin trên chính máy này, nên xem được ngay.</p><button type="button">Xem dữ liệu của tôi</button></div>' : ''}
     ${channels.length || logins.length ? `<form id="ask"${channels.length ? '' : ' hidden'}>
       <p>Nhập số điện thoại bạn đã dùng để kết nối. Chúng tôi gửi một mã để xác nhận số đó là của bạn.</p>
       <label>Số điện thoại<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required></label>
@@ -69,8 +72,9 @@ export class PrivacyController {
     </form>
     <form id="check" hidden><label>Mã 6 số<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button>Xem dữ liệu</button></form>
     ${logins.length ? `<div id="logins"><p>${channels.length ? 'Hoặc đ' : 'Đ'}ăng nhập bằng tài khoản bạn đã dùng để kết nối.</p>${logins.map((p) => `<button type="button" class="plain" data-provider="${p}">${SOCIAL_NAMES[p]}</button>`).join('')}</div>` : ''}
+` : own ? '' : `<p>Hãy mở lại trang này trên chính máy và trình duyệt bạn đã dùng để gửi thông tin, hoặc liên hệ ${escapeHtml(s.privacy_contact || n.tenant_name)}.</p>`}
     <p id="status" role="status" aria-live="polite"></p>
-    <div id="result" hidden></div>` : `<p>Hãy liên hệ ${escapeHtml(s.privacy_contact || n.tenant_name)} để yêu cầu xem hoặc xóa dữ liệu.</p>`}
+    <div id="result" hidden></div>
   </section>
 </main>
 <script src="/static/privacy.js"></script>
@@ -104,6 +108,14 @@ export class PrivacyController {
     const n = await this.network(key);
     const t = readTicket(b.ticket, `privacy:${key}`);
     return this.reveal(n.tenant_id, 'SELECT guest_id AS id FROM guest_identities WHERE provider = $1 AND subject_hash = $2', [t.provider, subjectHash(n.tenant_id, t.provider, t.subject)]);
+  }
+
+  /** Khách trả lời khảo sát không để lại số điện thoại: nhận ra bằng cookie của chính trình duyệt đã gửi phiếu, không dựa vào địa chỉ MAC vì MAC giả được. */
+  @Post('portal/v1/privacy/:key/device') @HttpCode(200)
+  async device(@Param('key') key: string, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    this.perIp.take(req.ip ?? '', res);
+    const n = await this.network(key), browser = browserOf(req.cookies);
+    return browser ? this.reveal(n.tenant_id, OWN_GUEST, [n.tenant_id, browser]) : { guest: null };
   }
 
   /** Dữ liệu của khách vừa chứng minh được mình là ai, kèm mã để rút đồng ý hoặc xóa. */

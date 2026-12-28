@@ -31,18 +31,19 @@ const params = (me: Pick<Actor, 'role' | 'userId'>, tz: string, q: ReportQuery) 
 
 async function totals(tx: Tx, p: unknown[]): Promise<Row> {
   return (await tx.one(
-    `SELECT count(*) FILTER (WHERE type = 'portal_open') AS opens,
-            count(*) FILTER (WHERE type = 'impression') AS impressions,
-            count(*) FILTER (WHERE type = 'impression' AND campaign_id IS NOT NULL) AS ad_views,
-            count(*) FILTER (WHERE type = 'click') AS clicks,
-            count(*) FILTER (WHERE type = 'auth_success') AS connections,
-            count(*) FILTER (WHERE type = 'auth_error') AS errors,
-            count(DISTINCT device_hash) FILTER (WHERE type = 'auth_success') AS devices,
-            count(DISTINCT device_hash) FILTER (WHERE type = 'auth_success' AND EXISTS (
-              SELECT 1 FROM devices d WHERE d.tenant_id = e.tenant_id AND d.device_hash = e.device_hash
-                 AND d.first_seen_at >= ($2::date)::timestamp AT TIME ZONE $1)) AS new_devices,
-            round(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE type = 'impression'))::int AS load_ms
-       FROM events e WHERE ${WHERE}`, p))!;
+    `SELECT * FROM (
+       SELECT count(*) FILTER (WHERE type = 'portal_open') AS opens,
+              count(*) FILTER (WHERE type = 'impression') AS impressions,
+              count(*) FILTER (WHERE type = 'impression' AND campaign_id IS NOT NULL) AS ad_views,
+              count(*) FILTER (WHERE type = 'click') AS clicks,
+              count(*) FILTER (WHERE type = 'auth_success') AS connections,
+              count(*) FILTER (WHERE type = 'auth_error') AS errors,
+              round(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE type = 'impression'))::int AS load_ms
+         FROM events e WHERE ${WHERE}) n
+     CROSS JOIN (
+       SELECT count(*) AS devices, count(*) FILTER (WHERE d.first_seen_at >= ($2::date)::timestamp AT TIME ZONE $1) AS new_devices
+         FROM (SELECT DISTINCT e.tenant_id, e.device_hash FROM events e WHERE ${WHERE} AND e.type = 'auth_success') x
+         LEFT JOIN devices d ON d.tenant_id = x.tenant_id AND d.device_hash = x.device_hash) m`, p))!;
 }
 
 export const METHOD_NAMES: Record<string, string> = { click: 'Bấm nút', survey: 'Khảo sát', otp: 'Mã điện thoại', voucher: 'Voucher', ...SOCIAL_NAMES };

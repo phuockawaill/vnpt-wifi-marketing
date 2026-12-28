@@ -108,6 +108,7 @@ const codeCsp = (req: Request) => {
 app.use((req: Request, res: Response, next: NextFunction) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), payment=(), usb=(), geolocation=(self)');
   res.setHeader('X-Copyright', '(c) 2026 Nguyen Van Phuoc, Vien thong Dak Lak');
   // Ảnh nền bản đồ chỉ dùng ở trang quản trị.
   const images = req.path.startsWith('/admin') ? ` ${new URL(config.MAP_TILES).origin}` : '';

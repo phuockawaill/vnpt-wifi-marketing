@@ -16,7 +16,7 @@ import { hashDevice, newToken, open, seal, uuid7 } from './crypto.js';
 import { asSystem, asTenant, Row } from './db.js';
 import { events, PortalEvent } from './events.js';
 import { parseBirthday } from './birthday.js';
-import { answersBody, checkAnswers, NOBODY, recognise, saveAnswers, saveBirthday, saveGuest } from './guests.js';
+import { answersBody, browserOf, checkAnswers, GID, NOBODY, recognise, saveAnswers, saveBirthday, saveGuest } from './guests.js';
 import { Problem, Public, RateLimit, valid } from './http.js';
 import { fullConfig } from './networks.js';
 import { normalizePhone, sendOtp, verifyOtp } from './otp.js';
@@ -34,7 +34,6 @@ const SESSION_MS = 15 * 60_000;
 const AUTHORIZE_MS = 3000;
 /** Quá thời gian này mà chưa chọn được quảng cáo thì khách thấy trang kết nối mặc định. */
 const ADS_MS = 1500;
-const GID = 'gid';
 
 /** Kiểu dáng và mã chạy nằm sẵn trong trang chào: máy khách chưa có mạng, mỗi lượt tải thêm đều làm khách phải chờ. */
 const asset = (name: string) => readFileSync(path.join(import.meta.dirname, '..', 'public', name), 'utf8');
@@ -338,7 +337,7 @@ ${SCRIPTS.map((x) => `<script>${x}</script>`).join('\n')}
     }
     const ticket = b.method === 'social' ? readTicket(b.ticket, s.sid) : null;
     const given = this.agreed(ticket ? ticket.consent : b.method === 'social' ? undefined : b.consent, n);
-    const visit = { tenantId, device: s.base.device_hash, locationId: s.base.location_id, channel: ticket?.provider ?? b.method };
+    const visit = { tenantId, device: s.base.device_hash, locationId: s.base.location_id, channel: ticket?.provider ?? b.method, browser: browserOf(req.cookies) };
     const agreed = { policy_version: given.policy_version, purposes: ['wifi', 'stats', ...(given.marketing ? ['marketing'] : [])] };
     if (ticket) {
       // Khách đã đăng nhập xong: không lưu được hồ sơ thì vẫn cho vào mạng.

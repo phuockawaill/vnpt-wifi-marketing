@@ -1,7 +1,7 @@
 (function () {
   'use strict';
-  var ask = document.getElementById('ask');
-  if (!ask) return;
+  var ask = document.getElementById('ask'), own = document.getElementById('own');
+  if (!ask && !own) return;
   var check = document.getElementById('check'), status = document.getElementById('status'), result = document.getElementById('result'), logins = document.getElementById('logins');
   var key = encodeURIComponent(document.body.dataset.network), token;
   var CHANNEL = { survey: 'khảo sát', otp: 'mã điện thoại', google: 'Google', facebook: 'Facebook', zalo: 'Zalo' }, PURPOSE = { wifi: 'cung cấp WiFi', stats: 'thống kê', marketing: 'gửi ưu đãi' };
@@ -14,25 +14,28 @@
   function add(tag, text, to) { var e = document.createElement(tag); e.textContent = text; (to || result).appendChild(e); return e; }
   function row(dl, k, v) { if (v) { add('dt', k, dl); add('dd', v, dl); } }
 
-  ask.onsubmit = function (e) {
+  if (ask) ask.onsubmit = function (e) {
     e.preventDefault(); say('Đang gửi mã…');
     post('/' + key + '/otp', { phone: ask.phone.value, channel: ask.channel.value }).then(function (r) {
       check.hidden = false; check.code.focus();
       say(r.preview ? 'Chế độ thử, không gửi tin nhắn thật. Mã của bạn: ' + r.preview : 'Đã gửi mã tới số của bạn.');
     }).catch(function (x) { say(x.message, true); });
   };
-  check.onsubmit = function (e) {
+  if (check) check.onsubmit = function (e) {
     e.preventDefault(); say('Đang kiểm tra…');
     post('/' + key + '/verify', { phone: ask.phone.value, code: check.code.value }).then(function (r) {
       open(r, 'số này');
     }).catch(function (x) { say(x.message, true); });
   };
   function open(r, what) {
-    ask.hidden = check.hidden = true;
-    if (logins) logins.hidden = true;
+    [ask, check, logins, own].forEach(function (x) { if (x) x.hidden = true; });
     if (!r.guest) return say('Chúng tôi không lưu dữ liệu nào gắn với ' + what + '.');
     token = r.token; say(''); show(r.guest);
   }
+  if (own) own.querySelector('button').onclick = function () {
+    say('Đang mở…');
+    post('/' + key + '/device', {}).then(function (r) { open(r, 'máy này'); }).catch(function (x) { say(x.message, true); });
+  };
   if (logins) logins.onclick = function (e) {
     var p = e.target.getAttribute('data-provider');
     if (!p) return;
@@ -48,9 +51,10 @@
   function show(g) {
     result.hidden = false; result.textContent = '';
     var dl = add('dl', '');
-    row(dl, 'Tên', g.display_name); row(dl, 'Điện thoại', g.phone); row(dl, 'Email', g.email); row(dl, 'Đăng nhập bằng', g.logins.join(', ')); row(dl, 'Năm sinh', g.birth_year); row(dl, 'Sinh nhật', g.birthday);
+    row(dl, 'Tên', g.display_name); row(dl, 'Điện thoại', g.phone); row(dl, 'Email', g.email); row(dl, 'Đăng nhập bằng', g.logins.join(', ')); row(dl, 'Giới tính', { male: 'Nam', female: 'Nữ', other: 'Khác' }[g.gender]); row(dl, 'Năm sinh', g.birth_year); row(dl, 'Sinh nhật', g.birthday);
     row(dl, 'Lần đầu', when(g.first_seen_at)); row(dl, 'Lần gần nhất', when(g.last_seen_at));
-    g.answers.forEach(function (a) { row(dl, a.question, [].concat(a.value).join(', ')); });
+    // Năm sinh, giới tính đã có ở trên thì không lặp lại.
+    g.answers.forEach(function (a) { if (a.value !== g.birth_year && a.value !== g.gender) row(dl, a.question, [].concat(a.value).join(', ')); });
     g.messages.forEach(function (m) { row(dl, 'Đã gửi tin ' + when(m.sent_at), m.name + ' (qua ' + (m.channel === 'sms' ? 'SMS' : 'Zalo') + ')'); });
     if (g.marketing_off_at) row(dl, 'Từ chối nhận tin', when(g.marketing_off_at));
     g.partners.forEach(function (p) { row(dl, 'Cho phép ' + p.partner, 'ghi nhận lượt xem, bấm quảng cáo từ ' + when(p.granted_at) + (p.withdrawn_at ? '. Đã rút ngày ' + when(p.withdrawn_at) : '')); });

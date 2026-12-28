@@ -19,13 +19,19 @@ const BEFORE = `e.ts < now() - $2::int * interval '1 day'`;
 
 /** Số tổng của kỳ này và kỳ trước. RLS giới hạn trong đơn vị đang mở; ở khu hệ thống là mọi đơn vị. */
 export async function totals(tx: Tx, tz: string, days: number): Promise<{ now: Row; before: Row }> {
-  const part = (when: string, as: string) => `
-    count(*) FILTER (WHERE type = 'auth_success' AND ${when}) AS ${as}_connections, count(*) FILTER (WHERE type = 'auth_error' AND ${when}) AS ${as}_errors,
-    count(DISTINCT device_hash) FILTER (WHERE type = 'auth_success' AND ${when}) AS ${as}_devices,
-    count(*) FILTER (WHERE type = 'impression' AND campaign_id IS NOT NULL AND ${when}) AS ${as}_views, count(*) FILTER (WHERE type = 'click' AND ${when}) AS ${as}_clicks,
-    count(*) FILTER (WHERE type = 'survey_submit' AND ${when}) AS ${as}_surveys`;
-  const r = (await tx.one(`SELECT ${part(CUR, 'now')}, ${part(BEFORE, 'before')} FROM events e WHERE e.ts >= ${PREV}`, [tz, days]))!;
-  const pick = (as: string) => Object.fromEntries(Object.entries(r).filter(([k]) => k.startsWith(`${as}_`)).map(([k, v]) => [k.slice(as.length + 1), v]));
+  // Lượt giữa hai kỳ (hôm qua, sau giờ này) không thuộc kỳ nào. Đếm thiết bị khác nhau thì chỉ đọc lượt kết nối, vì phần này tốn nhất.
+  const PART = `CASE WHEN ${CUR} THEN 'now' WHEN ${BEFORE} THEN 'before' END`;
+  const rows = await tx.rows(
+    `SELECT n.*, coalesce(d.devices, 0) AS devices FROM (
+       SELECT ${PART} AS part, count(*) FILTER (WHERE type = 'auth_success') AS connections, count(*) FILTER (WHERE type = 'auth_error') AS errors,
+              count(*) FILTER (WHERE type = 'impression' AND campaign_id IS NOT NULL) AS views, count(*) FILTER (WHERE type = 'click') AS clicks, count(*) FILTER (WHERE type = 'survey_submit') AS surveys
+         FROM events e WHERE e.ts >= ${PREV} GROUP BY 1) n
+       LEFT JOIN (SELECT part, count(*) AS devices FROM (SELECT DISTINCT ${PART} AS part, device_hash FROM events e WHERE e.ts >= ${PREV} AND e.type = 'auth_success') x GROUP BY 1) d ON d.part = n.part
+      WHERE n.part IS NOT NULL`, [tz, days]);
+  const pick = (name: string) => {
+    const { part: _, ...r } = rows.find((x) => x.part === name) ?? { connections: 0, errors: 0, views: 0, clicks: 0, surveys: 0, devices: 0 };
+    return r;
+  };
   return { now: pick('now'), before: pick('before') };
 }
 

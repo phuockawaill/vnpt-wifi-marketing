@@ -14,6 +14,11 @@ export const pool = new pg.Pool({
   max: 20,
   connectionTimeoutMillis: 3000,
   idleTimeoutMillis: 30_000,
+  // Câu lệnh treo không được giữ kết nối mãi, để cổng khách luôn còn kết nối mà dùng.
+  statement_timeout: 30_000,
+  idle_in_transaction_session_timeout: 60_000,
+  // Biên dịch câu lệnh lúc chạy tốn thời gian hơn phần tiết kiệm được ở cỡ dữ liệu này.
+  options: '-c jit=off -c work_mem=16MB',
 });
 pool.on('error', (e) => console.error('Mất kết nối CSDL:', e.message));
 
@@ -67,6 +72,7 @@ export async function migrate() {
           'nên dữ liệu các tenant không được tách. Hãy dùng một tài khoản thường.',
       );
     }
+    await c.query('SET statement_timeout = 0');
     await c.query('SELECT pg_advisory_lock(727001)');
     await c.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, at timestamptz DEFAULT now())');
     const done = new Set((await c.query('SELECT name FROM schema_migrations')).rows.map((r) => r.name));
@@ -86,6 +92,7 @@ export async function migrate() {
     }
   } finally {
     await c.query('SELECT pg_advisory_unlock(727001)').catch(() => {});
+    await c.query('RESET statement_timeout').catch(() => {});
     c.release();
   }
 }

@@ -272,6 +272,44 @@ test('khách tự xem, rút đồng ý và xóa dữ liệu; số liệu tổng 
   assert.equal((await s.call('GET', `/p/${key}/privacy`)).body.toString().includes('Chính sách bản đầu.'), true);
 });
 
+test('khách chỉ trả lời khảo sát: tự xem, xóa trên đúng trình duyệt đã gửi; thêm số điện thoại thì điều đã khai được giữ', async () => {
+  const key = t.network.network_key, ap_mac = '02:aa:00:00:00:01';
+  const visit = async (cookie, m = mac()) => {
+    const r = await s.call('POST', '/portal/v1/sessions', { body: { network_key: key, query: { client_mac: m, ap_mac } }, headers: { 'User-Agent': ANDROID, ...(cookie && { cookie }) } });
+    return { ...r.body, mac: m, cookie: cookie ?? r.headers.getSetCookie()[0].split(';')[0] };
+  };
+  const send = (o, body) => s.call('POST', `/portal/v1/sessions/${o.session_token}/auth`, { body: { ...body, consent: CONSENT }, headers: { cookie: o.cookie } });
+  const mine = async (cookie) => (await s.call('POST', `/portal/v1/privacy/${key}/device`, { body: {}, headers: cookie ? { cookie } : {} })).body;
+  const page = async (cookie) => (await s.call('GET', `/p/${key}/privacy`, { headers: cookie ? { cookie } : {} })).body.toString();
+  const ask = await creative([{ type: 'survey', purpose: 'Thử', ask_gender: true, questions: [{ key: 'ten', label: 'Tên', type: 'text', field: 'display_name' }, { key: 'nam', label: 'Năm sinh', type: 'number', field: 'birth_year' }, { key: 'mail', label: 'Email', type: 'text', field: 'email' }] }]);
+  const k = await campaign(ask.id);
+  const a = await visit(), b = await visit();
+  assert.equal((await send(a, { method: 'survey', answers: { ten: 'Hoa', nam: 1990, mail: 'hoa@vidu.vn', gender: 'female' } })).status, 200);
+  assert.equal((await send(b, { method: 'survey', answers: { ten: 'Bình', nam: 1980 } })).status, 200);
+  const g = await mine(a.cookie);
+  assert.deepEqual([g.guest.display_name, g.guest.birth_year, g.guest.email], ['Hoa', 1990, 'hoa@vidu.vn']);
+  assert.equal((await mine(null)).guest, null);
+  assert.equal((await mine((await visit(null, a.mac)).cookie)).guest, null, 'biết địa chỉ MAC của người khác thì không xem được');
+  assert.match(await page(a.cookie), /id="own"/);
+  assert.doesNotMatch(await page(null), /id="own"/);
+  await stop(k);
+  // Cùng máy đó xác nhận một số đã có hồ sơ: hai hồ sơ gộp làm một, và từ đó phải dùng số điện thoại mới xem được.
+  const k2 = await campaign((await creative([{ type: 'otp', purpose: 'Xác thực' }])).id);
+  const verify = async (o) => send(o, { method: 'otp', phone: '0911222333', code: (await otp(o, '0911222333')).body.preview });
+  assert.equal((await verify(await visit())).status, 200);
+  await s.db.query(`UPDATE otp_requests SET created_at = created_at - interval '61 seconds'`);
+  assert.equal((await verify(await visit(a.cookie, a.mac))).status, 200);
+  const list = (await t.api('GET', `${P}/guests?q=0911222333`)).body.data;
+  const full = (await t.api('GET', `${P}/guests/${list[0].id}`)).body;
+  assert.deepEqual([list.length, full.display_name, full.birth_year, full.gender, full.email, full.phone], [1, 'Hoa', 1990, 'female', 'hoa@vidu.vn', '0911222333']);
+  assert.equal((await mine(a.cookie)).guest, null);
+  await stop(k2);
+  const own = await mine(b.cookie);
+  assert.equal((await s.call('POST', '/portal/v1/privacy/act', { body: { token: own.token, action: 'delete' } })).status, 200);
+  assert.equal((await mine(b.cookie)).guest, null);
+  assert.equal((await t.api('GET', `${P}/guests?q=Bình`)).body.data.length, 0);
+});
+
 test('hồ sơ quá hạn lưu bị xóa khi máy chủ chạy việc định kỳ; chính sách cũ được giữ', async () => {
   await t.api('PUT', `${P}/settings`, { otp_sms: 'simulator', retention_months: 1, policy: 'Chính sách bản hai.' });
   assert.equal((await t.api('GET', `${P}/settings`)).body.policy_version, 2);
