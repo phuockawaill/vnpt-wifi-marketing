@@ -1,5 +1,5 @@
 // © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
-import { FormEvent, ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Component, FormEvent, ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { api, ApiError, Row } from './api';
 
@@ -202,9 +202,9 @@ export function List({ list, columns, empty, search, filters, actions, pick }: {
   );
 }
 /** Các thao tác ít dùng của một dòng, gom vào một nút để dòng không bị chật. */
-export function More({ label, items }: { label: string; items: (false | [string, () => void])[] }) {
+export function More({ label, items }: { label: string; items: (false | null | undefined | [string, () => void])[] }) {
   const id = useId();
-  const shown = items.filter((x) => x !== false);
+  const shown = items.filter((x) => !!x);
   const menu = useRef<HTMLDivElement>(null);
   if (!shown.length) return null;
   // Menu nằm ở lớp trên cùng nên không bị khung cuộn của bảng cắt mất; vị trí tính theo nút lúc mở.
@@ -215,6 +215,14 @@ export function More({ label, items }: { label: string; items: (false | [string,
   };
   return <><button type="button" className="link" popoverTarget={id} aria-label={`Thao tác khác với ${label}`} onClick={(e) => place(e.currentTarget)}>Khác</button>
     <div ref={menu} id={id} popover="auto" className="menu">{shown.map(([text, run]) => <button key={text} type="button" onClick={() => { menu.current!.hidePopover(); run(); }}>{text}</button>)}</div></>;
+}
+/** Một trang gặp lỗi thì chỉ trang đó báo lỗi, menu và các trang khác vẫn dùng được. Đặt `key` theo đường dẫn để sang trang khác là hết. */
+export class Safe extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed ? <Page title="Trang này gặp lỗi"><Notice kind="error">Chưa hiện được trang. Dữ liệu của bạn không bị ảnh hưởng. <button className="link" onClick={() => location.reload()}>Tải lại trang</button></Notice></Page> : this.props.children;
+  }
 }
 export function Page({ title, intro, actions, children }: { title: string; intro?: string; actions?: ReactNode; children: ReactNode }) {
   useEffect(() => { document.title = `${title} · WiFi Marketing`; }, [title]);

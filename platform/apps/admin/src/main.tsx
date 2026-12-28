@@ -24,7 +24,7 @@ import { OrderPage, Orders, Packages, Revenue } from './sales';
 import { AccessPoints, Audit, Locations, Networks, roleOf, Tenants, User } from './pages';
 import { AccessGroups, Users } from './users';
 import { TwoFactor } from './two-factor';
-import { Dialog, Form, messageOf, Notice, Tag } from './ui';
+import { Dialog, Form, messageOf, Notice, Safe, Tag } from './ui';
 import '@fontsource/be-vietnam-pro/400.css';
 import '@fontsource/be-vietnam-pro/500.css';
 import '@fontsource/be-vietnam-pro/600.css';
@@ -163,12 +163,12 @@ function Shell({ me, onSwitch, onSignOut, onBrand }: { me: User; onBrand: () => 
       <main>
         {part && part[1].length > 1 && <SubMenu title={part[0]} links={part[1]} path={pathname} />}
         {error && <Notice kind="error">{error} <button className="link" onClick={() => setError('')}>Đóng</button></Notice>}
-        <Routes>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
+        <Safe key={pathname}><Routes>{shown.map(([to]) => <Route key={to} path={to} element={pages[to]} />)}
           {!system && has('creative:read') && <Route path="/creatives/:id" element={<CreativeEditor me={me} />} />}
           {!system && has('customer:read') && <Route path="/customers/:id" element={<CustomerPage me={me} />} />}
           {!system && has('order:read') && <Route path="/orders/:id" element={<OrderPage me={me} />} />}
           {!system && has('voucher:read') && <Route path="/vouchers/:id/print" element={<PrintVouchers />} />}
-          <Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes>
+          <Route path="*" element={<Navigate to={shown[0]![0]} replace />} /></Routes></Safe>
       </main>
       {account && <Account me={me} roles={roles} area={area} onTake={take} onClose={() => setAccount(false)} onSignOut={onSignOut} />}
       {finding && <QuickSearch pages={shown.map(([to, label]) => [to, label])} onClose={() => setFinding(false)} />}
