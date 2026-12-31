@@ -213,12 +213,25 @@ cmd_chuyen_render() {
   echo 'Lệnh này chép toàn bộ dữ liệu từ Render sang máy chủ này. Dữ liệu bên Render không bị thay đổi.'
   echo 'Dữ liệu đang có trên máy chủ này sẽ được thay bằng dữ liệu của Render.'
   echo 'Khi dán hai mục dưới đây, màn hình không hiện gì.'
-  read -rsp 'External Database URL (Render, mục CSDL, nút Connect, External): ' SRC_URL || true
-  echo
-  [[ $SRC_URL =~ ^postgres(ql)?://[^[:space:]]+$ ]] || die 'Địa chỉ phải bắt đầu bằng postgresql://'
-  read -rsp 'MASTER_KEY (Render, dịch vụ wifi-marketing-moi, mục Environment): ' MASTER_KEY || true
-  echo
-  [[ $MASTER_KEY =~ ^[A-Za-z0-9+/]{43}=$ ]] || die 'MASTER_KEY phải dài 44 ký tự và kết thúc bằng dấu ='
+  SRC_URL='' MASTER_KEY=''
+  for _ in 1 2 3 4 5; do
+    read -rsp 'External Database URL (Render, mục CSDL, nút Connect, External): ' SRC_URL || break
+    echo
+    [[ $SRC_URL =~ ^postgres(ql)?://[^[:space:]]+$ ]] && break
+    echo "Chưa đúng: đã nhận ${#SRC_URL} ký tự, địa chỉ phải bắt đầu bằng postgresql://. Dán lại."
+    SRC_URL=''
+  done
+  [ -n "$SRC_URL" ] || die 'Chưa có địa chỉ cơ sở dữ liệu.'
+  for _ in 1 2 3 4 5; do
+    read -rsp 'MASTER_KEY (Render, dịch vụ wifi-marketing-moi, mục Environment): ' MASTER_KEY || break
+    echo
+    MASTER_KEY=${MASTER_KEY#MASTER_KEY=}
+    [[ $MASTER_KEY =~ ^[A-Za-z0-9+/]{43}$ ]] && MASTER_KEY="$MASTER_KEY="
+    [[ $MASTER_KEY =~ ^[A-Za-z0-9+/]{43}=$ ]] && break
+    echo "Chưa đúng: đã nhận ${#MASTER_KEY} ký tự, khóa phải dài 44 ký tự và kết thúc bằng dấu =. Dán lại."
+    MASTER_KEY=''
+  done
+  [ -n "$MASTER_KEY" ] || die 'Chưa có MASTER_KEY.'
   export SRC_URL MASTER_KEY
   say 'Tải dữ liệu từ Render'
   dc exec -T -e SRC_URL sao-luu bash /may-chu/sao-luu.sh nap-render < /dev/null || die 'Chưa chép được. Dữ liệu trên máy chủ này vẫn giữ nguyên.'
