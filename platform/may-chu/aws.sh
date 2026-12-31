@@ -83,6 +83,7 @@ remote() { # chạy lệnh trên máy chủ; khóa tạm chỉ dùng được tr
 connect() {
   local i
   mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+  command -v ssh-keygen > /dev/null || sudo dnf install -yq openssh-clients > /dev/null
   [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N '' -f "$KEY"
   open_ssh
   TTY=(-T)
