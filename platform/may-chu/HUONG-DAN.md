@@ -27,6 +27,12 @@ Mở cổng trong **Security Group** của máy. Gắn Elastic IP **trước** k
 
 ## 2. Cài đặt
 
+**Tự tạo máy AWS và cài luôn, không cần file khóa:** đăng nhập AWS, bấm biểu tượng CloudShell (`>_`) ở thanh trên cùng, dán lệnh dưới đây rồi gõ `TAO` khi được hỏi. Muốn chạy lệnh khác của `wifi.sh` trên máy đó thì thêm tên lệnh vào cuối, ví dụ `trang-thai`. Cách này cần kho mã trên GitHub đang công khai.
+
+```sh
+bash <(curl -fsSL https://raw.githubusercontent.com/phuockawaill/vnpt-wifi-marketing/main/platform/may-chu/aws.sh)
+```
+
 **Từ Windows, máy chủ AWS:** bấm đúp `dua-len-aws.bat` đặt cạnh `ma-nguon-gd1.zip`, nhập địa chỉ IP rồi kéo file khóa `.pem` vào cửa sổ.
 
 **Cách khác:** mở PowerShell trong thư mục có file `ma-nguon-gd1.zip`, thay `IP` bằng địa chỉ máy chủ. Máy chủ không phải AWS thường dùng `root` thay cho `ubuntu` và không cần `-i khoa.pem`.
