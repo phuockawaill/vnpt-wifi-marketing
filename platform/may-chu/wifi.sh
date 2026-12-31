@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Cài và vận hành WiFi Marketing trên máy chủ Ubuntu hoặc Debian. Xem may-chu/HUONG-DAN.md.
 set -euo pipefail
+# Máy chủ AWS đăng nhập bằng tài khoản ubuntu, còn Docker và file khóa cần quyền root.
+[ "$(id -u)" = 0 ] || exec sudo bash "$(readlink -f "$0")" "$@"
+CALLER=$PWD
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
 cd "$(dirname "$(readlink -f "$0")")/.."
 ROOT=$PWD
 
@@ -37,7 +41,29 @@ wait_healthy() {
   return 1
 }
 
+temp_domain() { # tên miền tạm theo địa chỉ IP công khai, dạng 1-2-3-4.sslip.io
+  local ip
+  ip=$(curl -fsS -m 10 https://checkip.amazonaws.com 2> /dev/null) || return 0
+  [[ $ip =~ ^[0-9]+(\.[0-9]+){3}$ ]] && echo "${ip//./-}.sslip.io"
+  return 0
+}
+
+# Máy 2 GB RAM chạy đủ, nhưng lúc dựng phần mềm cần thêm bộ nhớ, nên tạo swap 2 GB.
+ensure_swap() {
+  [ "$(awk '/^MemTotal/ {print $2}' /proc/meminfo)" -lt 3500000 ] && [ "$(wc -l < /proc/swaps)" -le 1 ] || return 0
+  [ ! -e /swap-wifi ] || return 0
+  say 'Tạo bộ nhớ đệm (swap) 2 GB'
+  if fallocate -l 2G /swap-wifi && chmod 600 /swap-wifi && mkswap /swap-wifi > /dev/null && swapon /swap-wifi; then
+    echo '/swap-wifi none swap sw 0 0' >> /etc/fstab
+  else
+    rm -f /swap-wifi
+    echo 'Không tạo được swap, vẫn cài tiếp.'
+  fi
+}
+
 install_docker() {
+  # Máy vừa tạo còn đang tự cài đặt ban đầu và giữ khóa của apt.
+  if command -v cloud-init > /dev/null; then cloud-init status --wait > /dev/null 2>&1 || true; fi
   if command -v docker > /dev/null && docker compose version > /dev/null 2>&1; then
     command -v unzip > /dev/null && command -v rsync > /dev/null || { apt-get update -q && apt-get install -yq unzip rsync; }
     return
@@ -58,7 +84,8 @@ install_docker() {
 make_env() {
   local domain admin alert host='' port='' user='' pass='' from='' smtp='' password
   say 'Khai báo (bấm Enter để nhận giá trị trong ngoặc)'
-  ask domain 'Tên miền, ví dụ wifi.donvi.vn'
+  echo 'Chưa có tên miền thì bấm Enter để dùng địa chỉ tạm theo IP, đổi sau trong file .env.'
+  ask domain 'Tên miền, ví dụ wifi.donvi.vn' "$(temp_domain)"
   [[ $domain =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]] || die 'Tên miền chỉ gồm chữ thường, số, dấu gạch ngang và dấu chấm, không có https://'
   ask admin 'Email của quản trị viên'
   [[ $admin =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] || die 'Email chưa đúng'
@@ -111,8 +138,8 @@ EOF
 }
 
 cmd_cai_dat() {
-  [ "$(id -u)" = 0 ] || die 'Hãy chạy bằng quyền root: sudo bash may-chu/wifi.sh cai-dat'
   install_docker
+  ensure_swap
   local fresh=
   if [ -f .env ]; then say 'Dùng lại file .env đã có'; else make_env; fresh=1; fi
   mkdir -p sao-luu
@@ -138,6 +165,7 @@ cmd_cap_nhat() {
   dc exec -T sao-luu bash /may-chu/sao-luu.sh ngay
   docker tag wifi-marketing-app wifi-marketing-app:truoc
   if [ -n "$zip" ]; then
+    [[ $zip = /* ]] || zip="$CALLER/$zip"
     [ -f "$zip" ] || die "Không có file $zip"
     tmp=$(mktemp -d)
     unzip -q "$zip" -d "$tmp"
@@ -179,6 +207,43 @@ cmd_khoi_phuc() {
   echo 'Phần mềm đã chạy lại.'
 }
 
+cmd_chuyen_render() {
+  need_env
+  local answer old
+  echo 'Lệnh này chép toàn bộ dữ liệu từ Render sang máy chủ này. Dữ liệu bên Render không bị thay đổi.'
+  echo 'Dữ liệu đang có trên máy chủ này sẽ được thay bằng dữ liệu của Render.'
+  echo 'Khi dán hai mục dưới đây, màn hình không hiện gì.'
+  read -rsp 'External Database URL (Render, mục CSDL, nút Connect, External): ' SRC_URL || true
+  echo
+  [[ $SRC_URL =~ ^postgres(ql)?://[^[:space:]]+$ ]] || die 'Địa chỉ phải bắt đầu bằng postgresql://'
+  read -rsp 'MASTER_KEY (Render, dịch vụ wifi-marketing-moi, mục Environment): ' MASTER_KEY || true
+  echo
+  [[ $MASTER_KEY =~ ^[A-Za-z0-9+/]{43}=$ ]] || die 'MASTER_KEY phải dài 44 ký tự và kết thúc bằng dấu ='
+  export SRC_URL MASTER_KEY
+  say 'Tải dữ liệu từ Render'
+  dc exec -T -e SRC_URL sao-luu bash /may-chu/sao-luu.sh nap-render < /dev/null || die 'Chưa chép được. Dữ liệu trên máy chủ này vẫn giữ nguyên.'
+  say 'Thử mở dữ liệu bằng MASTER_KEY'
+  DATABASE_URL="postgresql://wifi:$(get APP_DB_PASSWORD)@db:5432/wifi_dang_khoi_phuc"
+  export DATABASE_URL
+  dc run --rm --no-deps -T -e DATABASE_URL -e MASTER_KEY app node dist/check-key.js < /dev/null ||
+    die 'MASTER_KEY không khớp với dữ liệu. Dữ liệu trên máy chủ này vẫn giữ nguyên.'
+  read -rp 'Gõ CHUYEN để dùng dữ liệu này: ' answer || true
+  [ "$answer" = CHUYEN ] || die 'Đã dừng, chưa thay đổi gì.'
+  dc stop app
+  dc exec -T sao-luu bash /may-chu/sao-luu.sh doi < /dev/null || { dc start app; exit 1; }
+  # Giữ khóa trước đó: các bản sao lưu làm trước lúc chuyển chỉ mở được bằng khóa ấy.
+  old=$(get MASTER_KEY)
+  if [ "$old" != "$MASTER_KEY" ]; then
+    sed -i "s|^MASTER_KEY=.*|# Khóa dùng trước $(date +%Y-%m-%d-%H%M), cho các bản sao lưu cũ hơn: $old\nMASTER_KEY='$MASTER_KEY'|" .env
+  fi
+  unset DATABASE_URL MASTER_KEY SRC_URL
+  dc up -d
+  wait_healthy || die 'Ứng dụng chưa chạy lại được. Xem lỗi: docker logs wifi-may-chu-app-1'
+  dc exec -T sao-luu bash /may-chu/sao-luu.sh ngay || true
+  say 'Đã chuyển xong. Đăng nhập bằng tài khoản và mật khẩu đang dùng trên Render.'
+  echo "File $ROOT/.env đã đổi, hãy tải lại về cất ở nơi an toàn."
+}
+
 cmd_trang_thai() {
   need_env
   dc ps --format 'table {{.Service}}\t{{.Status}}'
@@ -194,6 +259,7 @@ main() {
     cap-nhat) cmd_cap_nhat "${2:-}" ;;
     trang-thai) cmd_trang_thai ;;
     sao-luu) need_env; dc exec -T sao-luu bash /may-chu/sao-luu.sh ngay ;;
+    chuyen-render) cmd_chuyen_render ;;
     khoi-phuc) cmd_khoi_phuc "${2:-}" ;;
     ap-dung)
       need_env
@@ -209,6 +275,7 @@ Cách dùng: bash may-chu/wifi.sh LỆNH
   cap-nhat [FILE.zip] sao lưu rồi lên bản mới, tự quay về bản cũ nếu lỗi
   trang-thai          xem phần mềm, sao lưu, ổ đĩa
   sao-luu             sao lưu ngay
+  chuyen-render       chép dữ liệu từ bản đang chạy trên Render sang
   khoi-phuc FILE      lấy lại dữ liệu từ một bản sao lưu
   ap-dung             áp dụng thay đổi trong file .env
   zalo                lấy mã người nhận cảnh báo trên Zalo

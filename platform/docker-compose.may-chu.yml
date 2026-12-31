@@ -10,12 +10,12 @@ x-chung: &chung
 services:
   db:
     <<: *chung
-    image: postgres:16
+    image: postgres:18
     environment:
       POSTGRES_PASSWORD: ${DB_ADMIN_PASSWORD:?Chạy may-chu/wifi.sh cai-dat trước}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Chạy may-chu/wifi.sh cai-dat trước}
     volumes:
-      - db:/var/lib/postgresql/data
+      - db:/var/lib/postgresql
       - ./docker/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U wifi -d wifi"]
@@ -57,7 +57,7 @@ services:
 
   sao-luu:
     <<: *chung
-    image: postgres:16
+    image: postgres:18
     init: true
     entrypoint: ["bash", "/may-chu/sao-luu.sh"]
     command: ["lich"]

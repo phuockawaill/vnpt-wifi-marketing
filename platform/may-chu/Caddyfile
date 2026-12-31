@@ -1,5 +1,7 @@
 # HTTPS do Caddy tự xin và gia hạn chứng chỉ.
 {
+	# Tự chuyển hướng ở khối http:// bên dưới. Để Caddy tự làm thì nó chuyển cả /wifidog/ và AP không gọi được.
+	auto_https disable_redirects
 	# Tên miền riêng của từng đơn vị: chỉ xin chứng chỉ khi phần mềm xác nhận tên miền đã được khai báo.
 	on_demand_tls {
 		ask http://app:8080/tls-allowed

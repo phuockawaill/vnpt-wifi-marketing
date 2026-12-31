@@ -1,4 +1,4 @@
-# Chạy thật trên máy chủ tại Việt Nam
+# Chạy trên máy chủ Ubuntu
 
 Hướng dẫn này dựng phần mềm trên một máy chủ riêng, có HTTPS, tự sao lưu mỗi đêm và tự báo khi hệ thống lỗi.
 
@@ -6,26 +6,40 @@ Hướng dẫn này dựng phần mềm trên một máy chủ riêng, có HTTPS
 
 | Cần có | Ghi chú |
 | --- | --- |
-| Máy chủ ảo tại Việt Nam | Ubuntu 24.04, 2 vCPU, 4 GB RAM, ổ từ 20 GB, có địa chỉ IP công khai |
-| Tên miền | Ví dụ `wifi.donvi.vn`. Tạo bản ghi **A** trỏ về địa chỉ IP của máy chủ |
-| Cổng mạng | Mở TCP 22, 80, 443 trong tường lửa ở trang quản lý của nhà cung cấp. Mở thêm UDP 1812, 1813 nếu dùng MikroTik, Aruba, Cisco, Ruckus, Cambium, Fortinet hoặc CoovaChilli; nên chỉ cho phép địa chỉ IP của các điểm WiFi |
+| Máy chủ ảo | Ubuntu 24.04, 2 vCPU, 2 GB RAM trở lên (chạy thật nên 4 GB), ổ từ 20 GB, có địa chỉ IP công khai. Dữ liệu khách thật phải đặt tại Việt Nam |
+| Tên miền | Ví dụ `wifi.donvi.vn`. Tạo bản ghi **A** trỏ về địa chỉ IP của máy chủ. Chưa có thì trình cài đặt dùng địa chỉ tạm theo IP, dạng `1-2-3-4.sslip.io` |
+| Cổng mạng | Mở TCP 80, 443 cho mọi nơi; TCP 22 chỉ cho địa chỉ IP của bạn. Mở thêm UDP 1812, 1813 nếu dùng MikroTik, Aruba, Cisco, Ruckus, Cambium, Fortinet hoặc CoovaChilli; nên chỉ cho phép địa chỉ IP của các điểm WiFi |
 | Tài khoản gửi thư (SMTP) | Để nhận cảnh báo và gửi báo cáo. Có thể bổ sung sau |
 
-Cổng 80 bắt buộc phải mở: AP Ruijie có thể gọi máy chủ qua HTTP, và HTTPS cũng cần cổng này để xin chứng chỉ.
+Cổng 80 bắt buộc phải mở: AP Ruijie chỉ gọi máy chủ qua HTTP, và HTTPS cũng cần cổng này để xin chứng chỉ.
+
+### Máy chủ trên AWS
+
+| Mục | Chạy thử, gói miễn phí | Chạy thật, dữ liệu tại Việt Nam |
+| --- | --- | --- |
+| Vùng | Singapore (`ap-southeast-1`) | Khu Hà Nội (`ap-southeast-1-han-1a`), bật ở Regions and Zones, tab Local Zones, rồi tạo mạng con trong khu này |
+| Loại máy | `t3.small` | `c7i.large` |
+| Hệ điều hành | Ubuntu Server 24.04 LTS, 64-bit (x86) | Như bên |
+| Ổ đĩa | 30 GB, gp3 | 30 GB, gp3 |
+| Địa chỉ IP | Elastic IP | Elastic IP, Network border group `ap-southeast-1-han-1` |
+
+Mở cổng trong **Security Group** của máy. Gắn Elastic IP **trước** khi cài, vì địa chỉ IP tự cấp sẽ đổi khi tắt rồi bật lại máy.
 
 ## 2. Cài đặt
 
-Mở PowerShell trong thư mục có file `ma-nguon-gd1.zip`, thay `IP` bằng địa chỉ máy chủ:
+**Từ Windows, máy chủ AWS:** bấm đúp `dua-len-aws.bat` đặt cạnh `ma-nguon-gd1.zip`, nhập địa chỉ IP rồi kéo file khóa `.pem` vào cửa sổ.
+
+**Cách khác:** mở PowerShell trong thư mục có file `ma-nguon-gd1.zip`, thay `IP` bằng địa chỉ máy chủ. Máy chủ không phải AWS thường dùng `root` thay cho `ubuntu` và không cần `-i khoa.pem`.
 
 ```powershell
-scp ma-nguon-gd1.zip root@IP:/root/
-ssh root@IP
+scp -i khoa.pem ma-nguon-gd1.zip ubuntu@IP:
+ssh -i khoa.pem ubuntu@IP
 ```
 
 Trên máy chủ:
 
 ```sh
-apt-get update && apt-get install -y unzip
+sudo apt-get update && sudo apt-get install -y unzip
 unzip ma-nguon-gd1.zip
 bash wifi-marketing/may-chu/wifi.sh cai-dat
 ```
@@ -35,12 +49,26 @@ Trình cài đặt hỏi tên miền, email, tài khoản gửi thư, rồi tự
 Làm ngay sau khi cài:
 
 1. Đăng nhập, đổi mật khẩu và bật đăng nhập hai lớp trong hộp Tài khoản.
-2. Từ máy tính của bạn, tải file khóa về cất ở nơi an toàn: `scp root@IP:/root/wifi-marketing/.env .` **Mất file này thì không mở được bản sao lưu nào.** Không gửi file này cho ai và không để cùng chỗ với bản sao lưu.
+2. Từ máy tính của bạn, tải file khóa về cất ở nơi an toàn: `ssh -i khoa.pem ubuntu@IP "sudo cat wifi-marketing/.env" > khoa-wifi-marketing.env` **Mất file này thì không mở được bản sao lưu nào.** Không gửi file này cho ai và không để cùng chỗ với bản sao lưu.
 3. Gửi thử một cảnh báo: `bash wifi-marketing/may-chu/wifi.sh thu-canh-bao`
 
-## 3. Nối điểm phát WiFi
+### Chuyển dữ liệu từ bản trên Render
 
-Máy chủ mới bắt đầu trống, không có dữ liệu mẫu.
+Máy chủ mới bắt đầu trống. Muốn mang dữ liệu đang có trên Render sang:
+
+```sh
+bash wifi-marketing/may-chu/wifi.sh chuyen-render
+```
+
+Lệnh hỏi hai mục, lấy trên Render: **External Database URL** của cơ sở dữ liệu và **MASTER_KEY** trong mục Environment của dịch vụ. Nó thử mở dữ liệu bằng khóa đó trước, sai thì dừng và không đổi gì. Chuyển xong thì đăng nhập bằng tài khoản đang dùng trên Render, và tải lại file `.env`.
+
+Chuyển lúc không có khách, vì dữ liệu phát sinh trên Render sau đó không tự sang. Các tài khoản mẫu `demo` cũng được chép sang; không dùng nữa thì khóa trong mục Người dùng.
+
+### Đổi tên miền
+
+Trỏ tên miền về máy chủ, sửa dòng `DOMAIN` trong file `.env` (`sudo nano wifi-marketing/.env`), rồi chạy `ap-dung`. Sau đó đổi địa chỉ cổng khách trong Ruijie Cloud.
+
+## 3. Nối điểm phát WiFi
 
 1. Tạo đơn vị, địa điểm, Wifi Network loại Ruijie Cloud và khai báo AP.
 2. Bấm **Hướng dẫn** ở Wifi Network để lấy địa chỉ cổng khách mới, rồi thay địa chỉ cũ trong Ruijie Cloud. Thêm tên miền mới vào Allowlist.
@@ -54,12 +82,13 @@ Vào **Cấu hình**, mục **Tên miền riêng**, nhập tên miền rồi t�
 
 ## 4. Lệnh thường dùng
 
-Chạy trong `/root/wifi-marketing`, dạng `bash may-chu/wifi.sh LỆNH`:
+Chạy trong thư mục `wifi-marketing`, dạng `bash may-chu/wifi.sh LỆNH`:
 
 | Lệnh | Việc |
 | --- | --- |
 | `trang-thai` | Xem phần mềm, lần sao lưu gần nhất, ổ đĩa |
 | `sao-luu` | Sao lưu ngay |
+| `chuyen-render` | Chép dữ liệu từ bản trên Render sang |
 | `khoi-phuc FILE` | Lấy lại dữ liệu từ một bản sao lưu |
 | `cap-nhat FILE.zip` | Sao lưu, lên bản mới, tự quay về bản cũ nếu bản mới không chạy |
 | `ap-dung` | Áp dụng thay đổi trong file `.env` |
