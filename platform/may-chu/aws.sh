@@ -112,6 +112,15 @@ main() {
     remote "sudo grep ^INITIAL_ADMIN_PASSWORD= wifi-marketing/.env"
     return
   fi
+  if [ "${1:-}" = tai-env ]; then
+    TTY=(-T)
+    (umask 077; remote "sudo cat wifi-marketing/.env" < /dev/null > "$HOME/khoa-wifi-marketing.env")
+    grep -q ^BACKUP_PASSWORD= "$HOME/khoa-wifi-marketing.env" || die 'Chưa lấy được file khóa.'
+    say 'Đã lấy file khóa khôi phục, chưa hiện ra màn hình'
+    echo "1. Bấm Actions, Download file, dán đường dẫn: $HOME/khoa-wifi-marketing.env"
+    echo '2. Tải xong thì xóa bản ở đây: rm ~/khoa-wifi-marketing.env'
+    return
+  fi
   if [ $# -gt 0 ]; then
     remote "bash wifi-marketing/may-chu/wifi.sh $(printf '%q ' "$@")"
     return

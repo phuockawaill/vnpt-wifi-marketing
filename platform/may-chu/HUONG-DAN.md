@@ -98,6 +98,7 @@ Chạy trong thư mục `wifi-marketing`, dạng `bash may-chu/wifi.sh LỆNH`:
 | `khoi-phuc FILE` | Lấy lại dữ liệu từ một bản sao lưu |
 | `cap-nhat FILE.zip` | Sao lưu, lên bản mới, tự quay về bản cũ nếu bản mới không chạy |
 | `tu-cap-nhat bat` | Tự lên bản mới khi nhánh `main` trên GitHub thay đổi; `tat` để tắt, `ngay` để làm ngay |
+| `khoa-tai` | Hiện khóa để máy tính của bạn tự tải bản sao lưu; `khoa-tai moi` để đổi khóa |
 | `ap-dung` | Áp dụng thay đổi trong file `.env` |
 | `thu-canh-bao` | Gửi thử một cảnh báo |
 
@@ -117,7 +118,9 @@ Mỗi đêm lúc 2 giờ, phần mềm xuất toàn bộ dữ liệu, mã hóa, 
 Các bản này nằm cùng ổ đĩa với phần mềm, nên cần thêm một bản ở nơi khác:
 
 - Bật sao lưu hoặc snapshot tự động ở trang quản lý của nhà cung cấp máy chủ.
-- Hoặc mỗi tuần bấm đúp `tai-sao-luu.bat` trên máy tính Windows để tải bản mới nhất về.
+- Cho máy tính Windows tự tải về mỗi ngày: chạy `khoa-tai` trên máy chủ để lấy khóa tải, đặt `tai-sao-luu.bat` và `tai-sao-luu.ps1` cùng thư mục, bấm đúp file `.bat` rồi dán tên miền và khóa tải. Từ đó 9 giờ mỗi ngày máy tự tải bản mới nhất vào `sao-luu-may-chu`, giữ 30 bản. Máy tắt lúc 9 giờ thì tải khi mở lại.
+
+**File khóa khôi phục là file `.env`** (gồm `BACKUP_PASSWORD` để mở bản sao lưu và `MASTER_KEY` để đọc dữ liệu khách). Trên AWS, chạy `bash aws.sh tai-env` trong CloudShell rồi tải file về. Cất ở nơi khác với bản sao lưu: ai có cả hai thì đọc được dữ liệu khách.
 
 Dựng lại trên máy chủ khác: giải nén mã nguồn, chép file `.env` cũ vào `wifi-marketing/`, chạy `cai-dat`, chép file sao lưu vào `wifi-marketing/sao-luu/`, rồi chạy `khoi-phuc FILE`.
 

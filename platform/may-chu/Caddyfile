@@ -9,8 +9,24 @@
 }
 
 {$DOMAIN} {
-	encode zstd gzip
-	reverse_proxy app:8080
+	# Cho máy tính của người quản trị tải bản sao lưu (đã mã hóa). Chưa tạo khóa bằng wifi.sh khoa-tai thì luôn đóng.
+	@tai {
+		path_regexp ^/tai-sao-luu/(trang-thai\.json|wifi-[0-9]{8}-[0-9]{6}\.dump\.enc)$
+		expression size({env.KHOA_TAI}) >= 32 && {http.request.header.X-Khoa-Tai} == {env.KHOA_TAI}
+	}
+	handle @tai {
+		uri strip_prefix /tai-sao-luu
+		root * /sao-luu
+		header Cache-Control no-store
+		file_server
+	}
+	handle /tai-sao-luu/* {
+		respond 404
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy app:8080
+	}
 }
 
 https:// {

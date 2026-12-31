@@ -50,9 +50,11 @@ services:
     depends_on: [app]
     environment:
       DOMAIN: ${DOMAIN}
+      KHOA_TAI: ${KHOA_TAI_SAO_LUU:-}
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./may-chu:/etc/caddy:ro
+      - ./sao-luu:/sao-luu:ro
       - caddy:/data
 
   sao-luu:

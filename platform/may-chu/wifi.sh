@@ -285,6 +285,19 @@ EOF
   esac
 }
 
+cmd_khoa_tai() { # [moi]
+  need_env
+  if [ "${1:-}" = moi ] || [ -z "$(get KHOA_TAI_SAO_LUU)" ]; then
+    sed -i '/^KHOA_TAI_SAO_LUU=/d' .env
+    echo "KHOA_TAI_SAO_LUU='$(openssl rand -hex 24)'" >> .env
+    dc up -d caddy
+  fi
+  say 'Khóa tải bản sao lưu, dán vào tai-sao-luu.bat trên máy tính của bạn'
+  echo "  Tên miền: $(get DOMAIN)"
+  echo "  Khóa tải: $(get KHOA_TAI_SAO_LUU)"
+  echo 'Khóa này chỉ tải được file sao lưu đã mã hóa, không mở được nội dung. Đổi khóa: khoa-tai moi'
+}
+
 cmd_khoi_phuc() {
   need_env
   local file=${1:-} answer
@@ -385,6 +398,7 @@ main() {
     trang-thai) cmd_trang_thai ;;
     sao-luu) need_env; dc exec -T sao-luu bash /may-chu/sao-luu.sh ngay ;;
     chuyen-render) cmd_chuyen_render ;;
+    khoa-tai) cmd_khoa_tai "${2:-}" ;;
     khoi-phuc) cmd_khoi_phuc "${2:-}" ;;
     ap-dung)
       need_env
@@ -402,6 +416,7 @@ Cách dùng: bash may-chu/wifi.sh LỆNH
   trang-thai          xem phần mềm, sao lưu, ổ đĩa
   sao-luu             sao lưu ngay
   chuyen-render       chép dữ liệu từ bản đang chạy trên Render sang
+  khoa-tai            hiện khóa để máy tính của bạn tự tải bản sao lưu mỗi ngày (moi: đổi khóa)
   khoi-phuc FILE      lấy lại dữ liệu từ một bản sao lưu
   ap-dung             áp dụng thay đổi trong file .env
   zalo                lấy mã người nhận cảnh báo trên Zalo
