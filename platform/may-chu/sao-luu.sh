@@ -3,6 +3,8 @@
 #   sao-luu lich            mỗi đêm lúc 2 giờ (giờ Việt Nam) sao lưu một lần
 #   sao-luu ngay            sao lưu ngay
 #   sao-luu khoi-phuc FILE  thay dữ liệu đang chạy bằng một bản sao lưu
+#   sao-luu nap-render      chép dữ liệu ở SRC_URL vào chỗ riêng, chưa đụng tới dữ liệu đang chạy
+#   sao-luu doi             đưa dữ liệu vừa chép vào chạy
 set -euo pipefail
 umask 077
 export TZ=Asia/Ho_Chi_Minh PGHOST=db PGUSER=postgres PGDATABASE=postgres
@@ -10,6 +12,7 @@ KEEP=30
 PARTIAL=/sao-luu/dang-ghi.tmp
 TRIAL=wifi_thu_khoi_phuc
 OLD=wifi_truoc_khoi_phuc
+NEW=wifi_dang_khoi_phuc
 
 status() { # true|false ghi-chú
   printf '{"ok":%s,"at":"%s","note":"%s"}\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" > /sao-luu/trang-thai.tmp
@@ -30,10 +33,14 @@ sql() { psql -qAtX -v ON_ERROR_STOP=1 "$@"; }
 drop() { sql -c "DROP DATABASE IF EXISTS $1 WITH (FORCE)" 2> /dev/null; }
 
 # Khôi phục bằng quyền của tài khoản "wifi", để ứng dụng làm chủ các bảng như lúc cài đặt.
+load_plain() { # cơ-sở-dữ-liệu, đọc bản xuất từ đầu vào chuẩn
+  drop "$1" &&
+    sql -c "CREATE DATABASE $1 OWNER wifi" &&
+    pg_restore --no-owner --no-privileges --role=wifi --exit-on-error -d "$1"
+}
+
 load() { # file cơ-sở-dữ-liệu
-  drop "$2" &&
-    sql -c "CREATE DATABASE $2 OWNER wifi" &&
-    decrypt "$1" | pg_restore --no-owner --no-privileges --role=wifi --exit-on-error -d "$2"
+  decrypt "$1" | load_plain "$2"
 }
 
 summary() { # số bảng / số bản cập nhật cấu trúc
@@ -66,19 +73,32 @@ backup() {
   echo "Đã sao lưu và khôi phục thử được: $name ($(du -h "/sao-luu/$name" | cut -f1))"
 }
 
+swap() {
+  drop "$OLD"
+  sql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'wifi'" > /dev/null
+  sql -1 -c "ALTER DATABASE wifi RENAME TO $OLD" -c "ALTER DATABASE $NEW RENAME TO wifi"
+}
+
+from_render() {
+  # Tài khoản CSDL trên Render là tài khoản thường, nên phải bật app.bypass thì mới đọc được dữ liệu của mọi đơn vị.
+  trap 'rm -f /tmp/render.dump' EXIT
+  PGSSLMODE=require PGOPTIONS='-c app.bypass=on' pg_dump -Fc --no-owner --no-privileges --enable-row-security -f /tmp/render.dump "$SRC_URL" ||
+    { echo 'Không đọc được dữ liệu trên Render. Kiểm tra lại External Database URL.' >&2; exit 1; }
+  load_plain "$NEW" < /tmp/render.dump || { drop "$NEW" || true; echo 'Không nạp được dữ liệu của Render.' >&2; exit 1; }
+  echo "Đã chép $(du -h /tmp/render.dump | cut -f1) dữ liệu."
+}
+
 restore() {
-  local file new=wifi_dang_khoi_phuc
+  local file
   file="/sao-luu/$(basename "$1")"
   [ -f "$file" ] || { echo "Không có file $file" >&2; exit 1; }
   # Nạp xong vào chỗ riêng rồi mới đổi tên, nên lỗi giữa chừng không đụng tới dữ liệu đang có.
-  if ! load "$file" "$new"; then
-    drop "$new" || true
+  if ! load "$file" "$NEW"; then
+    drop "$NEW" || true
     echo 'Không đọc được bản sao lưu. Dữ liệu đang có vẫn giữ nguyên.' >&2
     exit 1
   fi
-  drop "$OLD"
-  sql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'wifi'" > /dev/null
-  sql -1 -c "ALTER DATABASE wifi RENAME TO $OLD" -c "ALTER DATABASE $new RENAME TO wifi"
+  swap
   echo "Đã khôi phục $(basename "$file"). Dữ liệu trước đó còn trong cơ sở dữ liệu $OLD."
 }
 
@@ -101,6 +121,8 @@ schedule() {
 case "${1:-}" in
   ngay) backup ;;
   khoi-phuc) restore "$2" ;;
+  nap-render) from_render ;;
+  doi) swap ;;
   lich) schedule ;;
-  *) echo 'Dùng: sao-luu lich | ngay | khoi-phuc FILE' >&2; exit 2 ;;
+  *) echo 'Dùng: sao-luu lich | ngay | khoi-phuc FILE | nap-render | doi' >&2; exit 2 ;;
 esac
