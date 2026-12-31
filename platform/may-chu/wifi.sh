@@ -217,8 +217,17 @@ cmd_chuyen_render() {
   for _ in 1 2 3 4 5; do
     read -rsp 'External Database URL (Render, mục CSDL, nút Connect, External): ' SRC_URL || break
     echo
-    [[ $SRC_URL =~ ^postgres(ql)?://[^[:space:]]+$ ]] && break
-    echo "Chưa đúng: đã nhận ${#SRC_URL} ký tự, địa chỉ phải bắt đầu bằng postgresql://. Dán lại."
+    if [[ $SRC_URL =~ ^postgres(ql)?://[^[:space:]]+$ ]]; then
+      export SRC_URL
+      # shellcheck disable=SC2016
+      if dc exec -T -e SRC_URL sao-luu sh -c 'PGCONNECT_TIMEOUT=20 PGSSLMODE=require psql -qAtX -c "SELECT 1" "$SRC_URL"' < /dev/null > /dev/null 2>&1; then
+        echo 'Đã kết nối được cơ sở dữ liệu trên Render.'
+        break
+      fi
+      echo "Không kết nối được bằng địa chỉ này (${#SRC_URL} ký tự), có thể bị thừa hoặc thiếu chữ. Dán lại."
+    else
+      echo "Chưa đúng: đã nhận ${#SRC_URL} ký tự, địa chỉ phải bắt đầu bằng postgresql://. Dán lại."
+    fi
     SRC_URL=''
   done
   [ -n "$SRC_URL" ] || die 'Chưa có địa chỉ cơ sở dữ liệu.'
