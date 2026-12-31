@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Tạo máy chủ trên AWS rồi cài WiFi Marketing. Chạy trong AWS CloudShell, không cần file khóa .pem.
 #   aws.sh            tạo máy (nếu chưa có) và cài phần mềm
+#   aws.sh mat-khau   xem mật khẩu admin lúc mới cài
 #   aws.sh LỆNH ...   chạy một lệnh của wifi.sh trên máy đó, ví dụ: aws.sh trang-thai
 # Chạy lại nhiều lần được: máy, tường lửa và địa chỉ IP đã có thì dùng lại.
 set -euo pipefail
-export AWS_DEFAULT_REGION=${KHU_VUC:-ap-southeast-1} AWS_PAGER=''
+export AWS_DEFAULT_REGION=${KHU_VUC:-${AWS_REGION:-ap-southeast-1}} AWS_PAGER=''
 TYPE=${LOAI_MAY:-t3.small}
 REF=${NHANH:-main}
 NAME=wifi-marketing
@@ -107,6 +108,10 @@ main() {
   say "Máy chủ $ID, địa chỉ IP $IP. Đang kết nối"
   connect
   TTY=(-t)
+  if [ "${1:-}" = mat-khau ]; then
+    remote "sudo grep ^INITIAL_ADMIN_PASSWORD= wifi-marketing/.env"
+    return
+  fi
   if [ $# -gt 0 ]; then
     remote "bash wifi-marketing/may-chu/wifi.sh $(printf '%q ' "$@")"
     return

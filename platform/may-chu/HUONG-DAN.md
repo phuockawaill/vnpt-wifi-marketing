@@ -17,7 +17,7 @@ Cổng 80 bắt buộc phải mở: AP Ruijie chỉ gọi máy chủ qua HTTP, v
 
 | Mục | Chạy thử, gói miễn phí | Chạy thật, dữ liệu tại Việt Nam |
 | --- | --- | --- |
-| Vùng | Singapore (`ap-southeast-1`) | Khu Hà Nội (`ap-southeast-1-han-1a`), bật ở Regions and Zones, tab Local Zones, rồi tạo mạng con trong khu này |
+| Vùng | Vùng AWS gán cho tài khoản, ví dụ Mumbai (`ap-south-1`); gói miễn phí không đổi được | Khu Hà Nội (`ap-southeast-1-han-1a`), bật ở Regions and Zones, tab Local Zones, rồi tạo mạng con trong khu này |
 | Loại máy | `t3.small` | `c7i.large` |
 | Hệ điều hành | Ubuntu Server 24.04 LTS, 64-bit (x86) | Như bên |
 | Ổ đĩa | 30 GB, gp3 | 30 GB, gp3 |
@@ -27,7 +27,7 @@ Mở cổng trong **Security Group** của máy. Gắn Elastic IP **trước** k
 
 ## 2. Cài đặt
 
-**Tự tạo máy AWS và cài luôn, không cần file khóa:** đăng nhập AWS, bấm biểu tượng CloudShell (`>_`) ở thanh trên cùng, dán lệnh dưới đây rồi gõ `TAO` khi được hỏi. Muốn chạy lệnh khác của `wifi.sh` trên máy đó thì thêm tên lệnh vào cuối, ví dụ `trang-thai`. Cách này cần kho mã trên GitHub đang công khai.
+**Tự tạo máy AWS và cài luôn, không cần file khóa:** đăng nhập AWS, bấm biểu tượng CloudShell (`>_`) ở thanh trên cùng, dán lệnh dưới đây rồi gõ `TAO` khi được hỏi. Muốn chạy lệnh khác của `wifi.sh` trên máy đó thì thêm tên lệnh vào cuối, ví dụ `trang-thai`; `mat-khau` để xem mật khẩu `admin` lúc mới cài. Cách này cần kho mã trên GitHub đang công khai.
 
 ```sh
 bash <(curl -fsSL https://raw.githubusercontent.com/phuockawaill/vnpt-wifi-marketing/main/platform/may-chu/aws.sh)
