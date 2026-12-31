@@ -97,8 +97,18 @@ Chạy trong thư mục `wifi-marketing`, dạng `bash may-chu/wifi.sh LỆNH`:
 | `chuyen-render` | Chép dữ liệu từ bản trên Render sang |
 | `khoi-phuc FILE` | Lấy lại dữ liệu từ một bản sao lưu |
 | `cap-nhat FILE.zip` | Sao lưu, lên bản mới, tự quay về bản cũ nếu bản mới không chạy |
+| `tu-cap-nhat bat` | Tự lên bản mới khi nhánh `main` trên GitHub thay đổi; `tat` để tắt, `ngay` để làm ngay |
 | `ap-dung` | Áp dụng thay đổi trong file `.env` |
 | `thu-canh-bao` | Gửi thử một cảnh báo |
+
+### Tự cập nhật từ GitHub
+
+Bật một lần bằng `bash may-chu/wifi.sh tu-cap-nhat bat`. Máy chủ hỏi GitHub 5 phút một lần. Khi nhánh `main` có bản mới, máy chủ tự sao lưu, dựng bản mới rồi thay bản cũ; khách bị gián đoạn vài giây lúc thay. Bản mới không chạy được thì máy chủ quay về bản cũ, gửi cảnh báo, và đợi lần gộp sau.
+
+- Xem kết quả: `trang-thai`. Xem chi tiết: `sudo journalctl -u wifi-tu-cap-nhat -n 100`.
+- **Ai gộp được vào `main` thì đưa được mã lên máy chủ**, nên hãy bật xác thực hai lớp cho tài khoản GitHub.
+- Cách này cần kho mã đang công khai. Chuyển kho sang riêng tư thì tự cập nhật ngừng và có cảnh báo sau 24 giờ.
+- Quay về bản cũ chỉ đổi phần mềm, không đổi dữ liệu. Cần lấy lại dữ liệu trước lúc cập nhật thì dùng `khoi-phuc`.
 
 ## 5. Sao lưu
 
@@ -115,7 +125,7 @@ Sau khi khôi phục, dữ liệu trước đó được giữ trong cơ sở d�
 
 ## 6. Cảnh báo
 
-Mỗi phút hệ thống kiểm tra ứng dụng, cơ sở dữ liệu, HTTPS, đường HTTP cho thiết bị WiFi, ổ đĩa và sao lưu. Lỗi kéo dài khoảng 3 phút thì gửi cảnh báo, 6 giờ nhắc lại một lần, và báo khi đã ổn.
+Mỗi phút hệ thống kiểm tra ứng dụng, cơ sở dữ liệu, HTTPS, đường HTTP cho thiết bị WiFi, ổ đĩa, sao lưu và tự cập nhật. Lỗi kéo dài khoảng 3 phút thì gửi cảnh báo, 6 giờ nhắc lại một lần, và báo khi đã ổn.
 
 **Email:** khai `SMTP_URL`, `MAIL_FROM`, `ALERT_EMAILS` trong file `.env`, rồi chạy `ap-dung`. Nhiều người nhận thì cách nhau bằng dấu phẩy.
 

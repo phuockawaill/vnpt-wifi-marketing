@@ -1,5 +1,5 @@
 // © 2026 WiFi Marketing. Tác giả: Nguyễn Văn Phước, Viễn thông Đắk Lắk. Xem LICENSE.
-import { readFile, statfs } from 'node:fs/promises';
+import { readFile, stat, statfs } from 'node:fs/promises';
 import http from 'node:http';
 import tls from 'node:tls';
 import { config } from './config.js';
@@ -96,8 +96,18 @@ async function checkBackup() {
   if (hours >= 27) return `Đã ${hours} giờ chưa có bản sao lưu mới.`;
 }
 
+/** Hai file này chỉ có khi máy chủ bật tự cập nhật (may-chu/wifi.sh tu-cap-nhat bat). */
+async function checkUpdate() {
+  const seen = await stat(`${BACKUP_DIR}/github-da-xem`).catch(() => null);
+  if (!seen) return;
+  const s = JSON.parse(await readFile(`${BACKUP_DIR}/cap-nhat.json`, 'utf8')) as { ok: boolean; note: string };
+  if (!s.ok) return `${s.note}.`;
+  const hours = Math.floor((Date.now() - seen.mtimeMs) / 3600_000);
+  if (hours >= 24) return `Đã ${hours} giờ máy chủ không hỏi được GitHub để tự cập nhật.`;
+}
+
 const checks: Record<string, () => Promise<string | undefined>> = {
-  'ứng dụng': checkApp, HTTPS: checkHttps, 'thiết bị WiFi': checkWifidog, 'ổ đĩa': checkDisk, 'sao lưu': checkBackup,
+  'ứng dụng': checkApp, HTTPS: checkHttps, 'thiết bị WiFi': checkWifidog, 'ổ đĩa': checkDisk, 'sao lưu': checkBackup, 'tự cập nhật': checkUpdate,
 };
 
 async function sendTest() {
